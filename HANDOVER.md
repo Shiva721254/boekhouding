@@ -23,9 +23,9 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Test results (2026-12-09, local PostgreSQL 16, also from a fresh `git clone`)
 
-- `dotnet test tests/Boekhouding.Tests`: **59 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes)
+- `dotnet test tests/Boekhouding.Tests`: **62 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **4 passed** (Chrome)
+- `npm run test:e2e`: **5 passed** (Chrome)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -39,7 +39,7 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Known gaps (not built and not claimed)
 
-- Refunds (a credit above the outstanding amount is refused until refunds are built). Opening open items. Year-end close.
+- Opening open items. Year-end close.
 - No warning yet for the invoice deadline (R-INV-3: send by the 15th of the next month).
 - Retention and erasure jobs (D-REC-1). Background job runner. PostgreSQL RLS as a second isolation layer.
 - ASP.NET Core Identity with MFA (D-SEC-1). Rate limiting on login.
@@ -63,11 +63,12 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 ## Recent features (each merged into `develop` through a PR)
 
 - **Supplier payments** (PR #1). An outgoing bank row is linked to purchase bills (1600 D / 1090 C), and a link can be reversed with a reason. Fixture: `tests/fixtures/bill-payment.expected.json`.
+- **Refunds** (PR #3). A credit note on a paid invoice is allowed once the user confirms a refund. The invoice shows *te restitueren*, and an outgoing bank row is linked as the refund (1300 D / 1090 C), which can be reversed. Fixture: `tests/fixtures/refund.expected.json`. The new tests also exposed a connection leak (the data source was not disposed on shutdown), which is now fixed.
 - **Partial credit notes** (PR #2). Credit whole lines or part of a quantity, several times. The closing credit note takes the VAT rounding remainder. A credit may not exceed the amount outstanding. Fixture: `tests/fixtures/partial-credit.expected.json`. The tests caught two bugs in the new code before the PR: line numbering on multi-line invoices, and the status after a partial credit.
 
 ## Next task
 
-**Refunds** (milestone E). When a customer has already paid and is then credited, the money must be paid back. That needs an outgoing bank row linked to the credit note (1300 D / 1090 C). After refunds, the open items (opening balance) import.
+**Opening balances with open items** (milestone E). A business that switches to this software brings open customer and supplier invoices from its old system. Import them as opening open items (against equity or the opening balance), so they can be paid and allocated like normal invoices. Write the fixture first. After that: the deadline warning (R-INV-3) and year-end close.
 
 ## Owner actions needed
 
