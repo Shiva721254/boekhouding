@@ -1,0 +1,17 @@
+{
+  "_comment": "Supplier payment scenario. Expected results derived by hand from the posting rules in docs/ARCHITECTURE-v2.0.md §4.1 BEFORE implementation; do not regenerate from code output. Amounts are EUR strings.",
+  "bill": { "reference": "A-1", "billDate": "2026-03-10", "dueDate": "2026-04-09", "net": "100.00", "vat": "21.00", "gross": "121.00" },
+  "bankRow": "20-03-2026;-121,00;NL00TEST0444444444;Kantoorartikelen Test;Betaling factuur A-1;REF-P-1",
+  "journals": {
+    "import":   [["1000", "0.00", "121.00"], ["1090", "121.00", "0.00"]],
+    "pay50":    [["1600", "50.00", "0.00"], ["1090", "0.00", "50.00"]],
+    "pay71":    [["1600", "71.00", "0.00"], ["1090", "0.00", "71.00"]],
+    "reverse71": [["1090", "71.00", "0.00"], ["1600", "0.00", "71.00"]]
+  },
+  "afterPay50":     { "outstanding": "71.00", "status": "deels betaald", "payables": "-71.00", "clearing": "71.00", "itemUnallocated": "71.00", "itemState": "partially_matched" },
+  "afterPay71":     { "outstanding": "0.00",  "status": "betaald",       "payables": "0.00",   "clearing": "0.00",  "itemUnallocated": "0.00",  "itemState": "matched", "bank": "-121.00" },
+  "afterReverse71": { "outstanding": "71.00", "status": "deels betaald", "payables": "-71.00", "clearing": "71.00", "itemUnallocated": "71.00", "itemState": "partially_matched", "bank": "-121.00" },
+  "trialBalanceMarch": { "debit": "434.00", "credit": "434.00" },
+  "balanceSheet20260331": { "assets": "-29.00", "liabilities": "71.00", "equityIncludingResult": "-100.00" },
+  "statusOn20260415WithOutstanding": "vervallen"
+}
