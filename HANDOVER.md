@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Date | 2026-12-09 |
-| Branch / commit | `main` @ `1c55074` (the handover commit follows it). No remote is configured. |
+| Branch / commit | `main` on https://github.com/Shiva721254/boekhouding |
 | Stack | .NET 10 + PostgreSQL 16 + Vue 3, as in Architecture v1.0 D01 (confirmed by the owner) |
 | Data | Synthetic only. No real customers, banks or credentials. |
 
@@ -26,7 +26,7 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 - `dotnet test tests/Boekhouding.Tests`: **50 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations)
 - `npm run typecheck:web`: clean
 - `npm run test:e2e`: **2 passed** (Chrome)
-- CI workflow `.github/workflows/ci.yml` is written but **has not run yet**, because there is no remote.
+- GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
 
@@ -62,6 +62,6 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Owner actions needed
 
-- Choose where the repository lives (a private GitHub repo). CI can then run.
+- Optional: protect `main` on GitHub and require the `ci` check before merging.
 - Arrange a bookkeeper review of the fixtures and posting rules.
 - Decide D-COA-1 and D-VAT-3 together with the bookkeeper.
