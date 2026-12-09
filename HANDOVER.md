@@ -69,42 +69,8 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 **Refunds** (milestone E). When a customer has already paid and is then credited, the money must be paid back. That needs an outgoing bank row linked to the credit note (1300 D / 1090 C). After refunds, the open items (opening balance) import.
 
-## Known gaps (not built and not claimed)
-
-- Refunds (a credit above the outstanding amount is refused until refunds are built). Opening open items. Year-end close.
-- No warning yet for the invoice deadline (R-INV-3: send by the 15th of the next month).
-- Retention and erasure jobs (D-REC-1). Background job runner. PostgreSQL RLS as a second isolation layer.
-- ASP.NET Core Identity with MFA (D-SEC-1). Rate limiting on login.
-- Invoice PDF has a single page (long invoices will overflow). No logo.
-- Chart of accounts not yet mapped to RGS (D-COA-1). Whole-euro rounding on the VAT return not confirmed (D-VAT-3).
-- Only our own CSV format is accepted. Real bank formats need fixtures.
-- Pricing, hosting and subprocessors not decided (D-BIZ-1, D-HOST-1).
-
-## External reviews
-
-| Review | Status |
-|---|---|
-| Bookkeeper sign-off on `tests/fixtures/slice.expected.json` and the posting rules (§4.1) | **Not done.** Required before milestone F. |
-| Independent AI or peer derivation of the fixtures | **Not done.** Give the reviewer only Architecture v2.0 §3, §4.1, the scenario and the fixture inputs. Ask them to derive the results *before* reading the code. |
-| Security review | **Not done** |
-
-## Branching
-
-The repository uses `main` (released), `develop` (integration) and `feature/*` branches. See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Supplier payments (milestone E, item 1), on `feature/supplier-payments`
-
-- An outgoing bank row is allocated to one or more purchase bills: 1600 D / 1090 C. A reversal posts 1090 D / 1600 C. Lock order, idempotency and reasons work the same way as for receipts.
-- Hand-derived fixture: `tests/fixtures/bill-payment.expected.json` (€121 bill, €50 + €71 payments, then the €71 reversed).
-- Migration `004_bill_payment.sql` also adds the guard triggers that were missing on `allocation`. Before this, an allocation row could be edited with raw SQL.
-- Tests: 6 new xUnit tests (56 in total) and 1 new browser test (3 in total). All pass.
-
-## Next task
-
-**Partial credit notes** (milestone E). Credit selected lines or a part of an amount, linked to the original invoice. The open amount and the VAT must reconcile. Write the fixture first.
-
 ## Owner actions needed
 
-- Optional: protect `main` on GitHub and require the `ci` check before merging.
+- Optional: protect `main` and `develop` on GitHub and require the `verify` check before merging (see CONTRIBUTING.md).
 - Arrange a bookkeeper review of the fixtures and posting rules.
 - Decide D-COA-1 and D-VAT-3 together with the bookkeeper.
