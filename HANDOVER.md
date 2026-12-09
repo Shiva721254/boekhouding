@@ -1,0 +1,67 @@
+# Handover
+
+| | |
+|---|---|
+| Date | 2026-12-09 |
+| Branch / commit | `main` @ `1c55074` (the handover commit follows it). No remote is configured. |
+| Stack | .NET 10 + PostgreSQL 16 + Vue 3, as in Architecture v1.0 D01 (confirmed by the owner) |
+| Data | Synthetic only. No real customers, banks or credentials. |
+
+## Status
+
+Milestones **A–D are built and verified**. The agreed slice passes end to end in the API tests and in a real browser:
+
+| Step | Expected (hand-derived fixture) | Verified |
+|---|---|---|
+| Issue invoice 10 × €100 + 21% | 1300 D 1 210 / 8000 C 1 000 / 1810 C 210, status *openstaand* | xUnit + Playwright |
+| Import €484 receipt | 1000 D 484 / 1090 C 484 | xUnit + Playwright |
+| Allocate | 1090 D 484 / 1300 C 484; outstanding **€726**, *deels betaald*, clearing 0 | xUnit + Playwright |
+| Reverse (with reason) | 1300 D 484 / 1090 C 484; outstanding **€1 210**, bank row kept, item *niet gekoppeld*, audit `allocation.reversed` | xUnit + Playwright |
+| Reports, March | trial balance 2 783 / 2 783; VAT 1a 1 000/210, 5b 100/21, net 189; P&L 1 000 − 100 = 900 | xUnit |
+
+Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png`, `3-bankregel-behouden.png`.
+
+## Test results (2026-12-09, local PostgreSQL 16, also from a fresh `git clone`)
+
+- `dotnet test tests/Boekhouding.Tests`: **50 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations)
+- `npm run typecheck:web`: clean
+- `npm run test:e2e`: **2 passed** (Chrome)
+- CI workflow `.github/workflows/ci.yml` is written but **has not run yet**, because there is no remote.
+
+## Defects found by tests and fixed
+
+1. A Dutch amount `12.50` was read as 1 250. Ambiguous amounts are now rejected.
+2. Concurrent retries with the same Idempotency-Key returned `ALLOCATION_EXCEEDS` instead of the replay. Fixed with an advisory lock per key.
+3. The invoice status depended on the machine clock. Fixed with an `asOf` parameter.
+4. Some HttpContext-only endpoints returned empty 200 responses (RequestDelegate binding). Fixed with the explicit `H()` wrapper.
+5. An idempotent replay changed the JSON key order (`jsonb`). Fixed in migration `003` (`json`).
+6. Npgsql 11 returns `DateOnly`, which broke date formatting. Fixed with central conversion in `Rows`.
+
+## Known gaps (not built and not claimed)
+
+- Supplier bill payment allocation. Partial credit notes and refunds. Opening open items. Year-end close.
+- No warning yet for the invoice deadline (R-INV-3: send by the 15th of the next month).
+- Retention and erasure jobs (D-REC-1). Background job runner. PostgreSQL RLS as a second isolation layer.
+- ASP.NET Core Identity with MFA (D-SEC-1). Rate limiting on login.
+- Invoice PDF has a single page (long invoices will overflow). No logo.
+- Chart of accounts not yet mapped to RGS (D-COA-1). Whole-euro rounding on the VAT return not confirmed (D-VAT-3).
+- Only our own CSV format is accepted. Real bank formats need fixtures.
+- Pricing, hosting and subprocessors not decided (D-BIZ-1, D-HOST-1).
+
+## External reviews
+
+| Review | Status |
+|---|---|
+| Bookkeeper sign-off on `tests/fixtures/slice.expected.json` and the posting rules (§4.1) | **Not done.** Required before milestone F. |
+| Independent AI or peer derivation of the fixtures | **Not done.** Give the reviewer only Architecture v2.0 §3, §4.1, the scenario and the fixture inputs. Ask them to derive the results *before* reading the code. |
+| Security review | **Not done** |
+
+## Next task
+
+**Milestone E, first item: supplier payments.** Allocate outgoing bank rows to purchase bills (1600 D / 1090 C), with the same lock order, idempotency and reversal as receipts. Write the fixture first (bill €121, payment €121, reversal), then the safety tests (competing allocations against bill outstanding), then the UI. After that, do partial credit notes.
+
+## Owner actions needed
+
+- Choose where the repository lives (a private GitHub repo). CI can then run.
+- Arrange a bookkeeper review of the fixtures and posting rules.
+- Decide D-COA-1 and D-VAT-3 together with the bookkeeper.
