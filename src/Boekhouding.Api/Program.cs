@@ -15,6 +15,8 @@ var db = new Db(dataSource);
 builder.Services.AddSingleton(db);
 
 var app = builder.Build();
+// Release pooled connections on shutdown (an undisposed data source keeps them open).
+app.Lifetime.ApplicationStopped.Register(() => dataSource.Dispose());
 
 if (args.Contains("--migrate-only"))
 {

@@ -13,7 +13,8 @@ public sealed record DraftLineInput(string? Description, string? Quantity, strin
 public sealed record DraftInput(Guid CustomerId, string? InvoiceDate, string? SupplyDate, string? DueDate, List<DraftLineInput>? Lines);
 public sealed record CreditLineInput(int LineNo, string? Quantity);
 /// <summary>Lines null or empty: credit everything that is still creditable.</summary>
-public sealed record CreditInput(string? Date, string? Reason, List<CreditLineInput>? Lines = null);
+/// <summary>Refund true: the customer has paid more than remains due after this credit; the difference is to be paid back.</summary>
+public sealed record CreditInput(string? Date, string? Reason, List<CreditLineInput>? Lines = null, bool Refund = false);
 
 public static class Sales
 {
@@ -289,7 +290,7 @@ public static class Sales
             if (requested.Any(r => r.Quantity <= 0)) throw AppError.Invalid("Elk aantal moet groter dan 0 zijn.");
             if (requested.Select(r => r.LineNo).Distinct().Count() != requested.Count) throw AppError.Invalid("Elke regel mag één keer voorkomen.");
         }
-        var r = await Idempotency.Run(ctx, idemKey, "sales_invoice.credit", new { id, input.Date, input.Reason, lines = requested?.Select(x => new { x.LineNo, quantity = x.Quantity }) }, async (c, tx) =>
+        var r = await Idempotency.Run(ctx, idemKey, "sales_invoice.credit", new { id, input.Date, input.Reason, input.Refund, lines = requested?.Select(x => new { x.LineNo, quantity = x.Quantity }) }, async (c, tx) =>
         {
             var o = await c.QuerySingleOrDefaultAsync("select * from sales_invoice where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id }, tx)
                 ?? throw AppError.NotFound("Factuur niet gevonden");
@@ -316,10 +317,11 @@ public static class Sales
             var issued = await IssueInTx(c, tx, ctx, cnId);
             // A credit may not exceed what the customer still owes: refunds are not supported yet.
             var after = await c.QuerySingleAsync<decimal>($"select outstanding from ({OutstandingSql}) o where o.id=@id", new { ws = ctx.WorkspaceId, id }, tx);
-            if (after < 0)
+            // A credit above what is still owed means money must go back to the customer: only when explicitly confirmed.
+            if (after < 0 && !input.Refund)
                 throw AppError.Conflict("CREDIT_EXCEEDS_OUTSTANDING",
-                    "De creditnota is hoger dan wat de klant nog moet betalen. Terugbetalen wordt nog niet ondersteund: draai eerst de betaling terug of crediteer minder.",
-                    new { outstandingBefore = Money.Str(after - await c.QuerySingleAsync<decimal>("select gross_total from sales_invoice where workspace_id=@ws and id=@cnId", new { ws = ctx.WorkspaceId, cnId }, tx)) });
+                    $"De klant heeft al meer betaald dan na deze creditnota nog verschuldigd is. Bevestig dat je {Money.Str(-after)} terugbetaalt, of crediteer minder.",
+                    new { toRefund = Money.Str(-after) });
             await ctx.Audit(c, tx, "credit_note.created", "sales_invoice", cnId, new { credits = (string)o.number, reason = input.Reason, lines = ordered.Select(p => new { lineNo = p.Item1, quantity = p.Item2 }) });
             return (200, issued);
         });
@@ -403,7 +405,8 @@ public static class Sales
         select i.id,
           i.gross_total
           + coalesce((select sum(cn.gross_total) from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued'),0)
-          - coalesce((select sum(a.amount) from allocation a where a.workspace_id=i.workspace_id and a.invoice_id=i.id and a.reversal_entry_id is null),0) as outstanding,
+          - coalesce((select sum(a.amount) from allocation a where a.workspace_id=i.workspace_id and a.invoice_id=i.id and a.reversal_entry_id is null),0)
+          + coalesce((select sum(r.amount) from refund r where r.workspace_id=i.workspace_id and r.invoice_id=i.id and r.reversal_entry_id is null),0) as outstanding,
           coalesce((select sum(cn.gross_total) from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued'),0) as credited_total,
           exists (select 1 from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued')
             and i.gross_total + coalesce((select sum(cn.gross_total) from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued'),0) = 0 as credited
@@ -414,6 +417,7 @@ public static class Sales
     {
         if ((string)r["status"]! == "draft") return "concept";
         if ((string)r["kind"]! == "credit_note") return "creditnota";
+        if ((decimal)r["outstanding"]! < 0) return "te restitueren";
         if ((bool)r["credited"]!) return "gecrediteerd";
         var outstanding = (decimal)r["outstanding"]!;
         if (outstanding == 0) return "betaald";
@@ -460,6 +464,12 @@ public static class Sales
             d["credit_notes"] = Rows.Many(await c.QueryAsync(
                 "select id, number, invoice_date, gross_total from sales_invoice where workspace_id=@ws and credits_invoice_id=@id and status='issued' order by number", new { ws = ctx.WorkspaceId, id }));
         }
+        d["refunds"] = Rows.Many(await c.QueryAsync(
+            """
+            select r.id, r.amount, r.created_at, r.reversed_at, r.reversal_reason, r.journal_entry_id, r.reversal_entry_id, b.booking_date, b.description as bank_description
+              from refund r join bank_item b on b.workspace_id=r.workspace_id and b.id=r.bank_item_id
+             where r.workspace_id=@ws and r.invoice_id=@id order by r.created_at
+            """, new { ws = ctx.WorkspaceId, id }));
         d["allocations"] = Rows.Many(await c.QueryAsync(
             """
             select a.id, a.amount, a.created_at, a.reversed_at, a.reversal_reason, a.journal_entry_id, a.reversal_entry_id, b.booking_date, b.description as bank_description

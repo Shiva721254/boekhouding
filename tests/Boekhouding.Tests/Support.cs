@@ -176,6 +176,7 @@ public static class Fixture
     public static readonly JsonNode Slice = Load("slice.expected.json");
     public static readonly JsonNode BillPayment = Load("bill-payment.expected.json");
     public static readonly JsonNode PartialCredit = Load("partial-credit.expected.json");
+    public static readonly JsonNode Refund = Load("refund.expected.json");
 
     static JsonNode Load(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", file)))!;
 
