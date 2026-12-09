@@ -178,7 +178,10 @@ public static class Api
             h.Response.Headers.ContentDisposition = $"attachment; filename=\"{d.FileName}\"";
             return Results.Bytes(d.Content, d.Mime);
         });
-        ws.MapGet("/purchase-bills", H(async (HttpContext h) => J(await Purchases.ListBills(C(h)))));
+        ws.MapGet("/purchase-bills", H(async (HttpContext h) => J(await Payables.ListBills(C(h), Q(h, "asOf")))));
+        ws.MapGet("/purchase-bills/{id:guid}", async (HttpContext h, Guid id) => J(await Payables.GetBill(C(h), id, Q(h, "asOf"))));
+        ws.MapPost("/bill-payments", async (HttpContext h, PayBillsInput b) => R(h, await Payables.Pay(C(h), b, Idem(h))));
+        ws.MapPost("/bill-payments/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Payables.Reverse(C(h), id, b, Idem(h))));
         ws.MapPost("/purchase-bills", async (HttpContext h, BillInput b) => R(h, await Purchases.PostBill(C(h), b, Idem(h))));
 
         ws.MapGet("/bank-accounts", H(async (HttpContext h) => J(await Banking.ListAccounts(C(h)))));
