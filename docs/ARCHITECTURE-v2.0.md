@@ -45,7 +45,7 @@ All sources were checked on **2026-12-09**. "Product status" says what the code 
 | R-INV-2 | Invoice numbers are unique and sequential (a series per prefix is allowed). | Same source (invoice number). The sequential rule is general Belastingdienst guidance. | **Enforced.** A gapless series with a row lock assigns the number only when the invoice is issued. A posting that fails does not use up a number. Tested in `Parallel_issuance_…` and `Closed_periods_…`. |
 | R-INV-3 | Send the invoice no later than the 15th day of the month after the supply. | [Belastingdienst – Facturen maken](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken) | **Not enforced.** Planned as a warning in milestone E. |
 | R-INV-4 | Round the VAT amount arithmetically to 2 decimals (0.005 rounds up). Round either per item/line or on the total. Do not mix the two methods. Apply the chosen method consistently. | [Belastingdienst – Btw-bedrag afronden](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken/btw-bedrag_afronden) | **Enforced.** `MidpointRounding.AwayFromZero`. The method is set once per workspace (`per_invoice` or `per_line`) and cannot be changed through the API. It is frozen on each issued invoice. A credit note reuses the original's method. |
-| R-INV-5 | An issued invoice is not changed. Corrections go through a credit note. | Belastingdienst invoice rules and bookkeeping practice | **Enforced in the DB.** A trigger blocks updates to issued invoices and their lines. A full credit note is supported. A partial credit note is not yet supported. |
+| R-INV-5 | An issued invoice is not changed. Corrections go through a credit note. A document that amends an invoice must refer specifically and unambiguously to the original invoice, and is treated as an invoice itself. | [EU VAT Directive 2006/112/EC art. 219](https://www.legislation.gov.uk/eudr/2006/112/article/219/adopted/data.html) (checked 2026-12-09); Belastingdienst invoice rules | **Enforced.** A DB trigger freezes issued invoices. Credit notes are whole or partial (per line and quantity). Each one has its own number in the series, a reference to the original number (snapshot and PDF), and a link from each credit line to the original line. A credit may not exceed the amount outstanding, because refunds are not built yet. The closing credit takes the VAT rounding remainder, so the VAT nets to zero. |
 | R-REC-1 | Keep the basic records (general ledger, debtors, creditors, purchases, sales) for 7 years. Keep real estate and OSS/IOSS records for 10 years. The period starts when a record stops being current. | [Belastingdienst – Administratie bewaren](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/administratie_bewaren) | **Partly met.** Records are append-only and nothing is ever deleted. Retention and erasure jobs are not built, so this is open decision D-REC-1. |
 
 ### 3.2 VAT return
@@ -97,7 +97,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Pay purchase bill (outgoing bank row) | 1600 Crediteuren | 1090 Kruisposten |
 | Reverse bill payment | 1090 Kruisposten | 1600 Crediteuren (`reverses_entry_id` links back) |
 | Post purchase bill | expense (4xxx), 1820 Voorbelasting | 1600 Crediteuren |
-| Credit note | mirror of the invoice (negative quantities) | |
+| Credit note (whole or partial) | mirror of the credited lines (negative quantities, original price, VAT code and rounding) | |
 
 **Why a clearing account?** The bank row is booked the moment it is imported, so the bank ledger always equals the statement, whether the row has been matched yet or not. Matching only moves money from 1090 to 1300. Reversing a match moves it back. The statement row itself is never touched, which is how the slice requirement "statement row and audit preserved" is met.
 
@@ -137,10 +137,10 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | | Scope | Status |
 |---|---|---|
 | A | Foundation: workspaces, auth, roles, chart of accounts, fiscal year and periods, ledger posting path, audit | **Done** |
-| B | Sales: customers, drafts, issuing with particulars check, PDF, credit note, VAT treatments gate | **Done** (full credit notes only) |
-| C | Purchases: receipt upload (sniffed type, 10 MB limit), bills with VAT check, duplicate detection | **Done** (bill *payment* allocation not yet built) |
+| B | Sales: customers, drafts, issuing with particulars check, PDF, full and partial credit notes, VAT treatments gate | **Done** |
+| C | Purchases: receipt upload (sniffed type, 10 MB limit), bills with VAT check, duplicate detection, supplier payments | **Done** |
 | D | Bank: CSV import with duplicate handling, explainable suggestions, allocation and reversal, reconciliation, reports, export | **Done and verified end to end** |
-| E | Reliability and compliance: ~~supplier payments~~ (done, `feature/supplier-payments`), partial credit notes, opening open items, R-INV-3 warning, year-end close, job runner, retention (D-REC-1), RLS as a second layer, MFA | Planned |
+| E | Reliability and compliance: ~~supplier payments~~ (done), ~~partial credit notes~~ (done), refunds, opening open items, R-INV-3 warning, year-end close, job runner, retention (D-REC-1), RLS as a second layer, MFA | Planned |
 | F | Launch readiness: bookkeeper review of the fixtures, external security review, hosting and subprocessors (DPA), pricing, real bank feed (PSD2), and authorization before any real data | Planned. **Needs owner authorization.** |
 
 ## 8. Verification

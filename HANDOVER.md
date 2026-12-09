@@ -23,9 +23,9 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Test results (2026-12-09, local PostgreSQL 16, also from a fresh `git clone`)
 
-- `dotnet test tests/Boekhouding.Tests`: **56 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments)
+- `dotnet test tests/Boekhouding.Tests`: **59 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **3 passed** (Chrome)
+- `npm run test:e2e`: **4 passed** (Chrome)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -39,7 +39,39 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Known gaps (not built and not claimed)
 
-- Partial credit notes and refunds. Opening open items. Year-end close.
+- Refunds (a credit above the outstanding amount is refused until refunds are built). Opening open items. Year-end close.
+- No warning yet for the invoice deadline (R-INV-3: send by the 15th of the next month).
+- Retention and erasure jobs (D-REC-1). Background job runner. PostgreSQL RLS as a second isolation layer.
+- ASP.NET Core Identity with MFA (D-SEC-1). Rate limiting on login.
+- Invoice PDF has a single page (long invoices will overflow). No logo.
+- Chart of accounts not yet mapped to RGS (D-COA-1). Whole-euro rounding on the VAT return not confirmed (D-VAT-3).
+- Only our own CSV format is accepted. Real bank formats need fixtures.
+- Pricing, hosting and subprocessors not decided (D-BIZ-1, D-HOST-1).
+
+## External reviews
+
+| Review | Status |
+|---|---|
+| Bookkeeper sign-off on `tests/fixtures/slice.expected.json` and the posting rules (§4.1) | **Not done.** Required before milestone F. |
+| Independent AI or peer derivation of the fixtures | **Not done.** Give the reviewer only Architecture v2.0 §3, §4.1, the scenario and the fixture inputs. Ask them to derive the results *before* reading the code. |
+| Security review | **Not done** |
+
+## Branching
+
+The repository uses `main` (released), `develop` (integration) and `feature/*` branches. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Recent features (each merged into `develop` through a PR)
+
+- **Supplier payments** (PR #1). An outgoing bank row is linked to purchase bills (1600 D / 1090 C), and a link can be reversed with a reason. Fixture: `tests/fixtures/bill-payment.expected.json`.
+- **Partial credit notes** (PR #2). Credit whole lines or part of a quantity, several times. The closing credit note takes the VAT rounding remainder. A credit may not exceed the amount outstanding. Fixture: `tests/fixtures/partial-credit.expected.json`. The tests caught two bugs in the new code before the PR: line numbering on multi-line invoices, and the status after a partial credit.
+
+## Next task
+
+**Refunds** (milestone E). When a customer has already paid and is then credited, the money must be paid back. That needs an outgoing bank row linked to the credit note (1300 D / 1090 C). After refunds, the open items (opening balance) import.
+
+## Known gaps (not built and not claimed)
+
+- Refunds (a credit above the outstanding amount is refused until refunds are built). Opening open items. Year-end close.
 - No warning yet for the invoice deadline (R-INV-3: send by the 15th of the next month).
 - Retention and erasure jobs (D-REC-1). Background job runner. PostgreSQL RLS as a second isolation layer.
 - ASP.NET Core Identity with MFA (D-SEC-1). Rate limiting on login.
