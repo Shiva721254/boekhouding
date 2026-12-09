@@ -95,3 +95,48 @@ test('unsupported VAT treatments are visible but cannot be chosen', async ({ pag
   await expect(page.locator('#vat0 option', { hasText: 'nog niet beschikbaar' }).first()).toBeDisabled();
   await expect(page.locator('#vat0 option:not([disabled])')).toHaveCount(2);
 });
+
+test('supplier bill → outgoing bank payment → allocation → reversal', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+
+  // 1. Book a supplier bill of € 100 + 21% btw.
+  await page.getByRole('link', { name: 'Inkoop' }).click();
+  await page.getByLabel('Leverancier', { exact: true }).selectOption({ label: 'Kantoorartikelen Test' });
+  await page.getByLabel('Factuurnummer leverancier').fill('KA-2026-17');
+  await page.getByLabel('Omschrijving', { exact: true }).fill('Printerpapier');
+  await page.getByLabel('Bedrag excl. btw').fill('100,00');
+  await page.getByRole('button', { name: 'Boeken' }).click();
+  await expect(page.getByRole('status')).toContainText('Inkoopfactuur geboekt');
+  await expect(page.getByTestId('bill-outstanding-KA-2026-17')).toContainText('121,00');
+
+  // 2. Import the outgoing payment and link it via the suggestion.
+  await page.getByRole('link', { name: 'Bank' }).click();
+  const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
+    `${todayNl()};-121,00;NL00TEST0444444444;Kantoorartikelen Test;Betaling factuur KA-2026-17;REF-E2E-3`].join('\r\n');
+  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'afschrift-2.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
+  const row = page.getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' });
+  await row.getByRole('button', { name: 'Koppelen' }).click();
+  await expect(page.getByText('Inkoopfactuur KA-2026-17 – Kantoorartikelen Test')).toBeVisible();
+  await page.getByRole('button', { name: 'Bevestig koppeling' }).click();
+  await expect(page.getByRole('status')).toContainText('Betaling gekoppeld aan inkoopfactuur KA-2026-17');
+
+  await page.getByRole('link', { name: 'Inkoop' }).click();
+  await expect(page.getByTestId('bill-status-KA-2026-17')).toHaveText('betaald');
+  await expect(page.getByTestId('bill-outstanding-KA-2026-17')).toContainText('0,00');
+
+  // 3. Reverse with a reason: open again, the bank row stays.
+  await page.getByRole('row').filter({ hasText: 'KA-2026-17' }).getByRole('button', { name: 'Betalingen' }).click();
+  await page.getByLabel('Reden voor terugdraaien').fill('Verkeerde inkoopfactuur');
+  await page.getByRole('button', { name: 'Terugdraaien' }).click();
+  await expect(page.getByRole('status')).toContainText('Betaling teruggedraaid');
+  await expect(page.getByTestId('bill-outstanding-KA-2026-17')).toContainText('121,00');
+  await expect(page.getByText('teruggedraaid: Verkeerde inkoopfactuur')).toBeVisible();
+  await page.screenshot({ path: 'docs/evidence/4-inkoopbetaling-teruggedraaid.png', fullPage: true });
+  await page.getByRole('link', { name: 'Bank' }).click();
+  await expect(page.getByRole('heading', { name: 'Bank', exact: true })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' })).toContainText('niet gekoppeld');
+});
