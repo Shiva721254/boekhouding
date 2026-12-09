@@ -1,0 +1,11 @@
+bin/
+obj/
+node_modules/
+web/dist/
+test-results/
+playwright-report/
+TestResults/
+.env
+appsettings.*.local.json
+*.log
+*.dump

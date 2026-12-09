@@ -1,0 +1,86 @@
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue';
+import { api, datum, euro, today } from '../api';
+
+const tab = ref('proefbalans');
+const from = ref(`${today().slice(0, 4)}-01-01`);
+const to = ref(today());
+const data = ref<any>(null);
+const tabs = [['proefbalans', 'Proefbalans'], ['wv', 'Winst en verlies'], ['balans', 'Balans'], ['debiteuren', 'Debiteuren'], ['btw', 'Btw'], ['grootboek', 'Grootboek'], ['export', 'Export']];
+
+async function load() {
+  const p = `from=${from.value}&to=${to.value}`;
+  data.value = null;
+  const loaders: Record<string, () => Promise<any>> = {
+    proefbalans: () => api('GET', `/reports/trial-balance?${p}`), wv: () => api('GET', `/reports/profit-and-loss?${p}`),
+    balans: () => api('GET', `/reports/balance-sheet?asOf=${to.value}`), debiteuren: () => api('GET', `/reports/receivables-ageing?asOf=${to.value}`),
+    btw: () => api('GET', `/reports/vat?${p}`), grootboek: () => api('GET', `/reports/general-ledger?${p}`), export: async () => ({}),
+  };
+  data.value = (await loaders[tab.value]?.()) ?? null;
+}
+onMounted(load);
+watch([tab, from, to], load);
+
+async function download() {
+  const r = await api('POST', '/exports', { from: from.value, to: to.value });
+  for (const [name, content] of Object.entries<string>({ ...r.files, 'manifest.json': JSON.stringify(r.manifest, null, 2) })) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([content], { type: name.endsWith('.json') ? 'application/json' : 'text/csv;charset=utf-8' }));
+    a.download = name; a.click(); URL.revokeObjectURL(a.href);
+  }
+  data.value = { manifest: r.manifest };
+}
+const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
+</script>
+
+<template>
+  <h1>Rapporten</h1>
+  <div class="row card">
+    <div><label for="from">Van</label><input id="from" v-model="from" type="date" /></div>
+    <div><label for="to">Tot en met (of per datum)</label><input id="to" v-model="to" type="date" /></div>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Rapport">
+    <button v-for="[k, l] in tabs" :key="k" role="tab" :aria-selected="tab === k" @click="tab = k">{{ l }}</button>
+  </div>
+  <div v-if="data" class="card table-wrap" role="tabpanel">
+    <p class="muted">Bron: geboekt grootboek, t/m boeking {{ data.ledgerCutoff }}.</p>
+    <template v-if="tab === 'proefbalans'">
+      <table><thead><tr><th>Rekening</th><th class="num">Begin</th><th class="num">Debet</th><th class="num">Credit</th><th class="num">Eind</th></tr></thead>
+        <tbody><tr v-for="r in data.rows" :key="r.code"><td>{{ r.code }} {{ r.name }}</td><td class="num">{{ euro(r.opening) }}</td><td class="num">{{ euro(r.debit) }}</td><td class="num">{{ euro(r.credit) }}</td><td class="num">{{ euro(r.closing) }}</td></tr></tbody>
+        <tfoot><tr><td>Totaal</td><td></td><td class="num">{{ euro(data.totals.debit) }}</td><td class="num">{{ euro(data.totals.credit) }}</td><td>{{ ok(data.balanced) }}</td></tr></tfoot></table>
+    </template>
+    <template v-else-if="tab === 'wv'">
+      <table><tbody><tr v-for="r in data.rows" :key="r.code"><td>{{ r.code }} {{ r.name }}</td><td class="num">{{ euro(r.amount) }}</td></tr></tbody>
+        <tfoot><tr><td>Opbrengsten</td><td class="num">{{ euro(data.revenue) }}</td></tr><tr><td>Kosten</td><td class="num">{{ euro(data.expenses) }}</td></tr><tr><td>Resultaat</td><td class="num">{{ euro(data.result) }}</td></tr></tfoot></table>
+    </template>
+    <template v-else-if="tab === 'balans'">
+      <div class="grid">
+        <div><h2>Activa</h2><table><tbody><tr v-for="r in data.assets" :key="r.code"><td>{{ r.name }}</td><td class="num">{{ euro(r.amount) }}</td></tr></tbody><tfoot><tr><td>Totaal</td><td class="num">{{ euro(data.totals.assets) }}</td></tr></tfoot></table></div>
+        <div><h2>Passiva</h2><table><tbody><tr v-for="r in [...data.liabilities, ...data.equity]" :key="r.code"><td>{{ r.name }}</td><td class="num">{{ euro(r.amount) }}</td></tr>
+          <tr><td>Resultaat lopend jaar</td><td class="num">{{ euro(data.currentResult) }}</td></tr></tbody></table></div>
+      </div>
+      <p>Controle: {{ ok(data.balanced) }}</p>
+    </template>
+    <template v-else-if="tab === 'debiteuren'">
+      <table><thead><tr><th>Factuur</th><th>Klant</th><th>Vervaldatum</th><th class="num">Open</th><th>Ouderdom</th></tr></thead>
+        <tbody><tr v-for="r in data.rows" :key="r.id"><td><a :href="`#facturen/${r.id}`">{{ r.number }}</a></td><td>{{ r.customer_name }}</td><td>{{ datum(r.due_date) }}</td><td class="num">{{ euro(r.outstanding) }}</td><td>{{ r.bucket }}</td></tr></tbody>
+        <tfoot><tr><td colspan="3">Totaal (grootboek debiteuren: {{ euro(data.controlAccountBalance) }} – {{ ok(data.reconciled) }})</td><td class="num">{{ euro(data.total) }}</td><td></td></tr></tfoot></table>
+    </template>
+    <template v-else-if="tab === 'btw'">
+      <div class="alert info">{{ data.note }} Basis: {{ data.basis }}.</div>
+      <table><thead><tr><th>Rubriek</th><th>Btw-code</th><th class="num">Grondslag</th><th class="num">Btw</th><th class="num">Aangifte (hele euro's)</th></tr></thead>
+        <tbody><tr v-for="r in data.rubrics" :key="r.rubric + r.vat_code"><td>{{ r.rubric }}</td><td>{{ r.vat_code }}</td><td class="num">{{ euro(r.base) }}</td><td class="num">{{ euro(r.vat) }}</td><td class="num">{{ r.vatWholeEuros }}</td></tr></tbody>
+        <tfoot><tr><td colspan="3">Verschuldigd − voorbelasting</td><td class="num">{{ euro(data.netPayable) }}</td><td>{{ ok(data.reconciled) }} met grootboek</td></tr></tfoot></table>
+    </template>
+    <template v-else-if="tab === 'grootboek'">
+      <table><thead><tr><th>Nr</th><th>Datum</th><th>Omschrijving</th><th>Rekening</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>
+        <tbody><tr v-for="l in data.lines" :key="l.entry_id + l.line_no"><td>{{ l.entry_no }}</td><td>{{ datum(l.posting_date) }}</td><td>{{ l.entry_description }}</td><td>{{ l.code }} {{ l.name }}</td>
+          <td class="num">{{ l.debit !== '0.00' ? euro(l.debit) : '' }}</td><td class="num">{{ l.credit !== '0.00' ? euro(l.credit) : '' }}</td></tr></tbody></table>
+    </template>
+    <template v-else-if="tab === 'export'">
+      <p>Download grootboek, proefbalans, openstaande posten en btw als CSV (UTF-8, puntkomma) met een manifest met controlegetallen.</p>
+      <button @click="download">Export voor boekhouder downloaden</button>
+      <pre v-if="data.manifest">{{ JSON.stringify(data.manifest.checks, null, 2) }}</pre>
+    </template>
+  </div>
+</template>

@@ -1,0 +1,400 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Boekhouding.Api.Domain;
+using Boekhouding.Api.Infrastructure;
+using Dapper;
+using Npgsql;
+
+namespace Boekhouding.Api.Modules;
+
+public sealed record PartyInput(string? Name, string? AddressLine, string? PostalCode, string? City, string? Country, string? KvkNumber, string? VatNumber, string? Email, int? PaymentTermsDays);
+public sealed record DraftLineInput(string? Description, string? Quantity, string? UnitPrice, string? VatCode);
+public sealed record DraftInput(Guid CustomerId, string? InvoiceDate, string? SupplyDate, string? DueDate, List<DraftLineInput>? Lines);
+public sealed record CreditInput(string? Date, string? Reason);
+
+public static class Sales
+{
+    public static bool IsDate(string? s) => DateOnly.TryParseExact(s ?? "", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+    static string Req(string? s, string field, int max)
+    {
+        var t = (s ?? "").Trim();
+        if (t.Length == 0 || t.Length > max) throw AppError.Invalid($"Veld {field} is verplicht (max. {max} tekens).");
+        return t;
+    }
+    static string Opt(string? s, int max) => (s ?? "").Trim() is var t && t.Length <= max ? t : throw AppError.Invalid("Veld is te lang.");
+
+    public static async Task<object> CreateParty(Ctx ctx, string kind, PartyInput p)
+    {
+        ctx.Require(Permission.Post);
+        var terms = p.PaymentTermsDays ?? 30;
+        if (terms is < 0 or > 365) throw AppError.Invalid("Betaaltermijn tussen 0 en 365 dagen.");
+        var country = string.IsNullOrWhiteSpace(p.Country) ? "NL" : p.Country.Trim().ToUpperInvariant();
+        if (country.Length != 2) throw AppError.Invalid("Landcode heeft 2 letters.");
+        return await Ledger.Command(ctx, async (c, tx) =>
+        {
+            var row = await c.QuerySingleAsync(
+                """
+                insert into party (workspace_id, kind, name, address_line, postal_code, city, country, kvk_number, vat_number, email, payment_terms_days)
+                values (@ws,@kind,@name,@addr,@pc,@city,@country,@kvk,@vat,@email,@terms) returning *
+                """,
+                new { ws = ctx.WorkspaceId, kind, name = Req(p.Name, "naam", 200), addr = Opt(p.AddressLine, 200), pc = Opt(p.PostalCode, 20), city = Opt(p.City, 100),
+                    country, kvk = Opt(p.KvkNumber, 20), vat = Opt(p.VatNumber, 20), email = Opt(p.Email, 200), terms }, tx);
+            await ctx.Audit(c, tx, $"{kind}.created", "party", (Guid)row.id, new { name = (string)row.name });
+            return (object)Rows.One(row);
+        });
+    }
+
+    public static async Task<object> ListParties(Ctx ctx, string kind)
+    {
+        ctx.Require(Permission.Read);
+        await using var c = await ctx.Db.OpenAsync();
+        return Rows.Many(await c.QueryAsync("select * from party where workspace_id=@ws and kind=@kind order by name", new { ws = ctx.WorkspaceId, kind }));
+    }
+
+    static List<LineInput> ParseLines(List<DraftLineInput>? lines)
+    {
+        if (lines is null || lines.Count is 0 or > 200) throw AppError.Invalid("Een factuur heeft 1 tot 200 regels.");
+        try
+        {
+            return lines.Select(l => new LineInput(Req(l.Description, "omschrijving", 500), Money.Parse(l.Quantity, 4), Money.Parse(l.UnitPrice, 4), l.VatCode ?? "")).ToList();
+        }
+        catch (MoneyException e) { throw AppError.Invalid(e.Message); }
+    }
+
+    static InvoiceCalc Calc(List<LineInput> lines, RoundingMethod method)
+    {
+        try { return Vat.Calculate(lines, method); }
+        catch (VatBlockedException e) { throw AppError.Conflict("VAT_TREATMENT_BLOCKED", e.Message, new { vatCode = e.VatCode }); }
+        catch (Exception e) when (e is ArgumentException or MoneyException) { throw AppError.Invalid(e.Message); }
+    }
+
+    static async Task WriteLines(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid invoiceId, InvoiceCalc k)
+    {
+        await c.ExecuteAsync("delete from sales_invoice_line where workspace_id=@ws and invoice_id=@invoiceId", new { ws = ctx.WorkspaceId, invoiceId }, tx);
+        var n = 1;
+        foreach (var l in k.Lines)
+            await c.ExecuteAsync(
+                """
+                insert into sales_invoice_line (workspace_id, invoice_id, line_no, description, quantity, unit_price, vat_code, net, vat)
+                values (@ws,@invoiceId,@n,@d,@q,@p,@v,@net,@vat)
+                """,
+                new { ws = ctx.WorkspaceId, invoiceId, n = n++, d = l.Description, q = l.Quantity, p = l.UnitPrice, v = l.VatCode, net = l.Net, vat = l.Vat }, tx);
+    }
+
+    static void CheckDates(DraftInput i)
+    {
+        if (!IsDate(i.InvoiceDate) || !IsDate(i.SupplyDate) || (i.DueDate != null && !IsDate(i.DueDate))) throw AppError.Invalid("Datums als jjjj-mm-dd.");
+    }
+
+    public static async Task<object> CreateDraft(Ctx ctx, DraftInput input)
+    {
+        ctx.Require(Permission.Post);
+        CheckDates(input);
+        var lines = ParseLines(input.Lines);
+        return await Ledger.Command(ctx, async (c, tx) =>
+        {
+            var method = Vat.ParseMethod(await c.QuerySingleAsync<string>("select vat_rounding from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx));
+            var k = Calc(lines, method);
+            var terms = await c.QuerySingleOrDefaultAsync<int?>("select payment_terms_days from party where workspace_id=@ws and id=@id and kind='customer'",
+                new { ws = ctx.WorkspaceId, id = input.CustomerId }, tx) ?? throw AppError.NotFound("Klant niet gevonden");
+            var series = await c.QuerySingleAsync<Guid>("select id from number_series where workspace_id=@ws and kind='sales' order by prefix limit 1", new { ws = ctx.WorkspaceId }, tx);
+            var due = input.DueDate ?? DateOnly.ParseExact(input.InvoiceDate!, "yyyy-MM-dd").AddDays(terms).ToString("yyyy-MM-dd");
+            var row = await c.QuerySingleAsync(
+                """
+                insert into sales_invoice (workspace_id, customer_id, series_id, invoice_date, supply_date, due_date, net_total, vat_total, gross_total)
+                values (@ws,@cust,@series,@inv::date,@sup::date,@due::date,@net,@vat,@gross) returning id, version
+                """,
+                new { ws = ctx.WorkspaceId, cust = input.CustomerId, series, inv = input.InvoiceDate, sup = input.SupplyDate, due, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
+            Guid id = row.id;
+            await WriteLines(c, tx, ctx, id, k);
+            await ctx.Audit(c, tx, "invoice.draft_created", "sales_invoice", id, new { gross = Money.Str(k.Gross) });
+            return (object)new { id, version = (int)row.version, totals = new { net = k.Net, vat = k.Vat, gross = k.Gross } };
+        });
+    }
+
+    public static async Task<object> UpdateDraft(Ctx ctx, Guid id, int expectedVersion, DraftInput input)
+    {
+        ctx.Require(Permission.Post);
+        CheckDates(input);
+        var lines = ParseLines(input.Lines);
+        return await Ledger.Command(ctx, async (c, tx) =>
+        {
+            var cur = await c.QuerySingleOrDefaultAsync("select status, version from sales_invoice where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id }, tx)
+                ?? throw AppError.NotFound("Factuur niet gevonden");
+            if ((string)cur.status != "draft") throw AppError.Conflict("IMMUTABLE", "Een uitgereikte factuur kan niet worden gewijzigd. Maak een creditnota.");
+            if ((int)cur.version != expectedVersion) throw AppError.Conflict("STALE_VERSION", "De factuur is intussen gewijzigd. Vernieuw de pagina.", new { currentVersion = (int)cur.version });
+            var method = Vat.ParseMethod(await c.QuerySingleAsync<string>("select vat_rounding from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx));
+            var k = Calc(lines, method);
+            await c.ExecuteAsync(
+                """
+                update sales_invoice set customer_id=@cust, invoice_date=@inv::date, supply_date=@sup::date, due_date=coalesce(@due::date, due_date),
+                  net_total=@net, vat_total=@vat, gross_total=@gross, version=version+1 where workspace_id=@ws and id=@id
+                """,
+                new { ws = ctx.WorkspaceId, id, cust = input.CustomerId, inv = input.InvoiceDate, sup = input.SupplyDate, due = input.DueDate, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
+            await WriteLines(c, tx, ctx, id, k);
+            await ctx.Audit(c, tx, "invoice.draft_updated", "sales_invoice", id, new { version = expectedVersion + 1 });
+            return (object)new { id, version = expectedVersion + 1 };
+        });
+    }
+
+    /// <summary>Mandatory particulars (Belastingdienst factuureisen; KVK number on business correspondence).</summary>
+    static List<string> ParticularsProblems(dynamic ws, dynamic cust)
+    {
+        var p = new List<string>();
+        if (string.IsNullOrEmpty((string)ws.legal_name)) p.Add("Je bedrijfsnaam ontbreekt.");
+        if (string.IsNullOrEmpty((string)ws.address_line) || string.IsNullOrEmpty((string)ws.postal_code) || string.IsNullOrEmpty((string)ws.city)) p.Add("Je volledige adres ontbreekt.");
+        if (string.IsNullOrEmpty((string)ws.vat_number)) p.Add("Je btw-identificatienummer ontbreekt.");
+        if (string.IsNullOrEmpty((string)ws.kvk_number)) p.Add("Je KVK-nummer ontbreekt.");
+        if (string.IsNullOrEmpty((string)cust.name)) p.Add("De naam van de klant ontbreekt.");
+        if (string.IsNullOrEmpty((string)cust.address_line) || string.IsNullOrEmpty((string)cust.city)) p.Add("Het adres van de klant ontbreekt.");
+        return p;
+    }
+
+    /// <summary>Put an amount on its natural side; a negative amount (credit note) moves to the other side.</summary>
+    static PostingLine Side(Guid account, decimal amount, bool naturalDebit, Guid? party, string desc) =>
+        (naturalDebit == amount >= 0) ? new PostingLine(account, Math.Abs(amount), 0, party, desc) : new PostingLine(account, 0, Math.Abs(amount), party, desc);
+
+    /// <summary>
+    /// Issue: number, snapshot, journal entry and tax facts in one transaction. A failure rolls back the
+    /// number. Issuing an already issued invoice returns it unchanged.
+    /// </summary>
+    static async Task<object> IssueInTx(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid id)
+    {
+        var inv = await c.QuerySingleOrDefaultAsync("select * from sales_invoice where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id }, tx)
+            ?? throw AppError.NotFound("Factuur niet gevonden");
+        if ((string)inv.status == "issued") return new { id, number = (string)inv.number, journalEntryId = (Guid)inv.journal_entry_id, alreadyIssued = true };
+
+        var ws = await c.QuerySingleAsync("select * from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx);
+        var cust = await c.QuerySingleAsync("select * from party where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id = (Guid)inv.customer_id }, tx);
+        List<string> problems = ParticularsProblems(ws, cust);
+        if (problems.Count > 0) throw AppError.Invalid("De factuur mist verplichte gegevens.", new { problems });
+
+        var lineRows = await c.QueryAsync("select * from sales_invoice_line where workspace_id=@ws and invoice_id=@id order by line_no", new { ws = ctx.WorkspaceId, id }, tx);
+        var lines = lineRows.Select(l => new LineInput((string)l.description, (decimal)l.quantity, (decimal)l.unit_price, (string)l.vat_code)).ToList();
+        var k = Calc(lines, Vat.ParseMethod((string?)inv.rounding_method ?? (string)ws.vat_rounding));
+
+        // The series row lock serialises issuance: numbers are unique and gapless per series.
+        Guid seriesId = inv.series_id;
+        var s = await c.QuerySingleAsync("select prefix, next_number from number_series where workspace_id=@ws and id=@seriesId for update", new { ws = ctx.WorkspaceId, seriesId }, tx);
+        var number = $"{(string)s.prefix}{((long)s.next_number).ToString(CultureInfo.InvariantCulture).PadLeft(4, '0')}";
+        await c.ExecuteAsync("update number_series set next_number = next_number + 1 where workspace_id=@ws and id=@seriesId", new { ws = ctx.WorkspaceId, seriesId }, tx);
+
+        var receivables = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "receivables");
+        var revenue = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "revenue_services");
+        var vatOut = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_output");
+        var isCredit = (string)inv.kind == "credit_note";
+        var label = isCredit ? "Creditnota" : "Factuur";
+        Guid custId = cust.id;
+        var postLines = new List<PostingLine> { Side(receivables, k.Gross, true, custId, $"{label} {number}") };
+        postLines.AddRange(k.Groups.Select(g => Side(revenue, g.Base, false, custId, $"Omzet {Vat.Treatments[g.VatCode].Label}")));
+        postLines.AddRange(k.Groups.Where(g => g.Vat != 0).Select(g => Side(vatOut, g.Vat, false, null, $"Btw {Vat.Treatments[g.VatCode].Label}")));
+        var invoiceDate = Rows.Date(inv.invoice_date);
+        var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(invoiceDate, $"{label} {number} – {(string)cust.name}", "sales_invoice", id, $"sales_invoice.issue:{id}", postLines));
+
+        foreach (var g in k.Groups)
+            await c.ExecuteAsync(
+                """
+                insert into tax_fact (workspace_id, source_type, source_id, journal_entry_id, tax_date, vat_code, rubric, base, vat, rule_version)
+                values (@ws,'sales_invoice',@id,@entry,@date::date,@code,@rubric,@base,@vat,@rule)
+                """,
+                new { ws = ctx.WorkspaceId, id, entry = posted.EntryId, date = invoiceDate, code = g.VatCode, rubric = Vat.Treatments[g.VatCode].SalesRubric, @base = g.Base, vat = g.Vat, rule = Vat.RuleVersion }, tx);
+
+        string? originalNumber = inv.credits_invoice_id is Guid orig
+            ? await c.QuerySingleOrDefaultAsync<string>("select number from sales_invoice where workspace_id=@ws and id=@orig", new { ws = ctx.WorkspaceId, orig }, tx)
+            : null;
+        var snapshot = new
+        {
+            kind = (string)inv.kind, number, invoiceDate, supplyDate = Rows.Date(inv.supply_date), dueDate = Rows.Date(inv.due_date), creditsInvoiceNumber = originalNumber,
+            supplier = new { name = (string)ws.legal_name, address = (string)ws.address_line, postalCode = (string)ws.postal_code, city = (string)ws.city, kvk = (string)ws.kvk_number, vat = (string)ws.vat_number, iban = (string)ws.iban },
+            customer = new { name = (string)cust.name, address = (string)cust.address_line, postalCode = (string)cust.postal_code, city = (string)cust.city, country = (string)cust.country, kvk = (string)cust.kvk_number, vat = (string)cust.vat_number },
+            lines = k.Lines.Select(l => new { description = l.Description, quantity = l.Quantity.ToString("0.0000", CultureInfo.InvariantCulture), unitPrice = l.UnitPrice.ToString("0.0000", CultureInfo.InvariantCulture), vatCode = l.VatCode, net = Money.Str(l.Net) }),
+            groups = k.Groups.Select(g => new { vatCode = g.VatCode, label = Vat.Treatments[g.VatCode].Label, ratePercent = g.RateBp / 100m, @base = Money.Str(g.Base), vat = Money.Str(g.Vat) }),
+            totals = new { net = Money.Str(k.Net), vat = Money.Str(k.Vat), gross = Money.Str(k.Gross) },
+            roundingMethod = Vat.MethodName(k.Method), ruleVersion = Vat.RuleVersion,
+        };
+        await c.ExecuteAsync(
+            """
+            update sales_invoice set status='issued', number=@number, snapshot=@snap::jsonb, journal_entry_id=@entry, rounding_method=@method,
+              net_total=@net, vat_total=@vat, gross_total=@gross, issued_at=now(), issued_by=@actor where workspace_id=@ws and id=@id
+            """,
+            new { ws = ctx.WorkspaceId, id, number, snap = JsonSerializer.Serialize(snapshot, Api.JsonOptions), entry = posted.EntryId, method = Vat.MethodName(k.Method),
+                net = k.Net, vat = k.Vat, gross = k.Gross, actor = ctx.UserId }, tx);
+        await ctx.Audit(c, tx, isCredit ? "credit_note.issued" : "invoice.issued", "sales_invoice", id, new { number, gross = Money.Str(k.Gross), journalEntryId = posted.EntryId });
+        return new { id, number, journalEntryId = posted.EntryId, alreadyIssued = false };
+    }
+
+    public static async Task<Recorded> Issue(Ctx ctx, Guid id, string? idemKey)
+    {
+        ctx.Require(Permission.Post);
+        var r = await Idempotency.Run(ctx, idemKey, "sales_invoice.issue", new { id }, async (c, tx) => (200, await IssueInTx(c, tx, ctx, id)));
+        try { await EnsurePdf(ctx, id); } catch { /* delivery is separate from the financial state; the PDF is retried on demand */ }
+        return r;
+    }
+
+    /// <summary>Full credit note for an issued invoice without active allocations.</summary>
+    public static async Task<Recorded> Credit(Ctx ctx, Guid id, CreditInput input, string? idemKey)
+    {
+        ctx.Require(Permission.Post);
+        if (!IsDate(input.Date)) throw AppError.Invalid("Ongeldige datum");
+        if ((input.Reason ?? "").Trim().Length < 3) throw AppError.Invalid("Geef een reden voor de creditnota.");
+        var r = await Idempotency.Run(ctx, idemKey, "sales_invoice.credit", new { id, input.Date, input.Reason }, async (c, tx) =>
+        {
+            var o = await c.QuerySingleOrDefaultAsync("select * from sales_invoice where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id }, tx)
+                ?? throw AppError.NotFound("Factuur niet gevonden");
+            if ((string)o.status != "issued" || (string)o.kind != "invoice") throw AppError.Conflict("NOT_CREDITABLE", "Alleen een uitgereikte factuur kan worden gecrediteerd.");
+            if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from sales_invoice where workspace_id=@ws and credits_invoice_id=@id)", new { ws = ctx.WorkspaceId, id }, tx))
+                throw AppError.Conflict("ALREADY_CREDITED", "Deze factuur is al gecrediteerd.");
+            if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from allocation where workspace_id=@ws and invoice_id=@id and reversal_entry_id is null)", new { ws = ctx.WorkspaceId, id }, tx))
+                throw AppError.Conflict("HAS_PAYMENTS", "Er zijn betalingen aan deze factuur toegewezen. Keer die eerst terug; terugbetalingen volgen in een latere versie.");
+            var cnId = await c.QuerySingleAsync<Guid>(
+                """
+                insert into sales_invoice (workspace_id, kind, customer_id, series_id, invoice_date, supply_date, due_date, credits_invoice_id, rounding_method)
+                values (@ws,'credit_note',@cust,@series,@date::date,@supply::date,@date::date,@id,@method) returning id
+                """,
+                new { ws = ctx.WorkspaceId, cust = (Guid)o.customer_id, series = (Guid)o.series_id, date = input.Date, supply = (string)Rows.Date(o.supply_date), id, method = (string)o.rounding_method }, tx);
+            // Mirror the original snapshot lines with negated quantities and the original rounding method.
+            using var snap = JsonDocument.Parse((string)o.snapshot);
+            var lines = snap.RootElement.GetProperty("lines").EnumerateArray().Select(l => new LineInput(
+                l.GetProperty("description").GetString()!, -decimal.Parse(l.GetProperty("quantity").GetString()!, CultureInfo.InvariantCulture),
+                decimal.Parse(l.GetProperty("unitPrice").GetString()!, CultureInfo.InvariantCulture), l.GetProperty("vatCode").GetString()!)).ToList();
+            await WriteLines(c, tx, ctx, cnId, Calc(lines, Vat.ParseMethod((string)o.rounding_method)));
+            await ctx.Audit(c, tx, "credit_note.created", "sales_invoice", cnId, new { credits = (string)o.number, reason = input.Reason });
+            return (200, await IssueInTx(c, tx, ctx, cnId));
+        });
+        try { await EnsurePdf(ctx, r.Body.GetProperty("id").GetGuid()); } catch { /* retried on demand */ }
+        return r;
+    }
+
+    // ------------------------------------------------------------ PDF from the immutable snapshot
+
+    public static byte[] RenderPdf(JsonElement s, DateTimeOffset issuedAt)
+    {
+        string G(JsonElement e, string p) => e.GetProperty(p).ValueKind == JsonValueKind.Null ? "" : e.GetProperty(p).GetString() ?? "";
+        string Eur(string v) => Money.Euro(decimal.Parse(v, CultureInfo.InvariantCulture));
+        string D(string iso) => string.Join('-', iso.Split('-').Reverse());
+        var credit = G(s, "kind") == "credit_note";
+        var sup = s.GetProperty("supplier"); var cus = s.GetProperty("customer");
+        var pdf = new SimplePdf { Title = $"{(credit ? "Creditnota" : "Factuur")} {G(s, "number")}", Created = issuedAt };
+        pdf.Line(credit ? "CREDITNOTA" : "FACTUUR", 20, true).Space();
+        pdf.Line(G(sup, "name"), 10, true).Line(G(sup, "address")).Line($"{G(sup, "postalCode")} {G(sup, "city")}")
+           .Line($"KVK-nummer: {G(sup, "kvk")}").Line($"Btw-id: {G(sup, "vat")}").Line($"IBAN: {G(sup, "iban")}").Space();
+        pdf.Line("Aan:").Line(G(cus, "name"), 10, true).Line(G(cus, "address")).Line($"{G(cus, "postalCode")} {G(cus, "city")}");
+        if (G(cus, "vat") != "") pdf.Line($"Btw-id klant: {G(cus, "vat")}");
+        pdf.Space().Line($"Factuurnummer: {G(s, "number")}").Line($"Factuurdatum: {D(G(s, "invoiceDate"))}").Line($"Leverdatum: {D(G(s, "supplyDate"))}");
+        if (!credit) pdf.Line($"Vervaldatum: {D(G(s, "dueDate"))}");
+        if (G(s, "creditsInvoiceNumber") != "") pdf.Line($"Correctie op factuur: {G(s, "creditsInvoiceNumber")}");
+        pdf.Space();
+        foreach (var l in s.GetProperty("lines").EnumerateArray())
+        {
+            var q = decimal.Parse(G(l, "quantity"), CultureInfo.InvariantCulture).ToString("0.####", CultureInfo.InvariantCulture).Replace('.', ',');
+            var price = Money.Euro(decimal.Parse(G(l, "unitPrice"), CultureInfo.InvariantCulture));
+            pdf.Line($"{G(l, "description")}  {q} × {price}  ({Vat.Treatments[G(l, "vatCode")].Label})  {Eur(G(l, "net"))}");
+        }
+        pdf.Space();
+        foreach (var g in s.GetProperty("groups").EnumerateArray())
+            pdf.Line($"Grondslag {G(g, "label")}: {Eur(G(g, "base"))}    Btw: {Eur(G(g, "vat"))}");
+        pdf.Space().Line($"Totaal te betalen: {Eur(G(s.GetProperty("totals"), "gross"))}", 12, true);
+        return pdf.Render();
+    }
+
+    public static async Task<(Guid DocumentId, string Sha256)> EnsurePdf(Ctx ctx, Guid id)
+    {
+        await using (var c0 = await ctx.Db.OpenAsync())
+        {
+            var inv = await c0.QuerySingleOrDefaultAsync("select status, number, pdf_document_id, snapshot, issued_at from sales_invoice where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id });
+            if (inv is null || (string)inv.status != "issued") throw AppError.NotFound("Uitgereikte factuur niet gevonden");
+            if (inv.pdf_document_id is Guid existing)
+                return (existing, await c0.QuerySingleAsync<string>("select sha256 from document where workspace_id=@ws and id=@existing", new { ws = ctx.WorkspaceId, existing }));
+            using var snap = JsonDocument.Parse((string)inv.snapshot);
+            var bytes = RenderPdf(snap.RootElement, new DateTimeOffset(DateTime.SpecifyKind((DateTime)inv.issued_at, DateTimeKind.Utc)));
+            var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            string number = inv.number;
+            return await Ledger.Command(ctx, async (c, tx) =>
+            {
+                var cur = await c.QuerySingleAsync<Guid?>("select pdf_document_id from sales_invoice where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id }, tx);
+                if (cur is Guid already) return (already, sha);
+                var docId = await c.QuerySingleAsync<Guid>(
+                    """
+                    insert into document (workspace_id, kind, file_name, mime_type, size_bytes, sha256, content, created_by)
+                    values (@ws,'invoice_pdf',@name,'application/pdf',@size,@sha,@bytes,@actor) returning id
+                    """, new { ws = ctx.WorkspaceId, name = $"{number}.pdf", size = bytes.Length, sha, bytes, actor = ctx.UserId }, tx);
+                await c.ExecuteAsync("update sales_invoice set pdf_document_id=@docId where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id, docId }, tx);
+                await ctx.Audit(c, tx, "invoice.pdf_stored", "sales_invoice", id, new { sha256 = sha });
+                return (docId, sha);
+            });
+        }
+    }
+
+    public static async Task<(string FileName, byte[] Content, string Sha256)> GetPdf(Ctx ctx, Guid id)
+    {
+        ctx.Require(Permission.Read);
+        var (docId, _) = await EnsurePdf(ctx, id);
+        await using var c = await ctx.Db.OpenAsync();
+        var d = await c.QuerySingleAsync("select file_name, content, sha256 from document where workspace_id=@ws and id=@docId", new { ws = ctx.WorkspaceId, docId });
+        return ((string)d.file_name, (byte[])d.content, (string)d.sha256);
+    }
+
+    // ------------------------------------------------------------ queries
+
+    /// <summary>Outstanding per invoice: gross + issued credit notes − active allocations.</summary>
+    public const string OutstandingSql = """
+        select i.id,
+          i.gross_total
+          + coalesce((select sum(cn.gross_total) from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued'),0)
+          - coalesce((select sum(a.amount) from allocation a where a.workspace_id=i.workspace_id and a.invoice_id=i.id and a.reversal_entry_id is null),0) as outstanding,
+          exists (select 1 from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued') as credited
+        from sales_invoice i where i.workspace_id=@ws
+        """;
+
+    public static string DisplayStatus(IDictionary<string, object?> r, string today)
+    {
+        if ((string)r["status"]! == "draft") return "concept";
+        if ((string)r["kind"]! == "credit_note") return "creditnota";
+        if ((bool)r["credited"]!) return "gecrediteerd";
+        var outstanding = (decimal)r["outstanding"]!;
+        if (outstanding == 0) return "betaald";
+        if (string.CompareOrdinal((string)r["due_date"]!, today) < 0) return "vervallen";
+        if (outstanding < (decimal)r["gross_total"]!) return "deels betaald";
+        return "openstaand";
+    }
+
+    public static string Today() => DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+
+    public static async Task<object> List(Ctx ctx, string? asOf)
+    {
+        ctx.Require(Permission.Read);
+        await using var c = await ctx.Db.OpenAsync();
+        var rows = Rows.Many(await c.QueryAsync(
+            $"""
+            select i.id, i.kind, i.status, i.number, i.version, i.invoice_date, i.due_date, i.net_total, i.vat_total, i.gross_total, i.credits_invoice_id,
+                   p.name as customer_name, o.outstanding, o.credited
+              from sales_invoice i join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
+              join ({OutstandingSql}) o on o.id=i.id order by i.created_at desc
+            """, new { ws = ctx.WorkspaceId }));
+        foreach (var r in rows) r["display_status"] = DisplayStatus(r, asOf ?? Today());
+        return rows;
+    }
+
+    public static async Task<object> Get(Ctx ctx, Guid id, string? asOf)
+    {
+        ctx.Require(Permission.Read);
+        await using var c = await ctx.Db.OpenAsync();
+        var row = await c.QuerySingleOrDefaultAsync(
+            $"""
+            select i.*, p.name as customer_name, o.outstanding, o.credited from sales_invoice i
+              join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
+              join ({OutstandingSql}) o on o.id=i.id where i.id=@id
+            """, new { ws = ctx.WorkspaceId, id }) ?? throw AppError.NotFound("Factuur niet gevonden");
+        var d = Rows.One(row);
+        d["display_status"] = DisplayStatus(d, asOf ?? Today());
+        d["lines"] = Rows.Many(await c.QueryAsync("select line_no, description, quantity, unit_price, vat_code, net, vat from sales_invoice_line where workspace_id=@ws and invoice_id=@id order by line_no", new { ws = ctx.WorkspaceId, id }));
+        d["allocations"] = Rows.Many(await c.QueryAsync(
+            """
+            select a.id, a.amount, a.created_at, a.reversed_at, a.reversal_reason, a.journal_entry_id, a.reversal_entry_id, b.booking_date, b.description as bank_description
+              from allocation a join bank_item b on b.workspace_id=a.workspace_id and b.id=a.bank_item_id
+             where a.workspace_id=@ws and a.invoice_id=@id order by a.created_at
+            """, new { ws = ctx.WorkspaceId, id }));
+        return d;
+    }
+}

@@ -1,0 +1,143 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue';
+import { api, ApiError, datum, euro, toDecimal, today } from '../api';
+
+const props = defineProps<{ route: string }>();
+const list = ref<any[]>([]);
+const customers = ref<any[]>([]);
+const treatments = ref<any[]>([]);
+const msg = ref<{ kind: string; text: string } | null>(null);
+const detail = ref<any>(null);
+const showNew = ref(false);
+const newCustomer = reactive({ name: '', addressLine: '', postalCode: '', city: '', vatNumber: '' });
+const draft = reactive({ customerId: '', invoiceDate: today(), supplyDate: today(), lines: [{ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21' }] });
+
+const statusClass = (s: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels betaald': 'warn', openstaand: 'warn' } as any)[s] ?? '';
+const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message + (e.detail?.problems ? ' ' + e.detail.problems.join(' ') : '') : 'Er ging iets mis.' }; };
+
+async function load() {
+  [list.value, customers.value] = await Promise.all([api('GET', '/sales-invoices'), api('GET', '/customers')]);
+  treatments.value = (await api('GET', '/api/v1/meta')).vatTreatments;
+  const id = props.route.split('/')[1];
+  detail.value = id ? await api('GET', `/sales-invoices/${id}`) : null;
+}
+onMounted(load);
+
+const preview = computed(() => {
+  // Display estimate only; the server calculates the authoritative amounts.
+  let net = 0, vat = 0;
+  for (const l of draft.lines) {
+    const t = treatments.value.find((x) => x.code === l.vatCode);
+    const n = Math.round(Number(toDecimal(l.quantity || '0')) * Number(toDecimal(l.unitPrice || '0')) * 100) / 100;
+    net += n; vat += t ? (n * t.rateBp) / 10000 : 0;
+  }
+  return { net: net.toFixed(2), vat: (Math.round(vat * 100) / 100).toFixed(2) };
+});
+
+async function addCustomer() {
+  try {
+    const c = await api('POST', '/customers', newCustomer);
+    await load(); draft.customerId = c.id; Object.assign(newCustomer, { name: '', addressLine: '', postalCode: '', city: '', vatNumber: '' });
+  } catch (e) { fail(e); }
+}
+async function saveDraft() {
+  msg.value = null;
+  try {
+    const r = await api('POST', '/sales-invoices', { ...draft, lines: draft.lines.map((l) => ({ ...l, quantity: toDecimal(l.quantity), unitPrice: toDecimal(l.unitPrice) })) });
+    showNew.value = false; location.hash = `facturen/${r.id}`;
+  } catch (e) { fail(e); }
+}
+async function issue() {
+  try {
+    const r = await api('POST', `/sales-invoices/${detail.value.id}/issue`, {}, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Factuur ${r.number} is uitgereikt en geboekt.` }; await load();
+  } catch (e) { fail(e); }
+}
+const reverseReason = ref('');
+async function reverse(a: any) {
+  const reason = reverseReason.value.trim();
+  if (reason.length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
+  try { await api('POST', `/bank-allocations/${a.id}/reverse`, { reason }, { idempotent: true }); msg.value = { kind: 'ok', text: 'Toewijzing teruggedraaid.' }; await load(); } catch (e) { fail(e); }
+}
+async function credit() {
+  const reason = reverseReason.value.trim();
+  if (reason.length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
+  try { const r = await api('POST', `/sales-invoices/${detail.value.id}/credit`, { date: today(), reason }, { idempotent: true }); msg.value = { kind: 'ok', text: `Creditnota ${r.number} gemaakt.` }; await load(); } catch (e) { fail(e); }
+}
+</script>
+
+<template>
+  <h1>Facturen</h1>
+  <div v-if="msg" :class="['alert', msg.kind]" role="status">{{ msg.text }}</div>
+
+  <div v-if="detail" class="card" data-testid="invoice-detail">
+    <p><a href="#facturen">← Alle facturen</a></p>
+    <h2>{{ detail.kind === 'credit_note' ? 'Creditnota' : 'Factuur' }} {{ detail.number ?? '(concept)' }} – {{ detail.customer_name }}</h2>
+    <p><span :class="['badge', statusClass(detail.display_status)]" data-testid="invoice-status">{{ detail.display_status }}</span>
+      Factuurdatum {{ datum(detail.invoice_date) }} · vervaldatum {{ datum(detail.due_date) }}</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Omschrijving</th><th class="num">Aantal</th><th class="num">Prijs</th><th>Btw</th><th class="num">Bedrag</th></tr></thead>
+      <tbody><tr v-for="l in detail.lines" :key="l.line_no"><td>{{ l.description }}</td><td class="num">{{ Number(l.quantity) }}</td><td class="num">{{ euro(l.unit_price) }}</td><td>{{ l.vat_code }}</td><td class="num">{{ euro(l.net) }}</td></tr></tbody>
+      <tfoot>
+        <tr><td colspan="4">Subtotaal</td><td class="num">{{ euro(detail.net_total) }}</td></tr>
+        <tr><td colspan="4">Btw</td><td class="num">{{ euro(detail.vat_total) }}</td></tr>
+        <tr><td colspan="4">Totaal</td><td class="num">{{ euro(detail.gross_total) }}</td></tr>
+        <tr v-if="detail.status === 'issued'"><td colspan="4">Openstaand</td><td class="num" data-testid="invoice-outstanding">{{ euro(detail.outstanding) }}</td></tr>
+      </tfoot>
+    </table></div>
+    <div v-if="detail.status === 'issued'" class="field" style="margin-top: 12px"><label for="reason">Reden (voor terugdraaien of creditnota)</label>
+      <input id="reason" v-model="reverseReason" /><div class="hint">Wordt vastgelegd in het logboek.</div></div>
+    <div class="row" style="margin-top: 12px">
+      <button v-if="detail.status === 'draft'" class="shrink" @click="issue">Factuur uitreiken</button>
+      <a v-if="detail.status === 'issued'" class="btn secondary shrink" :href="`/api/v1/workspaces/${detail.workspace_id}/sales-invoices/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
+      <button v-if="detail.status === 'issued' && detail.kind === 'invoice' && !detail.credited" class="secondary shrink" @click="credit">Creditnota maken</button>
+    </div>
+    <template v-if="detail.allocations.length">
+      <h2>Betalingen</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Bankdatum</th><th>Omschrijving</th><th class="num">Bedrag</th><th>Status</th><th></th></tr></thead>
+        <tbody><tr v-for="a in detail.allocations" :key="a.id">
+          <td>{{ datum(a.booking_date) }}</td><td>{{ a.bank_description }}</td><td class="num">{{ euro(a.amount) }}</td>
+          <td>{{ a.reversed_at ? `teruggedraaid: ${a.reversal_reason}` : 'toegewezen' }}</td>
+          <td><button v-if="!a.reversed_at" class="danger" @click="reverse(a)">Terugdraaien</button></td>
+        </tr></tbody>
+      </table></div>
+    </template>
+  </div>
+
+  <template v-else>
+    <div class="row" style="margin-bottom: 12px"><button class="shrink" @click="showNew = !showNew">{{ showNew ? 'Annuleren' : 'Nieuwe factuur' }}</button></div>
+    <form v-if="showNew" class="card" @submit.prevent="saveDraft">
+      <h2>Nieuwe factuur (concept)</h2>
+      <div class="field"><label for="cust">Klant</label>
+        <select id="cust" v-model="draft.customerId" required><option value="" disabled>Kies een klant</option><option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
+      <details class="field"><summary>Nieuwe klant toevoegen</summary>
+        <div class="row"><div><label for="nc-name">Naam</label><input id="nc-name" v-model="newCustomer.name" /></div><div><label for="nc-adr">Adres</label><input id="nc-adr" v-model="newCustomer.addressLine" /></div></div>
+        <div class="row"><div><label for="nc-pc">Postcode</label><input id="nc-pc" v-model="newCustomer.postalCode" /></div><div><label for="nc-city">Plaats</label><input id="nc-city" v-model="newCustomer.city" /></div>
+          <div><label for="nc-btw">Btw-id (optioneel)</label><input id="nc-btw" v-model="newCustomer.vatNumber" /></div><button type="button" class="secondary shrink" @click="addCustomer">Klant opslaan</button></div>
+      </details>
+      <div class="row"><div class="field"><label for="idate">Factuurdatum</label><input id="idate" v-model="draft.invoiceDate" type="date" required /></div>
+        <div class="field"><label for="sdate">Leverdatum</label><input id="sdate" v-model="draft.supplyDate" type="date" required /></div></div>
+      <fieldset v-for="(l, i) in draft.lines" :key="i" class="card"><legend>Regel {{ i + 1 }}</legend>
+        <div class="field"><label :for="`desc${i}`">Omschrijving</label><input :id="`desc${i}`" v-model="l.description" required /></div>
+        <div class="row"><div><label :for="`qty${i}`">Aantal</label><input :id="`qty${i}`" v-model="l.quantity" inputmode="decimal" required /></div>
+          <div><label :for="`price${i}`">Prijs per stuk (excl. btw)</label><input :id="`price${i}`" v-model="l.unitPrice" inputmode="decimal" required /></div>
+          <div><label :for="`vat${i}`">Btw</label><select :id="`vat${i}`" v-model="l.vatCode">
+            <option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}{{ t.enabled ? '' : ' – nog niet beschikbaar' }}</option></select></div></div>
+      </fieldset>
+      <div class="row"><button type="button" class="secondary shrink" @click="draft.lines.push({ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21' })">Regel toevoegen</button></div>
+      <p class="muted">Schatting: {{ euro(preview.net) }} + {{ euro(preview.vat) }} btw. Het definitieve bedrag wordt bij opslaan exact berekend.</p>
+      <button type="submit">Concept opslaan</button>
+    </form>
+    <div class="card table-wrap">
+      <table>
+        <thead><tr><th>Nummer</th><th>Klant</th><th>Datum</th><th>Vervalt</th><th class="num">Totaal</th><th class="num">Open</th><th>Status</th></tr></thead>
+        <tbody><tr v-for="i in list" :key="i.id">
+          <td><a :href="`#facturen/${i.id}`">{{ i.number ?? 'concept' }}</a></td><td>{{ i.customer_name }}</td><td>{{ datum(i.invoice_date) }}</td><td>{{ datum(i.due_date) }}</td>
+          <td class="num">{{ euro(i.gross_total) }}</td><td class="num">{{ i.status === 'issued' && i.kind === 'invoice' ? euro(i.outstanding) : '' }}</td>
+          <td><span :class="['badge', statusClass(i.display_status)]">{{ i.display_status }}</span></td></tr>
+          <tr v-if="!list.length"><td colspan="7" class="muted">Nog geen facturen.</td></tr></tbody>
+      </table>
+    </div>
+  </template>
+</template>

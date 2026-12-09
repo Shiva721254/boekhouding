@@ -1,0 +1,25 @@
+{
+  "name": "boekhouding",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:web": "vite build web",
+    "typecheck:web": "vue-tsc --noEmit -p web/tsconfig.json",
+    "test:e2e": "playwright test",
+    "verify": "dotnet test tests/Boekhouding.Tests && npm run typecheck:web && npm run build:web && npm run test:e2e"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2",
+    "vue": "^3.5.47",
+    "vue-tsc": "^3.4.1"
+  },
+  "description": "Web UI (Vue 3) and browser tests for the .NET 10 bookkeeping API"
+}

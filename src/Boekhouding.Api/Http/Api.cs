@@ -1,0 +1,211 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Boekhouding.Api.Domain;
+using Boekhouding.Api.Infrastructure;
+using Boekhouding.Api.Modules;
+
+namespace Boekhouding.Api;
+
+/// <summary>HTTP surface: /api/v1, problem+json errors, cookie sessions with CSRF, workspace-scoped routes.</summary>
+public static class Api
+{
+    public static readonly JsonSerializerOptions JsonOptions = Configure(new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+    public static JsonSerializerOptions Configure(JsonSerializerOptions o)
+    {
+        o.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        o.PropertyNameCaseInsensitive = true;
+        o.DefaultIgnoreCondition = JsonIgnoreCondition.Never;
+        if (!o.Converters.Any(c => c is DecimalAsStringConverter)) { o.Converters.Add(new DecimalAsStringConverter()); o.Converters.Add(new DateTimeConverter()); }
+        return o;
+    }
+
+    public const string SessionCookie = "bk_sid";
+    const string SessionKey = "bk.session";
+    const string CtxKey = "bk.ctx";
+
+    static string Corr(HttpContext h) => (string)h.Items["bk.corr"]!;
+    static SessionInfo? Session(HttpContext h) => h.Items[SessionKey] as SessionInfo;
+    static Ctx C(HttpContext h) => (Ctx)h.Items[CtxKey]!;
+    static string? Idem(HttpContext h) => h.Request.Headers["Idempotency-Key"].FirstOrDefault();
+    static string? Q(HttpContext h, string k) => h.Request.Query[k].FirstOrDefault();
+    static string? AsOf(HttpContext h) => Sales.IsDate(Q(h, "asOf")) ? Q(h, "asOf") : null;
+    /// <summary>Wrap HttpContext-only handlers: otherwise the lambda binds as a RequestDelegate and its IResult is silently dropped.</summary>
+    static Delegate H(Func<HttpContext, Task<IResult>> f) => f;
+    static IResult J(object? o, int status = 200) => Results.Json(o, JsonOptions, statusCode: status);
+    static IResult R(HttpContext h, Recorded r)
+    {
+        h.Response.Headers["Idempotent-Replayed"] = r.Replayed ? "true" : "false";
+        return Results.Json(r.Body, JsonOptions, statusCode: r.Status);
+    }
+
+    public static void UseApiMiddleware(this WebApplication app, Db db, bool secureCookies)
+    {
+        app.Use(async (h, next) =>
+        {
+            var incoming = h.Request.Headers["X-Correlation-Id"].FirstOrDefault();
+            var corr = incoming is { Length: >= 8 and <= 64 } && incoming.All(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_') ? incoming : Guid.NewGuid().ToString();
+            h.Items["bk.corr"] = corr;
+            h.Response.Headers["X-Correlation-Id"] = corr;
+            h.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            h.Response.Headers["Referrer-Policy"] = "same-origin";
+            h.Response.Headers["X-Frame-Options"] = "DENY";
+            try
+            {
+                if (h.Request.Path.StartsWithSegments("/api"))
+                {
+                    h.Response.Headers["Cache-Control"] = "no-store";
+                    var session = await Identity.SessionFor(db, h.Request.Cookies[SessionCookie]);
+                    h.Items[SessionKey] = session;
+                    var unsafeMethod = !HttpMethods.IsGet(h.Request.Method) && !HttpMethods.IsHead(h.Request.Method) && !HttpMethods.IsOptions(h.Request.Method);
+                    var open = h.Request.Path == "/api/v1/auth/login" || h.Request.Path == "/api/v1/auth/signup";
+                    if (unsafeMethod && !open)
+                    {
+                        if (session is null) throw new AppError(401, "UNAUTHENTICATED", "Log opnieuw in.");
+                        if (h.Request.Headers["X-CSRF-Token"].FirstOrDefault() != session.CsrfToken) throw new AppError(403, "CSRF", "Ongeldige sessie-token. Vernieuw de pagina.");
+                    }
+                }
+                await next();
+            }
+            catch (Exception e)
+            {
+                var err = e switch
+                {
+                    AppError a => a,
+                    BadHttpRequestException b when b.StatusCode == 413 => new AppError(413, "TOO_LARGE", "Het verzoek is te groot."),
+                    BadHttpRequestException or JsonException => new AppError(400, "BAD_REQUEST", "Ongeldig verzoek."),
+                    _ when AppError.FromDb(e) is { } m => m,
+                    _ => null,
+                };
+                if (err is null)
+                {
+                    app.Logger.LogError("Unhandled {Type} {Message} correlation {Corr}", e.GetType().Name, e.Message, corr);
+                    // Outside production, include the exception message to speed up diagnosis.
+                    err = new AppError(500, "INTERNAL", "Er ging iets mis. Probeer het later opnieuw.", app.Environment.IsProduction() ? null : $"{e.GetType().Name}: {e.Message}");
+                }
+                if (h.Response.HasStarted) throw;
+                h.Response.StatusCode = err.Status;
+                h.Response.ContentType = "application/problem+json";
+                await h.Response.WriteAsync(JsonSerializer.Serialize(new
+                {
+                    type = $"about:blank#{err.Code}", title = err.Message, status = err.Status, code = err.Code, detail = err.Details, correlationId = corr,
+                }, JsonOptions));
+            }
+        });
+    }
+
+    public static void MapApi(this WebApplication app, Db db, bool secureCookies)
+    {
+        var api = app.MapGroup("/api/v1");
+
+        api.MapPost("/auth/signup", async (HttpContext h, SignupInput body) => J(await Identity.Signup(db, body, Corr(h)), 201));
+        api.MapPost("/auth/login", async (HttpContext h, LoginInput body) =>
+        {
+            var s = await Identity.Login(db, body.Email, body.Password);
+            h.Response.Cookies.Append(SessionCookie, s.Token, new CookieOptions
+            {
+                HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = secureCookies, Path = "/", MaxAge = Identity.SessionTtl,
+            });
+            return J(new { userId = s.UserId, csrfToken = s.Csrf });
+        });
+        api.MapPost("/auth/logout", H(async (HttpContext h) =>
+        {
+            await Identity.Logout(db, h.Request.Cookies[SessionCookie]);
+            h.Response.Cookies.Delete(SessionCookie, new CookieOptions { Path = "/" });
+            return J(new { ok = true });
+        }));
+        api.MapGet("/me", H(async (HttpContext h) =>
+        {
+            var s = Session(h) ?? throw new AppError(401, "UNAUTHENTICATED", "Niet ingelogd.");
+            return J(new { userId = s.UserId, email = s.Email, displayName = s.DisplayName, csrfToken = s.CsrfToken, workspaces = await Identity.MyWorkspaces(db, s.UserId) });
+        }));
+        api.MapGet("/meta", () => J(new { vatTreatments = Vat.Treatments.Values, bankCsvHeader = string.Join(';', BankCsv.Header) }));
+        api.MapGet("/health", async () => { await using var c = await db.OpenAsync(); return J(new { ok = true }); });
+
+        var ws = api.MapGroup("/workspaces/{workspaceId:guid}").AddEndpointFilter(async (fc, next) =>
+        {
+            var h = fc.HttpContext;
+            var s = Session(h) ?? throw new AppError(401, "UNAUTHENTICATED", "Log opnieuw in.");
+            var wsId = Guid.Parse((string)h.Request.RouteValues["workspaceId"]!);
+            // Not a member: answer 404 so workspace ids cannot be probed.
+            var role = await Identity.MembershipRole(db, wsId, s.UserId) ?? throw AppError.NotFound("Administratie niet gevonden");
+            h.Items[CtxKey] = new Ctx(db, s.UserId, wsId, role, Corr(h));
+            return await next(fc);
+        });
+
+        ws.MapGet("/", H(async (HttpContext h) => J(await Identity.GetWorkspace(C(h)))));
+        ws.MapGet("/members", H(async (HttpContext h) => J(await Identity.ListMembers(C(h)))));
+        ws.MapPost("/members", async (HttpContext h, MemberInput b) => J(await Identity.Grant(C(h), b.Email, b.Role)));
+        ws.MapDelete("/members/{userId:guid}", async (HttpContext h, Guid userId) => J(await Identity.Revoke(C(h), userId)));
+
+        ws.MapGet("/accounts", H(async (HttpContext h) => J(await Ledger.ListAccounts(C(h)))));
+        ws.MapGet("/periods", H(async (HttpContext h) => J(await Ledger.ListPeriods(C(h)))));
+        ws.MapPost("/fiscal-years", async (HttpContext h, YearInput b) => J(await Ledger.CreateYear(C(h), b.Year)));
+        ws.MapPost("/periods/{periodId:guid}/status", async (HttpContext h, Guid periodId, PeriodStatusInput b) => J(await Ledger.SetPeriodStatus(C(h), periodId, b.Status ?? "", b.Reason ?? "")));
+        ws.MapPost("/opening-balance", async (HttpContext h, Ledger.OpeningInput b) =>
+            J(await Ledger.PostOpeningBalance(C(h), b, Idem(h) ?? throw AppError.Invalid("Header Idempotency-Key ontbreekt."))));
+        ws.MapGet("/journal-entries/{entryId:guid}", async (HttpContext h, Guid entryId) => J(await Ledger.GetEntry(C(h), entryId)));
+
+        ws.MapGet("/customers", H(async (HttpContext h) => J(await Sales.ListParties(C(h), "customer"))));
+        ws.MapPost("/customers", async (HttpContext h, PartyInput b) => J(await Sales.CreateParty(C(h), "customer", b), 201));
+        ws.MapGet("/suppliers", H(async (HttpContext h) => J(await Sales.ListParties(C(h), "supplier"))));
+        ws.MapPost("/suppliers", async (HttpContext h, PartyInput b) => J(await Sales.CreateParty(C(h), "supplier", b), 201));
+
+        ws.MapGet("/sales-invoices", H(async (HttpContext h) => J(await Sales.List(C(h), AsOf(h)))));
+        ws.MapPost("/sales-invoices", async (HttpContext h, DraftInput b) => J(await Sales.CreateDraft(C(h), b), 201));
+        ws.MapGet("/sales-invoices/{id:guid}", async (HttpContext h, Guid id) => J(await Sales.Get(C(h), id, AsOf(h))));
+        ws.MapPut("/sales-invoices/{id:guid}", async (HttpContext h, Guid id, DraftInput b) =>
+        {
+            if (!int.TryParse(h.Request.Headers.IfMatch.FirstOrDefault()?.Trim('"'), out var v) || v < 1)
+                throw new AppError(428, "PRECONDITION_REQUIRED", "Header If-Match (versie) ontbreekt.");
+            return J(await Sales.UpdateDraft(C(h), id, v, b));
+        });
+        ws.MapPost("/sales-invoices/{id:guid}/issue", async (HttpContext h, Guid id) => R(h, await Sales.Issue(C(h), id, Idem(h))));
+        ws.MapPost("/sales-invoices/{id:guid}/credit", async (HttpContext h, Guid id, CreditInput b) => R(h, await Sales.Credit(C(h), id, b, Idem(h))));
+        ws.MapGet("/sales-invoices/{id:guid}/pdf", async (HttpContext h, Guid id) =>
+        {
+            var d = await Sales.GetPdf(C(h), id);
+            h.Response.Headers["X-Content-Sha256"] = d.Sha256;
+            h.Response.Headers.ContentDisposition = $"inline; filename=\"{d.FileName}\"";
+            return Results.Bytes(d.Content, "application/pdf");
+        });
+
+        ws.MapPost("/documents", async (HttpContext h, UploadInput b) => J(await Purchases.UploadReceipt(C(h), b), 201));
+        ws.MapGet("/documents/{id:guid}", async (HttpContext h, Guid id) =>
+        {
+            var d = await Purchases.GetDocument(C(h), id);
+            h.Response.Headers["X-Content-Sha256"] = d.Sha256;
+            h.Response.Headers.ContentDisposition = $"attachment; filename=\"{d.FileName}\"";
+            return Results.Bytes(d.Content, d.Mime);
+        });
+        ws.MapGet("/purchase-bills", H(async (HttpContext h) => J(await Purchases.ListBills(C(h)))));
+        ws.MapPost("/purchase-bills", async (HttpContext h, BillInput b) => R(h, await Purchases.PostBill(C(h), b, Idem(h))));
+
+        ws.MapGet("/bank-accounts", H(async (HttpContext h) => J(await Banking.ListAccounts(C(h)))));
+        ws.MapGet("/bank-accounts/{id:guid}/reconciliation", async (HttpContext h, Guid id) => J(await Banking.Reconciliation(C(h), id)));
+        ws.MapPost("/bank-imports", async (HttpContext h, PreviewInput b) => J(await Banking.Preview(C(h), b)));
+        ws.MapPost("/bank-imports/{id:guid}/commit", async (HttpContext h, Guid id) => R(h, await Banking.Commit(C(h), id, Idem(h))));
+        ws.MapGet("/bank-items", H(async (HttpContext h) => J(await Banking.ListItems(C(h), Guid.TryParse(Q(h, "bankAccountId"), out var g) ? g : null))));
+        ws.MapGet("/bank-items/{id:guid}/suggestions", async (HttpContext h, Guid id) => J(await Banking.Suggest(C(h), id)));
+        ws.MapPost("/bank-items/{id:guid}/resolve", async (HttpContext h, Guid id, ResolveInput b) => R(h, await Banking.Resolve(C(h), id, b.Decision, Idem(h))));
+        ws.MapPost("/bank-allocations", async (HttpContext h, AllocateInput b) => R(h, await Banking.Allocate(C(h), b, Idem(h))));
+        ws.MapPost("/bank-allocations/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Banking.Reverse(C(h), id, b, Idem(h))));
+
+        ws.MapGet("/reports/trial-balance", H(async (HttpContext h) => J(await Reporting.TrialBalance(C(h), Q(h, "from") ?? "", Q(h, "to") ?? ""))));
+        ws.MapGet("/reports/profit-and-loss", H(async (HttpContext h) => J(await Reporting.ProfitAndLoss(C(h), Q(h, "from") ?? "", Q(h, "to") ?? ""))));
+        ws.MapGet("/reports/balance-sheet", H(async (HttpContext h) => J(await Reporting.BalanceSheet(C(h), Q(h, "asOf") ?? ""))));
+        ws.MapGet("/reports/receivables-ageing", H(async (HttpContext h) => J(await Reporting.ReceivablesAgeing(C(h), Q(h, "asOf") ?? ""))));
+        ws.MapGet("/reports/vat", H(async (HttpContext h) => J(await Reporting.VatOverview(C(h), Q(h, "from") ?? "", Q(h, "to") ?? ""))));
+        ws.MapGet("/reports/general-ledger", H(async (HttpContext h) => J(await Reporting.GeneralLedger(C(h), Q(h, "from") ?? "", Q(h, "to") ?? "", Q(h, "account")))));
+        ws.MapGet("/audit-events", H(async (HttpContext h) => J(await Reporting.AuditLog(C(h), int.TryParse(Q(h, "limit"), out var n) ? n : 200))));
+        ws.MapPost("/exports", async (HttpContext h, ExportInput b) => J(await Reporting.AccountantExport(C(h), b.From, b.To)));
+
+        app.Map("/api/{**rest}", () => { throw AppError.NotFound("Onbekend API-pad"); });
+    }
+}
+
+public sealed record LoginInput(string? Email, string? Password);
+public sealed record MemberInput(string? Email, string? Role);
+public sealed record YearInput(int Year);
+public sealed record PeriodStatusInput(string? Status, string? Reason);
+public sealed record ExportInput(string? From, string? To);

@@ -1,0 +1,18 @@
+{
+  "_comment": "Expected results derived by hand from Dutch double-entry rules BEFORE implementation; do not regenerate from code output. Amounts are EUR strings.",
+  "invoice": { "number": "2026-0001", "net": "1000.00", "vat": "210.00", "gross": "1210.00", "dueDate": "2026-04-01" },
+  "journals": {
+    "issue":     [["1300", "1210.00", "0.00"], ["8000", "0.00", "1000.00"], ["1810", "0.00", "210.00"]],
+    "import":    [["1000", "484.00", "0.00"], ["1090", "0.00", "484.00"]],
+    "allocate":  [["1090", "484.00", "0.00"], ["1300", "0.00", "484.00"]],
+    "reversal":  [["1300", "484.00", "0.00"], ["1090", "0.00", "484.00"]],
+    "bill":      [["4500", "100.00", "0.00"], ["1820", "21.00", "0.00"], ["1600", "0.00", "121.00"]]
+  },
+  "afterAllocation": { "outstanding": "726.00", "status": "deels betaald", "clearingBalance": "0.00", "bankBalance": "484.00", "receivables": "726.00" },
+  "afterReversal": { "outstanding": "1210.00", "status": "openstaand", "clearingBalance": "-484.00", "bankBalance": "484.00", "receivables": "1210.00", "bankItemState": "unmatched" },
+  "trialBalanceMarchAfterReversal": { "debit": "2783.00", "credit": "2783.00" },
+  "vatMarch": { "1a": { "base": "1000.00", "vat": "210.00" }, "5b": { "base": "100.00", "vat": "21.00" }, "outputVat": "210.00", "inputVat": "21.00", "netPayable": "189.00" },
+  "profitAndLossMarch": { "revenue": "1000.00", "expenses": "100.00", "result": "900.00" },
+  "balanceSheet20260331": { "assets": "1231.00", "liabilities": "331.00", "equityIncludingResult": "900.00" },
+  "ageing": { "2026-03-18": "726.00", "2026-03-31": "1210.00", "2026-05-15": { "bucket": "31-60 dagen", "amount": "1210.00" } }
+}

@@ -1,0 +1,61 @@
+# Boekhouding: Dutch bookkeeping for sole traders and small BVs
+
+.NET 10 API + PostgreSQL 16 + Vue 3 (Dutch UI). **Synthetic data only.** Do not connect real bank accounts or load real customer records without the owner's written authorization.
+
+Design: [docs/ARCHITECTURE-v2.0.md](docs/ARCHITECTURE-v2.0.md) · Status and next steps: [HANDOVER.md](HANDOVER.md) · Bank file format: [docs/BANK-CSV-FORMAT.md](docs/BANK-CSV-FORMAT.md)
+
+## Prerequisites
+
+- .NET SDK 10.0 (`dotnet --version`)
+- Node.js 22+ (for the UI build and the browser tests)
+- PostgreSQL 16, or Docker: `docker compose up -d`
+- For the backup/restore test: `pg_dump` / `pg_restore` (`postgresql-client`) on the PATH
+
+## Start from a clean checkout
+
+```bash
+docker compose up -d                       # PostgreSQL on 127.0.0.1:5432 (postgres/postgres)
+createdb -h 127.0.0.1 -U postgres boekhouding
+createdb -h 127.0.0.1 -U postgres boekhouding_test
+
+npm ci && npm run build:web                # builds web/dist, which the API serves
+
+export ConnectionStrings__Default="Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres;Database=boekhouding"
+export ASPNETCORE_ENVIRONMENT=Development
+dotnet run --project src/Boekhouding.Api -- --migrate-only   # apply migrations (also runs automatically at startup)
+dotnet run --project src/Boekhouding.Api -- --seed           # demo workspace (synthetic)
+dotnet run --project src/Boekhouding.Api --urls http://127.0.0.1:5080
+```
+
+Open http://127.0.0.1:5080 and log in as **eigenaar@voorbeeld.test** / **demo-wachtwoord-2026**. The bookkeeper account is boekhouder@voorbeeld.test, with the same password. These demo credentials exist only in the seed.
+
+For UI development with hot reload, run `npx vite web`. It proxies `/api` to port 5080.
+
+Configuration keys (see `.env.example`): `ConnectionStrings:Default`, `Session:SecureCookie` (defaults to true outside Development), `Database:MigrateOnStartup`, `WebDist`.
+
+## Demo workflow (the verified slice)
+
+1. **Facturen → Nieuwe factuur.** Choose "Klant Testbedrijf B.V.", enter 10 × € 100,00 at 21% btw, then click *Concept opslaan* and *Factuur uitreiken*. The total is € 1.210,00 and the status is *openstaand*.
+2. **Bank → CSV-bestand.** Upload `seed/bank-demo-2026-03.csv`, or a copy with today's date and your invoice number, then click *verwerken*.
+3. On the € 484,00 row, click **Koppelen**. The suggestion explains why it matches. Click *Bevestig koppeling*. The invoice now shows € 726,00 open, status *deels betaald*.
+4. On the invoice, enter a reason and click **Terugdraaien**. The open amount is € 1.210,00 again, the bank row is still there as *niet gekoppeld*, and **Periodes en logboek** shows every step.
+5. **Rapporten:** trial balance, P&L, balance sheet, debtors ageing, VAT overview (concept), general ledger, and the accountant export.
+
+## Tests
+
+```bash
+dotnet test tests/Boekhouding.Tests     # 50 tests on real PostgreSQL (boekhouding_test; override with TEST_CONNECTION_STRING)
+npm run typecheck:web
+npm run test:e2e                         # Playwright: fresh seeded DB boekhouding_e2e on port 5199 (PW_CHANNEL=chromium if Chrome is absent)
+npm run verify                           # all of the above
+```
+
+## Backup and recovery
+
+```bash
+pg_dump -h 127.0.0.1 -U postgres -Fc -f boekhouding-$(date +%F).dump boekhouding
+createdb -h 127.0.0.1 -U postgres boekhouding_restore
+pg_restore -h 127.0.0.1 -U postgres --no-owner -d boekhouding_restore boekhouding-YYYY-MM-DD.dump
+```
+
+`OperationsTests.Backup_and_restore_…` proves that a restored database reproduces every report, the PDF hash and every document hash, and that the append-only triggers survive the restore. Migrations only move forward. To recover from a bad migration, restore the last dump taken before the upgrade.

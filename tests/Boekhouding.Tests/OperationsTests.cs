@@ -1,0 +1,92 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using Boekhouding.Api.Modules;
+using Dapper;
+using Npgsql;
+
+namespace Boekhouding.Tests;
+
+/// <summary>Migrations on existing data, and backup + restore with reconciliation afterwards.</summary>
+public class OperationsTests
+{
+    [Fact]
+    public async Task Migration_upgrades_a_database_that_already_holds_data()
+    {
+        await TestDb.ResetSchema();
+        var db = TestDb.Open();
+        Assert.Equal(["001_core.sql"], await db.MigrateAsync(upTo: "001_core.sql"));
+        dynamic r = await Identity.Signup(db, new SignupInput("oud@voorbeeld.test", Client.Password, "Oud",
+            new BusinessInput("Oud", null, "Weg 1", "1000 AA", "Delft", "11112222", "NL000011112B01", null, 2026, null)), "test");
+        Guid ws = r.workspaceId;
+        await using (var c = await db.OpenAsync())
+            await c.ExecuteAsync("insert into party (workspace_id, kind, name, address_line, city) values (@ws,'customer','Oude Klant','Weg 1','Delft')", new { ws });
+        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql"], await db.MigrateAsync());
+        Assert.Empty(await db.MigrateAsync()); // idempotent
+        await using (var c = await db.OpenAsync())
+            Assert.Equal(30, await c.ExecuteScalarAsync<int>("select payment_terms_days from party where workspace_id=@ws", new { ws }));
+        await using var f = new AppFactory();
+        var client = await Client.Login(f, "oud@voorbeeld.test", ws.ToString());
+        var cust = (await client.Get("/customers")).S("0.id");
+        var inv = await client.IssuedInvoice(cust);
+        Assert.Equal("2026-04-01", (await client.Get($"/sales-invoices/{inv.Id}")).S("due_date"));
+    }
+
+    [Fact]
+    public async Task Backup_and_restore_reproduce_every_report_and_document_hash()
+    {
+        await TestDb.ResetSchema();
+        await using var f = new AppFactory();
+        var c = await Client.NewOwner(f, "backup");
+        var inv = await c.IssuedInvoice(await c.Customer());
+        var item = (await c.Receipt("484,00"))["id"]!.GetValue<string>();
+        var a = await c.Post("/bank-allocations", new { bankItemId = item, allocations = new[] { new { invoiceId = inv.Id, amount = "484.00" } } });
+        await c.Post($"/bank-allocations/{a.S("allocationIds.0")}/reverse", new { reason = "test", date = "2026-03-20" });
+        await c.Get($"/sales-invoices/{inv.Id}/pdf");
+
+        async Task<string> Snapshot(Client cl) => string.Join("\n",
+            (await cl.Get("/reports/trial-balance?from=2026-01-01&to=2026-12-31")).Body!.ToJsonString(),
+            (await cl.Get("/reports/vat?from=2026-03-01&to=2026-03-31")).Body!.ToJsonString(),
+            (await cl.Get("/reports/receivables-ageing?asOf=2026-03-31")).Body!.ToJsonString(),
+            (await cl.Get("/reports/balance-sheet?asOf=2026-12-31")).Body!.ToJsonString(),
+            (await cl.Get($"/sales-invoices/{inv.Id}?asOf=2026-03-31")).Body!.ToJsonString(),
+            (await cl.Get("/audit-events")).Body!.AsArray().Count.ToString(),
+            (await cl.Get($"/sales-invoices/{inv.Id}/pdf")).Header("X-Content-Sha256"));
+        var before = await Snapshot(c);
+
+        // pg_dump (custom format) and pg_restore into an isolated database.
+        var b = new NpgsqlConnectionStringBuilder(TestDb.ConnString);
+        var dump = Path.Combine(Path.GetTempPath(), "boekhouding-backup-test.dump");
+        Run("pg_dump", $"-h {b.Host} -p {b.Port} -U {b.Username} -Fc -f {dump} {b.Database}", b.Password);
+        await using (var admin = new NpgsqlConnection(TestDb.ConnString))
+        {
+            await admin.OpenAsync();
+            await admin.ExecuteAsync("drop database if exists boekhouding_restore with (force)");
+            await admin.ExecuteAsync("create database boekhouding_restore");
+        }
+        Run("pg_restore", $"-h {b.Host} -p {b.Port} -U {b.Username} --no-owner -d boekhouding_restore {dump}", b.Password);
+
+        var restored = new NpgsqlConnectionStringBuilder(TestDb.ConnString) { Database = "boekhouding_restore" }.ConnectionString;
+        await using var rf = new AppFactory(restored);
+        var rc = await Client.Login(rf, "eigenaar-backup@voorbeeld.test", c.WorkspaceId);
+        var after = await Snapshot(rc);
+        Assert.Equal(before, after);
+        Assert.Equal("1210.00", (await rc.Get($"/sales-invoices/{inv.Id}")).S("outstanding"));
+
+        await using var conn = new NpgsqlConnection(restored);
+        await conn.OpenAsync();
+        foreach (var d in await conn.QueryAsync<(string Sha, byte[] Content)>("select sha256, content from document"))
+            Assert.Equal(d.Sha, Convert.ToHexStringLower(SHA256.HashData(d.Content)));
+        var e = await Assert.ThrowsAsync<PostgresException>(() => conn.ExecuteAsync("delete from journal_line"));
+        Assert.Contains("append-only", e.MessageText);
+    }
+
+    static void Run(string exe, string args, string? password)
+    {
+        var psi = new ProcessStartInfo(exe, args) { RedirectStandardError = true, RedirectStandardOutput = true };
+        if (password != null) psi.Environment["PGPASSWORD"] = password;
+        using var p = Process.Start(psi)!;
+        var err = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        Assert.True(p.ExitCode == 0, $"{exe} failed: {err}");
+    }
+}

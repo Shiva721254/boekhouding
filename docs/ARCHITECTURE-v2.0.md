@@ -1,0 +1,173 @@
+# Dutch Bookkeeping Software: Architecture v2.0
+
+| | |
+|---|---|
+| Version | 2.0, 9 December 2026 (supersedes v1.0 of the same date) |
+| Status | Draft for owner review. Milestones A–D are built and verified on synthetic data. |
+| Stack | .NET 10 (C#, ASP.NET Core minimal APIs) + PostgreSQL 16 + Vue 3 (D01, confirmed) |
+| Audience | Engineering. The product UI is Dutch, and this document is English. |
+
+## 1. What changed from v1.0
+
+| Area | v1.0 | v2.0 |
+|---|---|---|
+| Requirements | Listed without sources | Register with source URL, date checked and the status of each rule in the product (§3) |
+| Data access | EF Core implied | **SQL-first migrations + Dapper** (D02, §5.1). The ledger invariants live in the database, where every code path has to pass them. |
+| Invariants | Described | Enforced by triggers and constraints, and each one is tested (§5.3) |
+| Unsupported VAT cases | Not addressed | Each one is blocked with a Dutch explanation until it has a verified rule, a fixture and a review (§3.3) |
+| Verification | Planned | 50 xUnit tests on real PostgreSQL and 2 browser tests, run against hand-derived fixtures (§8) |
+| Milestones | A–F | A–D done, E–F planned, with exit criteria (§7) |
+
+## 2. Market and audience
+
+**Target user:** a Dutch sole trader (eenmanszaak / zzp) or a small BV that sells services, has one business bank account and an external bookkeeper. This user issues invoices, records receipts, reconciles the bank and prepares the quarterly VAT return. The bookkeeper reviews the books and files the returns.
+
+**Existing products in this space:** Moneybird, e-Boekhouden.nl, Jortt, Rompslomp, SnelStart and Exact Online. All of them offer invoicing, bank feeds and VAT returns. That basic feature set is expected, so it does not set a product apart.
+
+**Proposed position:** "the books your bookkeeper trusts". The product offers these features:
+- an audit trail that cannot be edited;
+- explainable bank matches ("why this invoice?");
+- no silent edits after an invoice is issued;
+- an accountant export with hashes;
+- an honest refusal of VAT cases the product cannot yet handle correctly.
+
+**Not yet verified:** competitor prices and features change often. They were not re-checked for this version. Decision D-BIZ-1 (pricing) stays open until they have been checked again with dates.
+
+## 3. Requirements register (Netherlands)
+
+All sources were checked on **2026-12-09**. "Product status" says what the code does today.
+
+### 3.1 Invoicing and records
+
+| ID | Requirement | Source | Product status |
+|---|---|---|---|
+| R-INV-1 | An invoice must state: full name and address of both parties; the seller's VAT ID; the KVK number (if registered); the issue date; an invoice number; the type and quantity of goods or the type and scope of services; the supply date (or prepayment date); the amount excluding VAT; the VAT rate; the VAT amount. | [Belastingdienst – Factuureisen](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken/factuureisen/factuureisen) | **Enforced.** Issuing runs a checklist of particulars and returns 422 with Dutch problems. Tested in `Issue_requires_mandatory_particulars`. |
+| R-INV-2 | Invoice numbers are unique and sequential (a series per prefix is allowed). | Same source (invoice number). The sequential rule is general Belastingdienst guidance. | **Enforced.** A gapless series with a row lock assigns the number only when the invoice is issued. A posting that fails does not use up a number. Tested in `Parallel_issuance_…` and `Closed_periods_…`. |
+| R-INV-3 | Send the invoice no later than the 15th day of the month after the supply. | [Belastingdienst – Facturen maken](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken) | **Not enforced.** Planned as a warning in milestone E. |
+| R-INV-4 | Round the VAT amount arithmetically to 2 decimals (0.005 rounds up). Round either per item/line or on the total. Do not mix the two methods. Apply the chosen method consistently. | [Belastingdienst – Btw-bedrag afronden](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken/btw-bedrag_afronden) | **Enforced.** `MidpointRounding.AwayFromZero`. The method is set once per workspace (`per_invoice` or `per_line`) and cannot be changed through the API. It is frozen on each issued invoice. A credit note reuses the original's method. |
+| R-INV-5 | An issued invoice is not changed. Corrections go through a credit note. | Belastingdienst invoice rules and bookkeeping practice | **Enforced in the DB.** A trigger blocks updates to issued invoices and their lines. A full credit note is supported. A partial credit note is not yet supported. |
+| R-REC-1 | Keep the basic records (general ledger, debtors, creditors, purchases, sales) for 7 years. Keep real estate and OSS/IOSS records for 10 years. The period starts when a record stops being current. | [Belastingdienst – Administratie bewaren](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/administratie_bewaren) | **Partly met.** Records are append-only and nothing is ever deleted. Retention and erasure jobs are not built, so this is open decision D-REC-1. |
+
+### 3.2 VAT return
+
+| ID | Requirement | Source | Product status |
+|---|---|---|---|
+| R-VAT-1 | Rubric 1a: domestic supplies at the high rate. Enter turnover excluding VAT and the VAT amount. Rubric 5b: deductible input VAT (voorbelasting). | [Belastingdienst – Hoe vul ik de btw-aangifte in](https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/ik-moet-btw-aangifte-doen-hoe-vul-ik-die-in) | **Enforced.** Every posting writes `tax_fact` rows with a rubric. The VAT overview is built from these rows and reconciled with the ledger (1810/1820). |
+| R-VAT-2 | Rubric 1b: domestic supplies at the low rate (9%). | Same form. That page does not explain 1b, so it was checked against the official instructions for the return (`toelichting bij btw-aangifte`). | **Enforced** for NL_LOW_9. The fixture still needs sign-off from a bookkeeper. |
+| R-VAT-3 | Amounts on the return are in whole euros. | **Not confirmed** on the pages checked. | The overview shows whole euros, rounded down, as a **concept** only. This is open decision D-VAT-3. Nothing is filed. |
+| R-VAT-4 | KOR (small business scheme): turnover of at most €20,000 per calendar year, business established in NL. Participants do not charge VAT. | [Belastingdienst – KOR voorwaarden](https://belastingdienst.nl/wps/wcm/connect/nl/btw/content/kor-voorwaarden) | **Blocked** (§3.3). |
+
+### 3.3 Supported and blocked VAT treatments (rule version `nl-vat-2026.1`)
+
+| Code | Status | Reason shown to the user (Dutch in the UI) |
+|---|---|---|
+| NL_HIGH_21 | Enabled (1a / 5b) | n/a |
+| NL_LOW_9 | Enabled (1b / 5b) | n/a |
+| KOR | Blocked (409 `VAT_TREATMENT_BLOCKED`) | Invoice wording, the turnover check and the return are not yet verified. Ask your bookkeeper. |
+| EXEMPT, NL_ZERO_0 | Blocked | The legal basis and the wording that must appear on the invoice are not yet verified. |
+| REVERSE_CHARGE_NL, EU_B2B_SERVICES | Blocked | Needs "btw verlegd" wording, a VIES check and the ICP return, none of which are built. |
+| OSS | Blocked | Needs per-country rates and 10-year retention. |
+
+A blocked treatment is still shown in the UI, marked "nog niet beschikbaar" (not yet available), and cannot be selected. The API refuses it even when the UI is bypassed.
+
+## 4. Architecture
+
+```
+Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core minimal API (/api/v1)
+                                                        │  Modules: Identity · Sales · Purchases · Banking
+                                                        │           Ledger (single posting path) · Reporting · Idempotency
+                                                        ▼
+                                             PostgreSQL 16 (invariants in triggers/constraints)
+```
+
+- **Modular monolith.** There is one deployable unit. Modules call each other in-process, and **only `Ledger.Post` writes journal entries**.
+- **Workspace = tenant.** Every table has `workspace_id`, and every query filters on it. The route filter answers 404 (not 403) to non-members, so a caller cannot even tell that a workspace exists.
+- **Money** is a C# `decimal`, stored as `numeric(18,2)` and sent as a JSON string (`"1210.00"`). It is never a binary float.
+- **Dates** are ISO `yyyy-MM-dd` in the API. Display uses Europe/Amsterdam with Dutch formatting (`09-12-2026`, `€ 1.210,00`).
+
+### 4.1 Posting rules (the A–D slice)
+
+| Event | Debit | Credit |
+|---|---|---|
+| Issue invoice | 1300 Debiteuren (gross) | 8000 Omzet (net), 1810 Te betalen btw (VAT) |
+| Import bank row (receipt) | 1000 Bank | 1090 Kruisposten |
+| Import bank row (payment) | 1090 Kruisposten | 1000 Bank |
+| Allocate receipt to invoice | 1090 Kruisposten | 1300 Debiteuren |
+| Reverse allocation | 1300 Debiteuren | 1090 Kruisposten (`reverses_entry_id` links back) |
+| Post purchase bill | expense (4xxx), 1820 Voorbelasting | 1600 Crediteuren |
+| Credit note | mirror of the invoice (negative quantities) | |
+
+**Why a clearing account?** The bank row is booked the moment it is imported, so the bank ledger always equals the statement, whether the row has been matched yet or not. Matching only moves money from 1090 to 1300. Reversing a match moves it back. The statement row itself is never touched, which is how the slice requirement "statement row and audit preserved" is met.
+
+## 5. Decisions
+
+| ID | Decision | Rationale |
+|---|---|---|
+| D01 | .NET 10 + PostgreSQL + Vue 3 (**confirmed** by the owner on 2026-12-09 after a brief switch to TypeScript) | Matches v1.0. The `decimal` type and strong typing suit accounting code. .NET 10 is an LTS release. |
+| D02 | SQL-first migrations (embedded `Migrations/NNN_*.sql`, recorded in `schema_migration`) + Dapper. **EF Core is not used.** | The key guarantees (append-only, balanced entries, closed periods, issued-invoice immutability) must hold for *any* writer: a bug, a script or an admin console. Triggers give that. With SQL-first migrations, the migration file *is* the reviewed contract. Dapper keeps each query visible and reviewable. **Cost:** more SQL to write by hand, and no change tracking. |
+| D03 | Cookie session (`bk_sid`, HttpOnly, SameSite=Strict, Secure outside dev) + CSRF header. Only the SHA-256 hash of the token is stored. Passwords use PBKDF2-SHA256 with 210k iterations. | Simple and safe for a first-party SPA. Moving to ASP.NET Core Identity with MFA is open decision D-SEC-1. |
+| D04 | Idempotency-Key is required on every financial command. The key is stored in the same transaction as the work, with an advisory lock per key. A replay returns the **byte-identical** response. | A network retry must never post twice. Tested with 8 parallel retries. |
+| D05 | Invoice PDF is rendered once at issue time, from the frozen snapshot, and stored with its hash. | The document the customer received can be reproduced exactly. |
+
+### 5.3 Invariants and where they are enforced
+
+| Invariant | Mechanism | Test |
+|---|---|---|
+| Journal entries balance | Deferred constraint trigger (`UNBALANCED`, P0003) | `Database_refuses_edits_…` (raw SQL) |
+| Posted data is append-only | `forbid_change` triggers on journal_entry, journal_line, document, purchase_bill, tax_fact, audit_event | same |
+| Issued invoices are frozen | Trigger on sales_invoice and its lines | same, plus `Issued_invoices_are_frozen_…` |
+| No posting into a closed or locked period | Period trigger, and `FOR SHARE` on the period row during posting | `Closed_periods_block_…` |
+| Periods do not overlap | `btree_gist` exclusion constraint | schema |
+| Allocations ≤ bank amount, ≤ invoice outstanding | `check allocated_total ≤ |amount|`, and row locks (bank item first, then invoices by id) | both `Competing_allocations_…` tests |
+| Gapless invoice numbers | `number_series … FOR UPDATE`, number assigned inside the posting transaction | `Parallel_issuance_…` (15 concurrent) |
+| Tenant isolation | `workspace_id` in every query, and the route filter returns 404 | `Another_workspace_cannot_…` |
+
+## 6. Operations
+
+- **Startup:** the API applies pending migrations at start (`Database:MigrateOnStartup`). It can also be run once with `--migrate-only`.
+- **Migrations are forward-only.** Each migration must keep existing data valid. This is tested by applying `001` alone, inserting data, then upgrading.
+- **Backup:** `pg_dump -Fc`. **Restore:** `pg_restore` into an empty database. The test restores a dump and compares every report, the invoice state, the PDF hash and every document's SHA-256, and checks that the triggers still refuse edits after the restore.
+- **Accountant export:** CSV files (grootboek, proefbalans, openstaande posten, btw) and `manifest.json` with SHA-256 hashes. All files are read in one REPEATABLE READ snapshot, and a guard prevents formula injection.
+
+## 7. Milestones
+
+| | Scope | Status |
+|---|---|---|
+| A | Foundation: workspaces, auth, roles, chart of accounts, fiscal year and periods, ledger posting path, audit | **Done** |
+| B | Sales: customers, drafts, issuing with particulars check, PDF, credit note, VAT treatments gate | **Done** (full credit notes only) |
+| C | Purchases: receipt upload (sniffed type, 10 MB limit), bills with VAT check, duplicate detection | **Done** (bill *payment* allocation not yet built) |
+| D | Bank: CSV import with duplicate handling, explainable suggestions, allocation and reversal, reconciliation, reports, export | **Done and verified end to end** |
+| E | Reliability and compliance: partial credit notes, supplier payments, opening open items, R-INV-3 warning, year-end close, job runner, retention (D-REC-1), RLS as a second layer, MFA | Planned |
+| F | Launch readiness: bookkeeper review of the fixtures, external security review, hosting and subprocessors (DPA), pricing, real bank feed (PSD2), and authorization before any real data | Planned. **Needs owner authorization.** |
+
+## 8. Verification
+
+The expected results are **derived by hand** from the posting rules in `tests/fixtures/slice.expected.json` *before* any code is run, and the code is then tested against them. A second reviewer should receive only §3, §4.1 and the scenario, derive the numbers independently, and compare them with the fixture.
+
+| Suite | Count | Result (2026-12-09) |
+|---|---|---|
+| Domain (money, VAT, CSV, export, PDF, file sniffing) | 27 | pass |
+| Slice scenario (€1,210 → €484 → €726 → reversal → €1,210, reports) | 1 | pass |
+| Safety (idempotency, concurrency, duplicates, isolation, roles, periods, immutability, VAT gates, uploads) | 20 | pass |
+| Operations (migration on existing data, backup and restore) | 2 | pass |
+| Browser (Playwright, Chrome, Dutch UI) | 2 | pass |
+
+**Defect found by the new tests:** an idempotent replay returned the same JSON with a *different key order*, because `jsonb` normalizes keys. Fixed in migration `003_idempotency_exact_replay.sql` (column changed to `json`).
+
+**Not yet verified:**
+- independent review by a bookkeeper (registeraccountant or AA);
+- external security test;
+- load beyond 15 concurrent writers;
+- real bank file formats (only our documented CSV is accepted).
+
+## 9. Open decisions
+
+| ID | Question | Owner | Recommended |
+|---|---|---|---|
+| D-COA-1 | Map the chart of accounts to RGS (Referentie Grootboekschema) now, or at milestone E? | Owner + bookkeeper | Map at E. Keep the current codes stable. |
+| D-VAT-3 | Whole-euro rounding on the return: confirm the official rule and direction | Bookkeeper | Confirm before anything is filed |
+| D-REC-1 | Retention and erasure policy (7 and 10 years, GDPR) | Owner | Never delete within the retention period. Pseudonymize afterwards. |
+| D-SEC-1 | ASP.NET Identity with MFA before any real users | Owner | Yes, before F |
+| D-HOST-1 | Hosting region and subprocessors | Owner | EU region, with a DPA in place |
+| D-BIZ-1 | Pricing and whether prices are shown including VAT | Owner | Show prices including VAT to sole traders |
+| D-BANK-1 | Bank connectivity: CSV only, or a PSD2 provider | Owner | CSV until F. Live connections need authorization. |
