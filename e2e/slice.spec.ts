@@ -140,3 +140,39 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   await expect(page.getByRole('heading', { name: 'Bank', exact: true })).toBeVisible();
   await expect(page.getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' })).toContainText('niet gekoppeld');
 });
+
+test('partial credit note: credit 2 of 10 hours, then the rest', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Facturen' }).click();
+  await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
+  await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
+  await page.getByLabel('Omschrijving').fill('Training');
+  await page.getByLabel('Aantal').fill('10');
+  await page.getByLabel('Prijs per stuk (excl. btw)').fill('100,00');
+  await page.getByRole('button', { name: 'Concept opslaan' }).click();
+  await page.getByRole('button', { name: 'Factuur uitreiken' }).click();
+  await expect(page.getByTestId('invoice-outstanding')).toContainText('1.210,00');
+
+  // Without a reason nothing happens.
+  await page.getByLabel('Aantal crediteren regel 1').fill('2');
+  await page.getByRole('button', { name: 'Creditnota voor deze aantallen' }).click();
+  await expect(page.getByRole('status')).toContainText('Vul eerst een reden in');
+
+  await page.getByLabel('Reden (voor terugdraaien of creditnota)').fill('2 uur niet geleverd');
+  await page.getByRole('button', { name: 'Creditnota voor deze aantallen' }).click();
+  await expect(page.getByRole('status')).toContainText(/Creditnota \d{4}-\d{4} gemaakt/);
+  await expect(page.getByTestId('invoice-outstanding')).toContainText('968,00');
+  await expect(page.getByTestId('invoice-status')).toHaveText('openstaand');
+  await expect(page.getByRole('row').filter({ hasText: 'Training' }).last()).toContainText('8');
+  await page.screenshot({ path: 'docs/evidence/5-gedeeltelijke-creditnota.png', fullPage: true });
+
+  await page.getByLabel('Reden (voor terugdraaien of creditnota)').fill('Opdracht geannuleerd');
+  await page.getByRole('button', { name: 'Alles crediteren' }).click();
+  await expect(page.getByTestId('invoice-outstanding')).toContainText('0,00');
+  await expect(page.getByTestId('invoice-status')).toHaveText('gecrediteerd');
+  await expect(page.getByRole('heading', { name: "Creditnota's" })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Alles crediteren' })).toHaveCount(0);
+});

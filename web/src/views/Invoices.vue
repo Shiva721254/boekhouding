@@ -59,10 +59,18 @@ async function reverse(a: any) {
   if (reason.length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
   try { await api('POST', `/bank-allocations/${a.id}/reverse`, { reason }, { idempotent: true }); msg.value = { kind: 'ok', text: 'Toewijzing teruggedraaid.' }; await load(); } catch (e) { fail(e); }
 }
-async function credit() {
+const creditQty = ref<Record<number, string>>({});
+const creditable = computed(() => (detail.value?.creditable_lines ?? []).filter((l: any) => Number(l.remaining) > 0));
+async function credit(all: boolean) {
   const reason = reverseReason.value.trim();
   if (reason.length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
-  try { const r = await api('POST', `/sales-invoices/${detail.value.id}/credit`, { date: today(), reason }, { idempotent: true }); msg.value = { kind: 'ok', text: `Creditnota ${r.number} gemaakt.` }; await load(); } catch (e) { fail(e); }
+  const lines = all ? undefined : Object.entries(creditQty.value).filter(([, q]) => q && q.trim() !== '' && Number(toDecimal(q)) > 0)
+    .map(([lineNo, q]) => ({ lineNo: Number(lineNo), quantity: toDecimal(q) }));
+  if (!all && !lines!.length) { msg.value = { kind: 'error', text: 'Vul bij minstens één regel een aantal in.' }; return; }
+  try {
+    const r = await api('POST', `/sales-invoices/${detail.value.id}/credit`, { date: today(), reason, lines }, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Creditnota ${r.number} gemaakt.` }; creditQty.value = {}; reverseReason.value = ''; await load();
+  } catch (e) { fail(e); }
 }
 </script>
 
@@ -90,8 +98,23 @@ async function credit() {
     <div class="row" style="margin-top: 12px">
       <button v-if="detail.status === 'draft'" class="shrink" @click="issue">Factuur uitreiken</button>
       <a v-if="detail.status === 'issued'" class="btn secondary shrink" :href="`/api/v1/workspaces/${detail.workspace_id}/sales-invoices/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
-      <button v-if="detail.status === 'issued' && detail.kind === 'invoice' && !detail.credited" class="secondary shrink" @click="credit">Creditnota maken</button>
+      <button v-if="detail.status === 'issued' && detail.kind === 'invoice' && creditable.length" class="secondary shrink" @click="credit(true)">Alles crediteren</button>
     </div>
+    <template v-if="detail.kind === 'invoice' && creditable.length && detail.status === 'issued'">
+      <h2>Gedeeltelijk crediteren</h2>
+      <p class="muted">Vul per regel het aantal in dat je wilt crediteren. Prijs, btw-tarief en afronding komen van de oorspronkelijke factuur.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Regel</th><th>Omschrijving</th><th class="num">Nog te crediteren</th><th class="num">Aantal crediteren</th></tr></thead>
+        <tbody><tr v-for="l in creditable" :key="l.line_no"><td>{{ l.line_no }}</td><td>{{ l.description }}</td><td class="num">{{ Number(l.remaining) }}</td>
+          <td class="num"><label class="sr-only" :for="`cq-${l.line_no}`">Aantal crediteren regel {{ l.line_no }}</label>
+            <input :id="`cq-${l.line_no}`" v-model="creditQty[l.line_no]" inputmode="decimal" style="max-width: 8em" /></td></tr></tbody>
+      </table></div>
+      <div class="row"><button class="secondary shrink" @click="credit(false)">Creditnota voor deze aantallen</button></div>
+    </template>
+    <template v-if="detail.credit_notes?.length">
+      <h2>Creditnota's</h2>
+      <ul><li v-for="cn in detail.credit_notes" :key="cn.id"><a :href="`#facturen/${cn.id}`">{{ cn.number }}</a> · {{ datum(cn.invoice_date) }} · {{ euro(cn.gross_total) }}</li></ul>
+    </template>
     <template v-if="detail.allocations.length">
       <h2>Betalingen</h2>
       <div class="table-wrap"><table>
