@@ -20,7 +20,7 @@ public class OperationsTests
         Guid ws = r.workspaceId;
         await using (var c = await db.OpenAsync())
             await c.ExecuteAsync("insert into party (workspace_id, kind, name, address_line, city) values (@ws,'customer','Oude Klant','Weg 1','Delft')", new { ws });
-        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql"], await db.MigrateAsync());
+        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql"], await db.MigrateAsync());
         Assert.Empty(await db.MigrateAsync()); // idempotent
         await using (var c = await db.OpenAsync())
             Assert.Equal(30, await c.ExecuteScalarAsync<int>("select payment_terms_days from party where workspace_id=@ws", new { ws }));

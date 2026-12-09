@@ -11,7 +11,9 @@ namespace Boekhouding.Api.Modules;
 public sealed record PartyInput(string? Name, string? AddressLine, string? PostalCode, string? City, string? Country, string? KvkNumber, string? VatNumber, string? Email, int? PaymentTermsDays);
 public sealed record DraftLineInput(string? Description, string? Quantity, string? UnitPrice, string? VatCode);
 public sealed record DraftInput(Guid CustomerId, string? InvoiceDate, string? SupplyDate, string? DueDate, List<DraftLineInput>? Lines);
-public sealed record CreditInput(string? Date, string? Reason);
+public sealed record CreditLineInput(int LineNo, string? Quantity);
+/// <summary>Lines null or empty: credit everything that is still creditable.</summary>
+public sealed record CreditInput(string? Date, string? Reason, List<CreditLineInput>? Lines = null);
 
 public static class Sales
 {
@@ -69,17 +71,21 @@ public static class Sales
         catch (Exception e) when (e is ArgumentException or MoneyException) { throw AppError.Invalid(e.Message); }
     }
 
-    static async Task WriteLines(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid invoiceId, InvoiceCalc k)
+    static async Task WriteLines(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid invoiceId, InvoiceCalc k, IReadOnlyList<int>? creditsLineNos = null)
     {
         await c.ExecuteAsync("delete from sales_invoice_line where workspace_id=@ws and invoice_id=@invoiceId", new { ws = ctx.WorkspaceId, invoiceId }, tx);
         var n = 1;
         foreach (var l in k.Lines)
+        {
+            var lineNo = n++;
             await c.ExecuteAsync(
                 """
-                insert into sales_invoice_line (workspace_id, invoice_id, line_no, description, quantity, unit_price, vat_code, net, vat)
-                values (@ws,@invoiceId,@n,@d,@q,@p,@v,@net,@vat)
+                insert into sales_invoice_line (workspace_id, invoice_id, line_no, description, quantity, unit_price, vat_code, net, vat, credits_line_no)
+                values (@ws,@invoiceId,@n,@d,@q,@p,@v,@net,@vat,@cl)
                 """,
-                new { ws = ctx.WorkspaceId, invoiceId, n = n++, d = l.Description, q = l.Quantity, p = l.UnitPrice, v = l.VatCode, net = l.Net, vat = l.Vat }, tx);
+                new { ws = ctx.WorkspaceId, invoiceId, n = lineNo, d = l.Description, q = l.Quantity, p = l.UnitPrice, v = l.VatCode, net = l.Net, vat = l.Vat,
+                    cl = creditsLineNos?[lineNo - 1] }, tx);
+        }
     }
 
     static void CheckDates(DraftInput i)
@@ -173,6 +179,8 @@ public static class Sales
         var lineRows = await c.QueryAsync("select * from sales_invoice_line where workspace_id=@ws and invoice_id=@id order by line_no", new { ws = ctx.WorkspaceId, id }, tx);
         var lines = lineRows.Select(l => new LineInput((string)l.description, (decimal)l.quantity, (decimal)l.unit_price, (string)l.vat_code)).ToList();
         var k = Calc(lines, Vat.ParseMethod((string?)inv.rounding_method ?? (string)ws.vat_rounding));
+        if ((string)inv.kind == "credit_note" && inv.credits_invoice_id is Guid creditsId)
+            k = await ClosingCreditAdjustment(c, tx, ctx, creditsId, lineRows.ToList(), k);
 
         // The series row lock serialises issuance: numbers are unique and gapless per series.
         Guid seriesId = inv.series_id;
@@ -232,35 +240,88 @@ public static class Sales
         return r;
     }
 
-    /// <summary>Full credit note for an issued invoice without active allocations.</summary>
+    /// <summary>Remaining creditable quantity per line of an issued invoice (original minus issued credit notes).</summary>
+    const string RemainingSql = """
+        select l.line_no, l.description, l.quantity, l.unit_price, l.vat_code,
+               l.quantity + coalesce((select sum(cl.quantity) from sales_invoice_line cl
+                   join sales_invoice cn on cn.workspace_id=cl.workspace_id and cn.id=cl.invoice_id
+                  where cl.workspace_id=l.workspace_id and cn.credits_invoice_id=l.invoice_id and cn.status='issued' and cl.credits_line_no=l.line_no),0) as remaining
+          from sales_invoice_line l where l.workspace_id=@ws and l.invoice_id=@id order by l.line_no
+        """;
+
+    /// <summary>
+    /// When a credit note credits everything that is left, its VAT per group is the original VAT minus what earlier
+    /// credit notes already took, so the VAT on the invoice nets to exactly zero despite rounding per credit note.
+    /// </summary>
+    static async Task<InvoiceCalc> ClosingCreditAdjustment(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid originalId, List<dynamic> noteLines, InvoiceCalc k)
+    {
+        var remaining = (await c.QueryAsync(RemainingSql, new { ws = ctx.WorkspaceId, id = originalId }, tx)).ToDictionary(r => (int)r.line_no, r => (decimal)r.remaining);
+        foreach (var l in noteLines) if (l.credits_line_no is int ln && remaining.ContainsKey(ln)) remaining[ln] += (decimal)l.quantity;
+        if (remaining.Values.Any(v => v != 0)) return k;
+        var taken = (await c.QueryAsync(
+            """
+            select t.vat_code, sum(t.vat) as vat from tax_fact t
+             where t.workspace_id=@ws and t.source_type='sales_invoice'
+               and (t.source_id=@id or t.source_id in (select id from sales_invoice where workspace_id=@ws and credits_invoice_id=@id and status='issued'))
+             group by t.vat_code
+            """, new { ws = ctx.WorkspaceId, id = originalId }, tx)).ToDictionary(r => (string)r.vat_code, r => (decimal)r.vat);
+        var groups = k.Groups.Select(g => g with { Vat = -taken.GetValueOrDefault(g.VatCode) }).ToList();
+        var vat = groups.Sum(g => g.Vat);
+        return k with { Groups = groups, Vat = vat, Gross = k.Net + vat };
+    }
+
+    /// <summary>
+    /// Credit note for an issued invoice: whole lines or part of a line's quantity, or (no lines) everything still creditable.
+    /// It refers to the original (EU VAT Directive art. 219), reuses its prices, VAT codes and rounding method, and may not exceed
+    /// what is still outstanding, because refunds are not supported yet.
+    /// </summary>
     public static async Task<Recorded> Credit(Ctx ctx, Guid id, CreditInput input, string? idemKey)
     {
         ctx.Require(Permission.Post);
         if (!IsDate(input.Date)) throw AppError.Invalid("Ongeldige datum");
         if ((input.Reason ?? "").Trim().Length < 3) throw AppError.Invalid("Geef een reden voor de creditnota.");
-        var r = await Idempotency.Run(ctx, idemKey, "sales_invoice.credit", new { id, input.Date, input.Reason }, async (c, tx) =>
+        List<(int LineNo, decimal Quantity)>? requested = null;
+        if (input.Lines is { Count: > 0 })
+        {
+            if (input.Lines.Count > 200) throw AppError.Invalid("Te veel regels.");
+            try { requested = input.Lines.Select(l => (l.LineNo, Money.Parse(l.Quantity, 4))).ToList(); }
+            catch (MoneyException e) { throw AppError.Invalid(e.Message); }
+            if (requested.Any(r => r.Quantity <= 0)) throw AppError.Invalid("Elk aantal moet groter dan 0 zijn.");
+            if (requested.Select(r => r.LineNo).Distinct().Count() != requested.Count) throw AppError.Invalid("Elke regel mag één keer voorkomen.");
+        }
+        var r = await Idempotency.Run(ctx, idemKey, "sales_invoice.credit", new { id, input.Date, input.Reason, lines = requested?.Select(x => new { x.LineNo, quantity = x.Quantity }) }, async (c, tx) =>
         {
             var o = await c.QuerySingleOrDefaultAsync("select * from sales_invoice where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id }, tx)
                 ?? throw AppError.NotFound("Factuur niet gevonden");
             if ((string)o.status != "issued" || (string)o.kind != "invoice") throw AppError.Conflict("NOT_CREDITABLE", "Alleen een uitgereikte factuur kan worden gecrediteerd.");
-            if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from sales_invoice where workspace_id=@ws and credits_invoice_id=@id)", new { ws = ctx.WorkspaceId, id }, tx))
-                throw AppError.Conflict("ALREADY_CREDITED", "Deze factuur is al gecrediteerd.");
-            if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from allocation where workspace_id=@ws and invoice_id=@id and reversal_entry_id is null)", new { ws = ctx.WorkspaceId, id }, tx))
-                throw AppError.Conflict("HAS_PAYMENTS", "Er zijn betalingen aan deze factuur toegewezen. Keer die eerst terug; terugbetalingen volgen in een latere versie.");
+            var remaining = (await c.QueryAsync(RemainingSql, new { ws = ctx.WorkspaceId, id }, tx)).ToDictionary(x => (int)x.line_no);
+            var pick = requested ?? remaining.Values.Where(x => (decimal)x.remaining > 0).Select(x => ((int)x.line_no, (decimal)x.remaining)).ToList();
+            if (pick.Count == 0) throw AppError.Conflict("NOTHING_TO_CREDIT", "Deze factuur is al volledig gecrediteerd.");
+            foreach (var (lineNo, qty) in pick)
+            {
+                if (!remaining.TryGetValue(lineNo, out var line)) throw AppError.Invalid($"Regel {lineNo} bestaat niet op deze factuur.");
+                if (qty > (decimal)line.remaining)
+                    throw AppError.Conflict("CREDIT_EXCEEDS_REMAINING", $"Regel {lineNo} kan nog maximaal {((decimal)line.remaining).ToString("0.####", CultureInfo.InvariantCulture)} worden gecrediteerd.",
+                        new { lineNo, remainingQuantity = ((decimal)line.remaining).ToString("0.0000", CultureInfo.InvariantCulture) });
+            }
             var cnId = await c.QuerySingleAsync<Guid>(
                 """
                 insert into sales_invoice (workspace_id, kind, customer_id, series_id, invoice_date, supply_date, due_date, credits_invoice_id, rounding_method)
                 values (@ws,'credit_note',@cust,@series,@date::date,@supply::date,@date::date,@id,@method) returning id
                 """,
                 new { ws = ctx.WorkspaceId, cust = (Guid)o.customer_id, series = (Guid)o.series_id, date = input.Date, supply = (string)Rows.Date(o.supply_date), id, method = (string)o.rounding_method }, tx);
-            // Mirror the original snapshot lines with negated quantities and the original rounding method.
-            using var snap = JsonDocument.Parse((string)o.snapshot);
-            var lines = snap.RootElement.GetProperty("lines").EnumerateArray().Select(l => new LineInput(
-                l.GetProperty("description").GetString()!, -decimal.Parse(l.GetProperty("quantity").GetString()!, CultureInfo.InvariantCulture),
-                decimal.Parse(l.GetProperty("unitPrice").GetString()!, CultureInfo.InvariantCulture), l.GetProperty("vatCode").GetString()!)).ToList();
-            await WriteLines(c, tx, ctx, cnId, Calc(lines, Vat.ParseMethod((string)o.rounding_method)));
-            await ctx.Audit(c, tx, "credit_note.created", "sales_invoice", cnId, new { credits = (string)o.number, reason = input.Reason });
-            return (200, await IssueInTx(c, tx, ctx, cnId));
+            var ordered = pick.OrderBy(p => p.Item1).ToList();
+            var lines = ordered.Select(p => new LineInput((string)remaining[p.Item1].description, -p.Item2, (decimal)remaining[p.Item1].unit_price, (string)remaining[p.Item1].vat_code)).ToList();
+            await WriteLines(c, tx, ctx, cnId, Calc(lines, Vat.ParseMethod((string)o.rounding_method)), ordered.Select(p => p.Item1).ToList());
+            var issued = await IssueInTx(c, tx, ctx, cnId);
+            // A credit may not exceed what the customer still owes: refunds are not supported yet.
+            var after = await c.QuerySingleAsync<decimal>($"select outstanding from ({OutstandingSql}) o where o.id=@id", new { ws = ctx.WorkspaceId, id }, tx);
+            if (after < 0)
+                throw AppError.Conflict("CREDIT_EXCEEDS_OUTSTANDING",
+                    "De creditnota is hoger dan wat de klant nog moet betalen. Terugbetalen wordt nog niet ondersteund: draai eerst de betaling terug of crediteer minder.",
+                    new { outstandingBefore = Money.Str(after - await c.QuerySingleAsync<decimal>("select gross_total from sales_invoice where workspace_id=@ws and id=@cnId", new { ws = ctx.WorkspaceId, cnId }, tx)) });
+            await ctx.Audit(c, tx, "credit_note.created", "sales_invoice", cnId, new { credits = (string)o.number, reason = input.Reason, lines = ordered.Select(p => new { lineNo = p.Item1, quantity = p.Item2 }) });
+            return (200, issued);
         });
         try { await EnsurePdf(ctx, r.Body.GetProperty("id").GetGuid()); } catch { /* retried on demand */ }
         return r;
@@ -343,7 +404,9 @@ public static class Sales
           i.gross_total
           + coalesce((select sum(cn.gross_total) from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued'),0)
           - coalesce((select sum(a.amount) from allocation a where a.workspace_id=i.workspace_id and a.invoice_id=i.id and a.reversal_entry_id is null),0) as outstanding,
-          exists (select 1 from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued') as credited
+          coalesce((select sum(cn.gross_total) from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued'),0) as credited_total,
+          exists (select 1 from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued')
+            and i.gross_total + coalesce((select sum(cn.gross_total) from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued'),0) = 0 as credited
         from sales_invoice i where i.workspace_id=@ws
         """;
 
@@ -355,7 +418,9 @@ public static class Sales
         var outstanding = (decimal)r["outstanding"]!;
         if (outstanding == 0) return "betaald";
         if (string.CompareOrdinal((string)r["due_date"]!, today) < 0) return "vervallen";
-        if (outstanding < (decimal)r["gross_total"]!) return "deels betaald";
+        // Partly paid means money was received; a partial credit note lowers what is due but is not a payment.
+        var due = (decimal)r["gross_total"]! + (r.TryGetValue("credited_total", out var ct) && ct is decimal cd ? cd : 0m);
+        if (outstanding < due) return "deels betaald";
         return "openstaand";
     }
 
@@ -368,7 +433,7 @@ public static class Sales
         var rows = Rows.Many(await c.QueryAsync(
             $"""
             select i.id, i.kind, i.status, i.number, i.version, i.invoice_date, i.due_date, i.net_total, i.vat_total, i.gross_total, i.credits_invoice_id,
-                   p.name as customer_name, o.outstanding, o.credited
+                   p.name as customer_name, o.outstanding, o.credited, o.credited_total
               from sales_invoice i join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
               join ({OutstandingSql}) o on o.id=i.id order by i.created_at desc
             """, new { ws = ctx.WorkspaceId }));
@@ -382,13 +447,19 @@ public static class Sales
         await using var c = await ctx.Db.OpenAsync();
         var row = await c.QuerySingleOrDefaultAsync(
             $"""
-            select i.*, p.name as customer_name, o.outstanding, o.credited from sales_invoice i
+            select i.*, p.name as customer_name, o.outstanding, o.credited, o.credited_total from sales_invoice i
               join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
               join ({OutstandingSql}) o on o.id=i.id where i.id=@id
             """, new { ws = ctx.WorkspaceId, id }) ?? throw AppError.NotFound("Factuur niet gevonden");
         var d = Rows.One(row);
         d["display_status"] = DisplayStatus(d, asOf ?? Today());
-        d["lines"] = Rows.Many(await c.QueryAsync("select line_no, description, quantity, unit_price, vat_code, net, vat from sales_invoice_line where workspace_id=@ws and invoice_id=@id order by line_no", new { ws = ctx.WorkspaceId, id }));
+        d["lines"] = Rows.Many(await c.QueryAsync("select line_no, description, quantity, unit_price, vat_code, net, vat, credits_line_no from sales_invoice_line where workspace_id=@ws and invoice_id=@id order by line_no", new { ws = ctx.WorkspaceId, id }));
+        if ((string)d["kind"]! == "invoice" && (string)d["status"]! == "issued")
+        {
+            d["creditable_lines"] = Rows.Many(await c.QueryAsync(RemainingSql, new { ws = ctx.WorkspaceId, id }));
+            d["credit_notes"] = Rows.Many(await c.QueryAsync(
+                "select id, number, invoice_date, gross_total from sales_invoice where workspace_id=@ws and credits_invoice_id=@id and status='issued' order by number", new { ws = ctx.WorkspaceId, id }));
+        }
         d["allocations"] = Rows.Many(await c.QueryAsync(
             """
             select a.id, a.amount, a.created_at, a.reversed_at, a.reversal_reason, a.journal_entry_id, a.reversal_entry_id, b.booking_date, b.description as bank_description
