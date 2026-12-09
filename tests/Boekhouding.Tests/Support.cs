@@ -173,14 +173,17 @@ public sealed class Client(HttpClient http, string workspaceId = "")
 
 public static class Fixture
 {
-    public static readonly JsonNode Slice = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "slice.expected.json")))!;
+    public static readonly JsonNode Slice = Load("slice.expected.json");
+    public static readonly JsonNode BillPayment = Load("bill-payment.expected.json");
 
-    public static List<string[]> Lines(string name) => Slice["journals"]![name]!.AsArray()
+    static JsonNode Load(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", file)))!;
+
+    public static List<string[]> Lines(string name, JsonNode? doc = null) => (doc ?? Slice)["journals"]![name]!.AsArray()
         .Select(l => l!.AsArray().Select(x => x!.GetValue<string>()).ToArray()).OrderBy(x => x[0], StringComparer.Ordinal).ToList();
 
-    public static string S(string path)
+    public static string S(string path, JsonNode? doc = null)
     {
-        JsonNode? n = Slice;
+        JsonNode? n = doc ?? Slice;
         foreach (var p in path.Split('|')) n = n?[p];
         return n!.GetValue<string>();
     }

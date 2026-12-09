@@ -169,7 +169,8 @@ public static class Banking
         var item = await c.QuerySingleOrDefaultAsync("select * from bank_item where workspace_id=@ws and id=@itemId", new { ws = ctx.WorkspaceId, itemId })
             ?? throw AppError.NotFound("Banktransactie niet gevonden");
         decimal amount = item.amount;
-        if (amount <= 0 || (string)item.review_status != "posted") return Array.Empty<object>();
+        if ((string)item.review_status != "posted") return Array.Empty<object>();
+        if (amount < 0) return await Payables.Suggest(ctx, item);
         var open = await c.QueryAsync(
             $"""
             select i.id, i.number, i.gross_total, p.name as customer_name, o.outstanding
@@ -192,7 +193,7 @@ public static class Banking
             if (score == 0) continue;
             list.Add((score, new
             {
-                invoiceId = (Guid)inv.id, number, customerName = (string)inv.customer_name, outstanding = Money.Str(outst), score,
+                kind = "invoice", invoiceId = (Guid)inv.id, number, customerName = (string)inv.customer_name, outstanding = Money.Str(outst), score,
                 confidence = score >= 70 ? "hoog" : score >= 30 ? "middel" : "laag", reasons, proposedAmount = Money.Str(Math.Min(outst, unallocated)),
             }));
         }

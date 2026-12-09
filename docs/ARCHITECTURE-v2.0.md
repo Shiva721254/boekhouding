@@ -94,6 +94,8 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Import bank row (payment) | 1090 Kruisposten | 1000 Bank |
 | Allocate receipt to invoice | 1090 Kruisposten | 1300 Debiteuren |
 | Reverse allocation | 1300 Debiteuren | 1090 Kruisposten (`reverses_entry_id` links back) |
+| Pay purchase bill (outgoing bank row) | 1600 Crediteuren | 1090 Kruisposten |
+| Reverse bill payment | 1090 Kruisposten | 1600 Crediteuren (`reverses_entry_id` links back) |
 | Post purchase bill | expense (4xxx), 1820 Voorbelasting | 1600 Crediteuren |
 | Credit note | mirror of the invoice (negative quantities) | |
 
@@ -118,6 +120,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Issued invoices are frozen | Trigger on sales_invoice and its lines | same, plus `Issued_invoices_are_frozen_…` |
 | No posting into a closed or locked period | Period trigger, and `FOR SHARE` on the period row during posting | `Closed_periods_block_…` |
 | Periods do not overlap | `btree_gist` exclusion constraint | schema |
+| Allocations and bill payments cannot be edited or deleted (only reversed once) | `allocation_guard` / `bill_payment_guard` triggers (migration 004) | `Database_refuses_changes_to_payments_and_allocations` |
 | Allocations ≤ bank amount, ≤ invoice outstanding | `check allocated_total ≤ |amount|`, and row locks (bank item first, then invoices by id) | both `Competing_allocations_…` tests |
 | Gapless invoice numbers | `number_series … FOR UPDATE`, number assigned inside the posting transaction | `Parallel_issuance_…` (15 concurrent) |
 | Tenant isolation | `workspace_id` in every query, and the route filter returns 404 | `Another_workspace_cannot_…` |
@@ -137,7 +140,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | B | Sales: customers, drafts, issuing with particulars check, PDF, credit note, VAT treatments gate | **Done** (full credit notes only) |
 | C | Purchases: receipt upload (sniffed type, 10 MB limit), bills with VAT check, duplicate detection | **Done** (bill *payment* allocation not yet built) |
 | D | Bank: CSV import with duplicate handling, explainable suggestions, allocation and reversal, reconciliation, reports, export | **Done and verified end to end** |
-| E | Reliability and compliance: partial credit notes, supplier payments, opening open items, R-INV-3 warning, year-end close, job runner, retention (D-REC-1), RLS as a second layer, MFA | Planned |
+| E | Reliability and compliance: ~~supplier payments~~ (done, `feature/supplier-payments`), partial credit notes, opening open items, R-INV-3 warning, year-end close, job runner, retention (D-REC-1), RLS as a second layer, MFA | Planned |
 | F | Launch readiness: bookkeeper review of the fixtures, external security review, hosting and subprocessors (DPA), pricing, real bank feed (PSD2), and authorization before any real data | Planned. **Needs owner authorization.** |
 
 ## 8. Verification

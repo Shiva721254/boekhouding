@@ -109,15 +109,4 @@ public static class Purchases
             return (201, (object)new { id, journalEntryId = posted.EntryId, net = Money.Str(net), vat = Money.Str(vat), gross = Money.Str(gross) });
         });
     }
-
-    public static async Task<object> ListBills(Ctx ctx)
-    {
-        ctx.Require(Permission.Read);
-        await using var c = await ctx.Db.OpenAsync();
-        return Rows.Many(await c.QueryAsync(
-            """
-            select b.id, b.supplier_reference, b.bill_date, b.due_date, b.description, b.vat_code, b.net, b.vat, b.gross, b.document_id, p.name as supplier_name
-              from purchase_bill b join party p on p.workspace_id=b.workspace_id and p.id=b.supplier_id where b.workspace_id=@ws order by b.bill_date desc
-            """, new { ws = ctx.WorkspaceId }));
-    }
 }

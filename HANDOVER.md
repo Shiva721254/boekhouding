@@ -23,9 +23,9 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Test results (2026-12-09, local PostgreSQL 16, also from a fresh `git clone`)
 
-- `dotnet test tests/Boekhouding.Tests`: **50 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations)
+- `dotnet test tests/Boekhouding.Tests`: **56 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **2 passed** (Chrome)
+- `npm run test:e2e`: **3 passed** (Chrome)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -39,7 +39,7 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Known gaps (not built and not claimed)
 
-- Supplier bill payment allocation. Partial credit notes and refunds. Opening open items. Year-end close.
+- Partial credit notes and refunds. Opening open items. Year-end close.
 - No warning yet for the invoice deadline (R-INV-3: send by the 15th of the next month).
 - Retention and erasure jobs (D-REC-1). Background job runner. PostgreSQL RLS as a second isolation layer.
 - ASP.NET Core Identity with MFA (D-SEC-1). Rate limiting on login.
@@ -56,9 +56,20 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 | Independent AI or peer derivation of the fixtures | **Not done.** Give the reviewer only Architecture v2.0 §3, §4.1, the scenario and the fixture inputs. Ask them to derive the results *before* reading the code. |
 | Security review | **Not done** |
 
+## Branching
+
+The repository uses `main` (released), `develop` (integration) and `feature/*` branches. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Supplier payments (milestone E, item 1), on `feature/supplier-payments`
+
+- An outgoing bank row is allocated to one or more purchase bills: 1600 D / 1090 C. A reversal posts 1090 D / 1600 C. Lock order, idempotency and reasons work the same way as for receipts.
+- Hand-derived fixture: `tests/fixtures/bill-payment.expected.json` (€121 bill, €50 + €71 payments, then the €71 reversed).
+- Migration `004_bill_payment.sql` also adds the guard triggers that were missing on `allocation`. Before this, an allocation row could be edited with raw SQL.
+- Tests: 6 new xUnit tests (56 in total) and 1 new browser test (3 in total). All pass.
+
 ## Next task
 
-**Milestone E, first item: supplier payments.** Allocate outgoing bank rows to purchase bills (1600 D / 1090 C), with the same lock order, idempotency and reversal as receipts. Write the fixture first (bill €121, payment €121, reversal), then the safety tests (competing allocations against bill outstanding), then the UI. After that, do partial credit notes.
+**Partial credit notes** (milestone E). Credit selected lines or a part of an amount, linked to the original invoice. The open amount and the VAT must reconcile. Write the fixture first.
 
 ## Owner actions needed
 
