@@ -141,6 +141,7 @@ public static class Ledger
         {
             var from = await c.QuerySingleOrDefaultAsync<string>("select status from fiscal_period where workspace_id=@ws and id=@periodId for update",
                 new { ws = ctx.WorkspaceId, periodId }, tx) ?? throw AppError.NotFound("Periode niet gevonden");
+            if (status == "open") await YearEnd.EnsureNotInClosedYear(c, tx, ctx.WorkspaceId, periodId);
             await c.ExecuteAsync("update fiscal_period set status=@status where workspace_id=@ws and id=@periodId", new { ws = ctx.WorkspaceId, periodId, status }, tx);
             await ctx.Audit(c, tx, $"period.{status}", "fiscal_period", periodId, new { from, to = status, reason });
             return (object)new { id = periodId, status };
