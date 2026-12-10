@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 
 // The A–D slice through the Dutch UI, against a fresh seeded database (scripts/e2e-server.sh).
@@ -377,4 +378,66 @@ test('year-end close: last year is closed, locked and reopened; the current year
   await expect(page.getByRole('status')).toContainText(`Boekjaar ${prev} is heropend`);
   await expect(card.getByTestId('year-status')).toHaveText('open');
   await card.screenshot({ path: 'docs/evidence/9-jaarafsluiting.png' });
+});
+
+// RFC 6238 (HMAC-SHA1, 30 s, 6 digits), as an authenticator app computes it.
+function fromBase32(s: string) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0, value = 0; const out: number[] = [];
+  for (const ch of s.replace(/[\s=]/g, '').toUpperCase()) { value = (value << 5) | alphabet.indexOf(ch); bits += 5; if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8; } }
+  return Buffer.from(out);
+}
+function totp(secret: Buffer, offset = 0) {
+  const counter = Buffer.alloc(8); counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 1000 / 30) + offset));
+  const h = createHmac('sha1', secret).update(counter).digest(); const o = h[h.length - 1] & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+}
+
+test('two-step login (MFA): enable, log in with a code and with a recovery code, then disable', async ({ page }) => {
+  const login = async () => {
+    await page.getByLabel('E-mailadres').fill('boekhouder@voorbeeld.test');
+    await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+    await page.getByRole('button', { name: 'Inloggen' }).click();
+  };
+  await page.goto('/');
+  await login();
+  await page.getByRole('link', { name: 'Beveiliging' }).click();
+  await expect(page.getByTestId('mfa-status')).toHaveText('uit');
+  await page.getByRole('button', { name: 'Instellen' }).click();
+  const secret = fromBase32((await page.getByTestId('mfa-secret').textContent())!);
+  await page.getByLabel('Code uit de app').fill(totp(secret));
+  await page.getByRole('button', { name: 'Inschakelen' }).click();
+  await expect(page.getByRole('status')).toContainText('Inloggen in twee stappen staat aan');
+  await expect(page.getByTestId('mfa-status')).toHaveText('aan');
+  const codes = await page.getByTestId('recovery-codes').locator('code').allTextContents();
+  expect(codes).toHaveLength(10);
+  // Evidence screenshot with the codes masked: secrets do not belong in the repository, even synthetic ones.
+  await page.locator('main').screenshot({ path: 'docs/evidence/10-tweestaps-inloggen.png', mask: [page.getByTestId('recovery-codes').locator('ul')] });
+
+  // Password alone is not enough; a wrong code counts down the attempts.
+  await page.getByRole('button', { name: 'Uitloggen' }).click();
+  await login();
+  await expect(page.getByRole('heading', { name: 'Inloggen: stap 2' })).toBeVisible();
+  await page.getByLabel('Code uit je authenticator-app').fill('000000');
+  await page.getByRole('button', { name: 'Bevestigen' }).click();
+  await expect(page.getByRole('alert')).toContainText('nog 4 poging(en)');
+  await page.getByLabel('Code uit je authenticator-app').fill(totp(secret, 1)); // the enable code's step is used up
+  await page.getByRole('button', { name: 'Bevestigen' }).click();
+  await expect(page.getByRole('navigation', { name: 'Hoofdmenu' })).toBeVisible();
+
+  // A recovery code works too.
+  await page.getByRole('button', { name: 'Uitloggen' }).click();
+  await login();
+  await page.getByRole('button', { name: 'Herstelcode gebruiken' }).click();
+  await page.getByLabel('Herstelcode').fill(codes[0]);
+  await page.getByRole('button', { name: 'Bevestigen' }).click();
+  await expect(page.getByRole('navigation', { name: 'Hoofdmenu' })).toBeVisible();
+
+  // Turn it off again: password plus a second factor.
+  await page.getByRole('link', { name: 'Beveiliging' }).click();
+  await expect(page.getByText('nog 9 herstelcode(s) over')).toBeVisible();
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByLabel('Of een herstelcode').fill(codes[1]);
+  await page.getByRole('button', { name: 'Uitschakelen' }).click();
+  await expect(page.getByRole('status')).toContainText('staat uit');
+  await expect(page.getByTestId('mfa-status')).toHaveText('uit');
 });

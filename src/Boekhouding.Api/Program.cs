@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Boekhouding.Api;
 using Boekhouding.Api.Infrastructure;
 using Boekhouding.Api.Modules;
@@ -13,6 +14,10 @@ var connString = builder.Configuration.GetConnectionString("Default")
 var dataSource = new NpgsqlDataSourceBuilder(connString).Build();
 var db = new Db(dataSource);
 builder.Services.AddSingleton(db);
+// Encrypts MFA secrets at rest. In production, set DataProtection:KeysPath to a persistent, private folder (outside the repository);
+// losing the keys means users must set up MFA again.
+var dp = builder.Services.AddDataProtection().SetApplicationName("Boekhouding");
+if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath) dp.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
 
 var app = builder.Build();
 // Release pooled connections on shutdown (an undisposed data source keeps them open).

@@ -5,7 +5,8 @@ services:
     environment:
       POSTGRES_PASSWORD: postgres
     ports: ["127.0.0.1:5432:5432"]
-    volumes: [pgdata:/var/lib/postgresql/data]
+    # The init script creates the boekhouding and boekhouding_test databases on the first start of a new volume.
+    volumes: [pgdata:/var/lib/postgresql/data, ./scripts/docker-initdb:/docker-entrypoint-initdb.d:ro]
     healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"], interval: 2s, retries: 30 }
 volumes:
   pgdata:

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Boekhouding.Api.Domain;
@@ -58,7 +59,7 @@ public static class Api
                     var session = await Identity.SessionFor(db, h.Request.Cookies[SessionCookie]);
                     h.Items[SessionKey] = session;
                     var unsafeMethod = !HttpMethods.IsGet(h.Request.Method) && !HttpMethods.IsHead(h.Request.Method) && !HttpMethods.IsOptions(h.Request.Method);
-                    var open = h.Request.Path == "/api/v1/auth/login" || h.Request.Path == "/api/v1/auth/signup";
+                    var open = h.Request.Path == "/api/v1/auth/login" || h.Request.Path == "/api/v1/auth/signup" || h.Request.Path == "/api/v1/auth/mfa/verify";
                     if (unsafeMethod && !open)
                     {
                         if (session is null) throw new AppError(401, "UNAUTHENTICATED", "Log opnieuw in.");
@@ -99,15 +100,30 @@ public static class Api
         var api = app.MapGroup("/api/v1");
 
         api.MapPost("/auth/signup", async (HttpContext h, SignupInput body) => J(await Identity.Signup(db, body, Corr(h)), 201));
+        var mfaProtector = app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Boekhouding.Mfa.v1");
+        void SetSession(HttpContext h, string token) => h.Response.Cookies.Append(SessionCookie, token, new CookieOptions
+        {
+            HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = secureCookies, Path = "/", MaxAge = Identity.SessionTtl,
+        });
         api.MapPost("/auth/login", async (HttpContext h, LoginInput body) =>
         {
             var s = await Identity.Login(db, body.Email, body.Password);
-            h.Response.Cookies.Append(SessionCookie, s.Token, new CookieOptions
-            {
-                HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = secureCookies, Path = "/", MaxAge = Identity.SessionTtl,
-            });
+            if (s.MfaChallenge is not null) return J(new { mfaRequired = true, challengeToken = s.MfaChallenge });
+            SetSession(h, s.Token!);
             return J(new { userId = s.UserId, csrfToken = s.Csrf });
         });
+        api.MapPost("/auth/mfa/verify", async (HttpContext h, MfaVerifyInput body) =>
+        {
+            var userId = await Mfa.VerifyChallenge(db, mfaProtector, body);
+            var (token, csrf) = await Identity.NewSession(db, userId);
+            SetSession(h, token);
+            return J(new { userId, csrfToken = csrf });
+        });
+        SessionInfo Me(HttpContext h) => Session(h) ?? throw new AppError(401, "UNAUTHENTICATED", "Niet ingelogd.");
+        api.MapGet("/auth/mfa", H(async (HttpContext h) => J(await Mfa.Status(db, Me(h).UserId))));
+        api.MapPost("/auth/mfa/setup", H(async (HttpContext h) => { var me = Me(h); return J(await Mfa.Setup(db, mfaProtector, me.UserId, me.Email)); }));
+        api.MapPost("/auth/mfa/enable", async (HttpContext h, MfaCodeInput body) => J(await Mfa.Enable(db, mfaProtector, Me(h).UserId, body.Code)));
+        api.MapPost("/auth/mfa/disable", async (HttpContext h, MfaDisableInput body) => J(await Mfa.Disable(db, mfaProtector, Me(h).UserId, body)));
         api.MapPost("/auth/logout", H(async (HttpContext h) =>
         {
             await Identity.Logout(db, h.Request.Cookies[SessionCookie]);

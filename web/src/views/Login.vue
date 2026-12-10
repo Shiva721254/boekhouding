@@ -5,6 +5,9 @@ import { api, ApiError } from '../api';
 const emit = defineEmits<{ done: [] }>();
 const mode = ref<'login' | 'signup'>('login');
 const error = ref('');
+const challenge = ref('');
+const useRecovery = ref(false);
+const second = reactive({ code: '', recoveryCode: '' });
 const f = reactive({ email: '', password: '', displayName: '', name: '', legalName: '', addressLine: '', postalCode: '', city: '', kvkNumber: '', vatNumber: '', iban: '' });
 
 async function submit() {
@@ -17,19 +20,39 @@ async function submit() {
           kvkNumber: f.kvkNumber, vatNumber: f.vatNumber, iban: f.iban, fiscalYear: new Date().getFullYear() },
       });
     }
-    await api('POST', '/api/v1/auth/login', { email: f.email, password: f.password });
+    const r = await api('POST', '/api/v1/auth/login', { email: f.email, password: f.password });
+    if (r.mfaRequired) { challenge.value = r.challengeToken; f.password = ''; return; }
     emit('done');
   } catch (e) {
     error.value = e instanceof ApiError ? e.message + (Array.isArray(e.detail) ? ' ' + e.detail.map((d: any) => d.message).join(' ') : '') : 'Er ging iets mis.';
+  }
+}
+async function verify() {
+  error.value = '';
+  try {
+    await api('POST', '/api/v1/auth/mfa/verify', useRecovery.value
+      ? { challengeToken: challenge.value, recoveryCode: second.recoveryCode }
+      : { challengeToken: challenge.value, code: second.code });
+    emit('done');
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : 'Er ging iets mis.';
+    if (e instanceof ApiError && (e.status === 429 || e.code === 'MFA_CHALLENGE_EXPIRED')) { challenge.value = ''; second.code = ''; second.recoveryCode = ''; }
   }
 }
 </script>
 
 <template>
   <div class="card" style="max-width: 520px; margin: 40px auto">
-    <h1>{{ mode === 'login' ? 'Inloggen' : 'Account aanmaken' }}</h1>
+    <h1>{{ challenge ? 'Inloggen: stap 2' : mode === 'login' ? 'Inloggen' : 'Account aanmaken' }}</h1>
     <div v-if="error" class="alert error" role="alert">{{ error }}</div>
-    <form @submit.prevent="submit">
+    <form v-if="challenge" @submit.prevent="verify">
+      <div v-if="!useRecovery" class="field"><label for="otp">Code uit je authenticator-app</label>
+        <input id="otp" v-model="second.code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required /><div class="hint">6 cijfers, ververst elke 30 seconden.</div></div>
+      <div v-else class="field"><label for="rc">Herstelcode</label><input id="rc" v-model="second.recoveryCode" autocomplete="off" required /><div class="hint">Elke herstelcode werkt één keer.</div></div>
+      <div class="row"><button type="submit" class="shrink">Bevestigen</button>
+        <button type="button" class="secondary shrink" @click="useRecovery = !useRecovery">{{ useRecovery ? 'Code uit app gebruiken' : 'Herstelcode gebruiken' }}</button></div>
+    </form>
+    <form v-else @submit.prevent="submit">
       <div class="field"><label for="email">E-mailadres</label><input id="email" v-model="f.email" type="email" autocomplete="username" required /></div>
       <div class="field"><label for="pw">Wachtwoord</label><input id="pw" v-model="f.password" type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" required minlength="10" />
         <div v-if="mode === 'signup'" class="hint">Minimaal 10 tekens.</div></div>

@@ -1,0 +1,21 @@
+{
+  "_source": "RFC 6238 appendix B test vectors (HMAC-SHA1, secret = ASCII '12345678901234567890', 30-second steps). The RFC lists 8-digit codes; this app uses 6 digits, which are the last 6 digits of the same truncated value.",
+  "secretAscii": "12345678901234567890",
+  "secretBase32": "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+  "vectors": [
+    { "unixTime": 59, "step": 1, "code8": "94287082", "code6": "287082" },
+    { "unixTime": 1111111109, "step": 37037036, "code8": "07081804", "code6": "081804" },
+    { "unixTime": 1111111111, "step": 37037037, "code8": "14050471", "code6": "050471" },
+    { "unixTime": 1234567890, "step": 41152263, "code8": "89005924", "code6": "005924" },
+    { "unixTime": 2000000000, "step": 66666666, "code8": "69279037", "code6": "279037" },
+    { "unixTime": 20000000000, "step": 666666666, "code8": "65353130", "code6": "353130" }
+  ],
+  "rules": [
+    "a code is accepted for the current step and one step either side (clock drift)",
+    "a step is accepted once: a code for a step at or before the last accepted step is refused (replay)",
+    "login with MFA: the password gives a challenge (5 minutes, 5 attempts), not a session; the 5th wrong code ends the challenge (429)",
+    "10 recovery codes, shown once, stored as hashes, each usable once",
+    "the TOTP secret is stored encrypted (ASP.NET Core Data Protection), never logged",
+    "disabling MFA requires the password and a code or recovery code"
+  ]
+}

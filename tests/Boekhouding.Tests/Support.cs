@@ -180,6 +180,7 @@ public static class Fixture
     public static readonly JsonNode OpeningItems = Load("opening-items.expected.json");
     public static readonly JsonNode InvoiceDeadline = Load("invoice-deadline.expected.json");
     public static readonly JsonNode YearEnd = Load("year-end-close.expected.json");
+    public static readonly JsonNode Totp = Load("mfa-totp.expected.json");
 
     static JsonNode Load(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", file)))!;
 

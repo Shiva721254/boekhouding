@@ -9,6 +9,7 @@ import Purchases from './views/Purchases.vue';
 import Reports from './views/Reports.vue';
 import Settings from './views/Settings.vue';
 import Opening from './views/Opening.vue';
+import Security from './views/Security.vue';
 
 const route = ref(location.hash.slice(1) || 'overzicht');
 window.addEventListener('hashchange', () => { route.value = location.hash.slice(1) || 'overzicht'; document.getElementById('main')?.focus(); });
@@ -21,6 +22,7 @@ const pages: Record<string, { title: string; comp: any }> = {
   rapporten: { title: 'Rapporten', comp: Reports },
   beginbalans: { title: 'Beginbalans', comp: Opening },
   instellingen: { title: 'Periodes en logboek', comp: Settings },
+  beveiliging: { title: 'Beveiliging', comp: Security },
 };
 const page = computed(() => pages[route.value.split('/')[0]] ?? pages.overzicht);
 
