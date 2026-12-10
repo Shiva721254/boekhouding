@@ -64,7 +64,7 @@ public static class Reporting
             select a.code, a.name, a.type, sum(l.debit - l.credit) as dmc
               from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
               join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
-             where l.workspace_id=@ws and a.type in ('revenue','expense') and e.posting_date between @from::date and @to::date
+             where l.workspace_id=@ws and a.type in ('revenue','expense') and e.posting_date between @from::date and @to::date and e.source_type <> 'year_end_close'
              group by a.code, a.name, a.type order by a.code
             """, new { ws = ctx.WorkspaceId, from, to }))
             .Select(r => new { code = (string)r.code, name = (string)r.name, type = (string)r.type, amount = Natural((string)r.type, (decimal)r.dmc) }).ToList();

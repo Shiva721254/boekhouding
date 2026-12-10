@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { api, ApiError, datum, session } from '../api';
+import { api, ApiError, datum, euro, session } from '../api';
 
 const periods = ref<any[]>([]);
 const audit = ref<any[]>([]);
@@ -9,8 +9,35 @@ const reason = ref('');
 const msg = ref<{ kind: string; text: string } | null>(null);
 const statusNl: Record<string, string> = { open: 'open', reviewed: 'gecontroleerd', locked: 'afgesloten' };
 
+const years = ref<any[]>([]);
+const year = ref<number | null>(null);
+const preview = ref<any>(null);
+const newYear = ref('');
+const reopenReason = ref('');
+const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
+
 async function load() {
-  [periods.value, audit.value, members.value] = await Promise.all([api('GET', '/periods'), api('GET', '/audit-events?limit=100'), api('GET', '/members')]);
+  [periods.value, audit.value, members.value, years.value] = await Promise.all([api('GET', '/periods'), api('GET', '/audit-events?limit=100'), api('GET', '/members'), api('GET', '/fiscal-years')]);
+  if (year.value === null || !years.value.some((y) => y.year === year.value)) year.value = years.value.find((y) => !y.closed_at)?.year ?? years.value.at(-1)?.year ?? null;
+  await loadPreview();
+}
+async function loadPreview() { preview.value = year.value === null ? null : await api('GET', `/fiscal-years/${year.value}/close`); }
+async function addYear() {
+  try { await api('POST', '/fiscal-years', { year: Number(newYear.value) }); msg.value = { kind: 'ok', text: `Boekjaar ${newYear.value} is aangemaakt.` }; year.value = Number(newYear.value); newYear.value = ''; await load(); }
+  catch (e) { fail(e); }
+}
+async function closeYear() {
+  try {
+    const r = await api('POST', `/fiscal-years/${year.value}/close`, {}, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Boekjaar ${r.year} is afgesloten. Resultaat ${euro(r.result)} staat op 0900.${r.nextYearCreated ? ` Boekjaar ${r.year + 1} is aangemaakt.` : ''}` };
+    await load();
+  } catch (e) { fail(e); }
+}
+async function reopenYear() {
+  try {
+    await api('POST', `/fiscal-years/${year.value}/reopen`, { reason: reopenReason.value });
+    msg.value = { kind: 'ok', text: `Boekjaar ${year.value} is heropend. De afsluitboeking is tegengeboekt.` }; reopenReason.value = ''; await load();
+  } catch (e) { fail(e); }
 }
 onMounted(load);
 async function setStatus(p: any, status: string) {
@@ -29,6 +56,34 @@ async function setStatus(p: any, status: string) {
       <tbody><tr v-for="p in periods" :key="p.id"><td>{{ datum(p.start_date) }} t/m {{ datum(p.end_date) }}</td><td>{{ statusNl[p.status] }}</td>
         <td><button v-if="p.status !== 'locked'" class="secondary" @click="setStatus(p, 'locked')">Afsluiten</button>
           <button v-if="p.status !== 'open' && session.role === 'owner'" class="secondary" @click="setStatus(p, 'open')">Heropenen</button></td></tr></tbody></table>
+  </div>
+  <div class="card" data-testid="year-end">
+    <h2>Jaarafsluiting</h2>
+    <p class="hint">Bij het afsluiten gaan alle opbrengst- en kostenrekeningen van het jaar naar 0900 Resultaat lopend boekjaar, gedateerd op de laatste dag.
+      Daarna zijn alle periodes van dat jaar afgesloten. De balansrekeningen lopen gewoon door naar het volgende jaar.</p>
+    <div class="row">
+      <div class="field"><label for="ye-year">Boekjaar</label>
+        <select id="ye-year" v-model="year" @change="loadPreview"><option v-for="y in years" :key="y.year" :value="y.year">{{ y.year }}{{ y.closed_at ? ' (afgesloten)' : '' }}</option></select></div>
+      <div class="field"><label for="ye-new">Nieuw boekjaar</label><input id="ye-new" v-model="newYear" inputmode="numeric" placeholder="bijv. 2027" /></div>
+      <button type="button" class="secondary shrink" @click="addYear">Boekjaar toevoegen</button>
+    </div>
+    <template v-if="preview">
+      <p><span :class="['badge', preview.closed ? 'ok' : 'warn']" data-testid="year-status">{{ preview.closed ? 'afgesloten' : 'open' }}</span>
+        Resultaat {{ preview.from && datum(preview.from) }} t/m {{ datum(preview.to) }}: <strong data-testid="year-result">{{ euro(preview.result) }}</strong></p>
+      <div v-for="b in preview.blockers.filter((x: any) => x.code !== 'ALREADY_CLOSED')" :key="b.code" class="alert error" :data-testid="`year-blocker-${b.code}`">{{ b.message }}</div>
+      <div v-for="w in preview.warnings" :key="w.code" class="alert warn" :data-testid="`year-warning-${w.code}`">{{ w.message }}</div>
+      <table v-if="preview.lines.length"><caption class="sr-only">Afsluitboeking</caption>
+        <thead><tr><th>Rekening</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>
+        <tbody><tr v-for="l in preview.lines" :key="l.code"><td>{{ l.code }}</td><td class="num">{{ Number(l.debit) ? euro(l.debit) : '' }}</td><td class="num">{{ Number(l.credit) ? euro(l.credit) : '' }}</td></tr></tbody></table>
+      <p v-else-if="!preview.closed" class="muted">Geen opbrengsten of kosten in dit jaar: er komt geen afsluitboeking, alleen de periodes worden afgesloten.</p>
+      <div class="row" style="margin-top: 12px">
+        <button v-if="!preview.closed" class="shrink" :disabled="!preview.canClose" @click="closeYear">Boekjaar {{ year }} afsluiten</button>
+        <template v-if="preview.closed && session.role === 'owner'">
+          <div class="field"><label for="ye-reason">Reden voor heropenen</label><input id="ye-reason" v-model="reopenReason" /></div>
+          <button class="danger shrink" @click="reopenYear">Boekjaar heropenen</button>
+        </template>
+      </div>
+    </template>
   </div>
   <div class="card table-wrap"><h2>Toegang</h2>
     <table><tbody><tr v-for="m in members" :key="m.id"><td>{{ m.display_name }}</td><td>{{ m.email }}</td><td>{{ m.role }}</td></tr></tbody></table></div>
