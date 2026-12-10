@@ -15,8 +15,9 @@ Design: [docs/ARCHITECTURE-v2.0.md](docs/ARCHITECTURE-v2.0.md) · Status and nex
 
 ```bash
 docker compose up -d                       # PostgreSQL on 127.0.0.1:5432 (postgres/postgres)
-createdb -h 127.0.0.1 -U postgres boekhouding
-createdb -h 127.0.0.1 -U postgres boekhouding_test
+# A new Docker volume gets both databases automatically (scripts/docker-initdb). For an existing volume, or your own PostgreSQL:
+docker compose exec postgres createdb -U postgres boekhouding
+docker compose exec postgres createdb -U postgres boekhouding_test
 
 npm ci && npm run build:web                # builds web/dist, which the API serves
 
@@ -26,6 +27,28 @@ dotnet run --project src/Boekhouding.Api -- --migrate-only   # apply migrations 
 dotnet run --project src/Boekhouding.Api -- --seed           # demo workspace (synthetic)
 dotnet run --project src/Boekhouding.Api --urls http://127.0.0.1:5080
 ```
+
+### Windows (PowerShell)
+
+Same steps; set environment variables with `$env:` instead of `export`:
+
+```powershell
+docker compose up -d
+npm ci; npm run build:web
+$env:ConnectionStrings__Default="Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres;Database=boekhouding"
+$env:ASPNETCORE_ENVIRONMENT="Development"
+dotnet run --project src/Boekhouding.Api -- --seed
+dotnet run --project src/Boekhouding.Api --urls http://127.0.0.1:5080
+```
+
+### Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `3D000: database "boekhouding" does not exist` | The Docker volume was created before the init script existed. Run `docker compose exec postgres createdb -U postgres boekhouding` (and `boekhouding_test` for the tests). |
+| `service "db" is not running` | The compose service is called `postgres`: use `docker compose exec postgres ...`. |
+| `all predefined address pools have been fully subnetted` | Docker ran out of network ranges from old projects. Run `docker network prune`, then `docker compose up -d`. |
+| Port 5432 already in use | Another PostgreSQL runs locally. Stop it, or change the port mapping in `docker-compose.yml` and the connection string. |
 
 Open http://127.0.0.1:5080 and log in as **eigenaar@voorbeeld.test** / **demo-wachtwoord-2026**. The bookkeeper account is boekhouder@voorbeeld.test, with the same password. These demo credentials exist only in the seed.
 
