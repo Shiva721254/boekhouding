@@ -21,11 +21,11 @@ Milestones **A–D are built and verified**. The agreed slice passes end to end 
 
 Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png`, `3-bankregel-behouden.png`.
 
-## Test results (2026-12-09, local PostgreSQL 16, also from a fresh `git clone`)
+## Test results (2026-12-10, local PostgreSQL 16)
 
-- `dotnet test tests/Boekhouding.Tests`: **62 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds)
+- `dotnet test tests/Boekhouding.Tests`: **64 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **5 passed** (Chrome)
+- `npm run test:e2e`: **6 passed** (Chrome)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -39,7 +39,7 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Known gaps (not built and not claimed)
 
-- Opening open items. Year-end close.
+- Year-end close. Import of open items from a file (they are entered one by one).
 - No warning yet for the invoice deadline (R-INV-3: send by the 15th of the next month).
 - Retention and erasure jobs (D-REC-1). Background job runner. PostgreSQL RLS as a second isolation layer.
 - ASP.NET Core Identity with MFA (D-SEC-1). Rate limiting on login.
@@ -62,13 +62,15 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 ## Recent features (each merged into `develop` through a PR)
 
+- **Opening open items** (this branch, PR pending). Open customer and supplier invoices from the old system are entered per item on the *Beginbalans* page. Each posts against 0990 *Tussenrekening beginbalans* (customer 1300 D / 0990 C, supplier 0990 D / 1600 C, no VAT, dated on the opening date). The regular opening balance then includes 0990 so the suspense account closes at € 0,00; 1300 and 1600 are refused in the opening balance itself. Items age and get paid like normal invoices, but cannot be credited and have no PDF. They use their own number series, so the gapless sales series is untouched. Fixture: `tests/fixtures/opening-items.expected.json`.
+
 - **Supplier payments** (PR #1). An outgoing bank row is linked to purchase bills (1600 D / 1090 C), and a link can be reversed with a reason. Fixture: `tests/fixtures/bill-payment.expected.json`.
 - **Refunds** (PR #3). A credit note on a paid invoice is allowed once the user confirms a refund. The invoice shows *te restitueren*, and an outgoing bank row is linked as the refund (1300 D / 1090 C), which can be reversed. Fixture: `tests/fixtures/refund.expected.json`. The new tests also exposed a connection leak (the data source was not disposed on shutdown), which is now fixed.
 - **Partial credit notes** (PR #2). Credit whole lines or part of a quantity, several times. The closing credit note takes the VAT rounding remainder. A credit may not exceed the amount outstanding. Fixture: `tests/fixtures/partial-credit.expected.json`. The tests caught two bugs in the new code before the PR: line numbering on multi-line invoices, and the status after a partial credit.
 
 ## Next task
 
-**Opening balances with open items** (milestone E). A business that switches to this software brings open customer and supplier invoices from its old system. Import them as opening open items (against equity or the opening balance), so they can be paid and allocated like normal invoices. Write the fixture first. After that: the deadline warning (R-INV-3) and year-end close.
+**Deadline warning (R-INV-3)** (milestone E): warn when an invoice is issued later than the legal deadline (by the 15th of the month after the supply). Write the fixture first. After that: year-end close.
 
 ## Owner actions needed
 
