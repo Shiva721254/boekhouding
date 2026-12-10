@@ -30,7 +30,7 @@ public static class TestDb
 }
 
 /// <summary>The real ASP.NET Core app against the test database; migrations run at startup.</summary>
-public sealed class AppFactory(string? connString = null) : WebApplicationFactory<Program>
+public sealed class AppFactory(string? connString = null, Dictionary<string, string>? settings = null) : WebApplicationFactory<Program>
 {
     public string ConnString { get; } = connString ?? TestDb.ConnString;
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -39,6 +39,7 @@ public sealed class AppFactory(string? connString = null) : WebApplicationFactor
         builder.UseSetting("Session:SecureCookie", "false");
         builder.UseSetting("WebDist", "/nonexistent");
         builder.UseEnvironment("Testing");
+        foreach (var (k, v) in settings ?? []) builder.UseSetting(k, v);
     }
 }
 
@@ -181,6 +182,7 @@ public static class Fixture
     public static readonly JsonNode InvoiceDeadline = Load("invoice-deadline.expected.json");
     public static readonly JsonNode YearEnd = Load("year-end-close.expected.json");
     public static readonly JsonNode Totp = Load("mfa-totp.expected.json");
+    public static readonly JsonNode Throttle = Load("login-throttle.expected.json");
 
     static JsonNode Load(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", file)))!;
 

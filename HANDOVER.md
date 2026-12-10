@@ -23,9 +23,9 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Test results (2026-12-10, local PostgreSQL 16)
 
-- `dotnet test tests/Boekhouding.Tests`: **75 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA)
+- `dotnet test tests/Boekhouding.Tests`: **78 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **9 passed** (Chrome)
+- `npm run test:e2e`: **10 passed** (Chrome)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -62,7 +62,8 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 ## Recent features (each merged into `develop` through a PR)
 
-- **Two-step login (MFA)** (this branch, PR pending). On the *Beveiliging* page a user sets up an authenticator app (TOTP, RFC 6238; the key is shown for manual entry plus an `otpauth://` link, no QR code yet), confirms with a first code and receives 10 single-use recovery codes. Login then asks for a code after the password (5 minutes, 5 attempts). Codes cannot be replayed. The secret is encrypted with ASP.NET Core Data Protection: set `DataProtection:KeysPath` to a persistent private folder in production. Disabling needs the password and a code. Optional per user for now. Fixture: RFC 6238 vectors in `tests/fixtures/mfa-totp.expected.json`. Migration `009_mfa.sql`.
+- **Login rate limiting** (this branch, PR pending). 10 failed passwords per e-mail address (unknown addresses too, so nothing reveals whether an account exists), 100 per client IP, and 10 wrong MFA codes per user within 15 minutes lock that key for 15 minutes (429 *Te veel mislukte pogingen*). Counters are stored in PostgreSQL with hashed keys and checked before the password is hashed. Limits are configurable (`Auth:*`, see `.env.example`). Behind a reverse proxy, configure forwarded headers first. Migration `010_login_throttle.sql`. Fixture: `tests/fixtures/login-throttle.expected.json`.
+- **Two-step login (MFA)** (PR #7). On the *Beveiliging* page a user sets up an authenticator app (TOTP, RFC 6238; the key is shown for manual entry plus an `otpauth://` link, no QR code yet), confirms with a first code and receives 10 single-use recovery codes. Login then asks for a code after the password (5 minutes, 5 attempts). Codes cannot be replayed. The secret is encrypted with ASP.NET Core Data Protection: set `DataProtection:KeysPath` to a persistent private folder in production. Disabling needs the password and a code. Optional per user for now. Fixture: RFC 6238 vectors in `tests/fixtures/mfa-totp.expected.json`. Migration `009_mfa.sql`.
 - **Year-end close** (PR #6). On *Periodes en logboek → Jaarafsluiting*: a preview of the closing entry, blockers and warnings, then the close. Revenue and expense accounts go to 0900 *Resultaat lopend boekjaar (afsluiting)* on 31 December, all periods of the year are locked and the next year is created if needed. The P&L report ignores the closing entry. Blocked while: the year has not ended, the previous year with entries is open, 1090 is not zero (unmatched bank rows), 0990 is not zero, or December is locked. Draft invoices dated in the year give a warning. Only the owner can reopen (reason required): the entry is reversed and the periods open again; a period of a closed year cannot be opened on its own. Migration `008_year_end_close.sql`. Fixture: `tests/fixtures/year-end-close.expected.json`.
 - **Invoice deadline warning, R-INV-3** (PR #5). The law asks for the invoice by the 15th of the month after supply. Drafts show how many days are left (warning from 5 days) or that the deadline passed; the invoice list flags them. Issuing late is still allowed, because the obligation to invoice remains, but the response carries a warning and the audit log records the days late. `Today()` now uses the Dutch date instead of UTC. Fixture: `tests/fixtures/invoice-deadline.expected.json`. Screenshot: `docs/evidence/8-factuurtermijn.png`.
 - **Opening open items** (PR #4). Open customer and supplier invoices from the old system are entered per item on the *Beginbalans* page. Each posts against 0990 *Tussenrekening beginbalans* (customer 1300 D / 0990 C, supplier 0990 D / 1600 C, no VAT, dated on the opening date). The regular opening balance then includes 0990 so the suspense account closes at € 0,00; 1300 and 1600 are refused in the opening balance itself. Items age and get paid like normal invoices, but cannot be credited and have no PDF. They use their own number series, so the gapless sales series is untouched. Fixture: `tests/fixtures/opening-items.expected.json`.
@@ -73,7 +74,7 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 ## Next task
 
-Remaining milestone E items: row-level security as a second isolation layer, a background job runner, and retention (D-REC-1, needs an owner decision). Also open for the owner (D-SEC-1): make two-step login mandatory, and add rate limiting on the password step. A bookkeeper should still review the fixtures, including the year-end close (0900 or straight to 0500).
+Remaining milestone E items: row-level security as a second isolation layer, a background job runner, and retention (D-REC-1, needs an owner decision). Also open for the owner (D-SEC-1): make two-step login mandatory. A bookkeeper should still review the fixtures, including the year-end close (0900 or straight to 0500).
 
 ## Owner actions needed
 

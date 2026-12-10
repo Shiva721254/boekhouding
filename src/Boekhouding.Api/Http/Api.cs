@@ -100,6 +100,8 @@ public static class Api
         var api = app.MapGroup("/api/v1");
 
         api.MapPost("/auth/signup", async (HttpContext h, SignupInput body) => J(await Identity.Signup(db, body, Corr(h)), 201));
+        var limits = ThrottleOptions.From(app.Configuration);
+        static string? Ip(HttpContext h) => h.Connection.RemoteIpAddress?.ToString();
         var mfaProtector = app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Boekhouding.Mfa.v1");
         void SetSession(HttpContext h, string token) => h.Response.Cookies.Append(SessionCookie, token, new CookieOptions
         {
@@ -107,14 +109,14 @@ public static class Api
         });
         api.MapPost("/auth/login", async (HttpContext h, LoginInput body) =>
         {
-            var s = await Identity.Login(db, body.Email, body.Password);
+            var s = await Identity.Login(db, body.Email, body.Password, Ip(h), limits);
             if (s.MfaChallenge is not null) return J(new { mfaRequired = true, challengeToken = s.MfaChallenge });
             SetSession(h, s.Token!);
             return J(new { userId = s.UserId, csrfToken = s.Csrf });
         });
         api.MapPost("/auth/mfa/verify", async (HttpContext h, MfaVerifyInput body) =>
         {
-            var userId = await Mfa.VerifyChallenge(db, mfaProtector, body);
+            var userId = await Mfa.VerifyChallenge(db, mfaProtector, body, Ip(h), limits);
             var (token, csrf) = await Identity.NewSession(db, userId);
             SetSession(h, token);
             return J(new { userId, csrfToken = csrf });
