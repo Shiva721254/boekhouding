@@ -23,9 +23,9 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Test results (2026-12-10, local PostgreSQL 16)
 
-- `dotnet test tests/Boekhouding.Tests`: **69 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline)
+- `dotnet test tests/Boekhouding.Tests`: **71 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **7 passed** (Chrome)
+- `npm run test:e2e`: **8 passed** (Chrome)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -39,7 +39,7 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Known gaps (not built and not claimed)
 
-- Year-end close. Import of open items from a file (they are entered one by one).
+- Profit appropriation (moving 0900 into equity or reserves after the year), depreciation and accruals. Import of open items from a file (they are entered one by one).
 - No warning yet for the invoice deadline (R-INV-3: send by the 15th of the next month).
 - Retention and erasure jobs (D-REC-1). Background job runner. PostgreSQL RLS as a second isolation layer.
 - ASP.NET Core Identity with MFA (D-SEC-1). Rate limiting on login.
@@ -62,7 +62,8 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 ## Recent features (each merged into `develop` through a PR)
 
-- **Invoice deadline warning, R-INV-3** (this branch, PR pending). The law asks for the invoice by the 15th of the month after supply. Drafts show how many days are left (warning from 5 days) or that the deadline passed; the invoice list flags them. Issuing late is still allowed, because the obligation to invoice remains, but the response carries a warning and the audit log records the days late. `Today()` now uses the Dutch date instead of UTC. Fixture: `tests/fixtures/invoice-deadline.expected.json`. Screenshot: `docs/evidence/8-factuurtermijn.png`.
+- **Year-end close** (this branch, PR pending). On *Periodes en logboek → Jaarafsluiting*: a preview of the closing entry, blockers and warnings, then the close. Revenue and expense accounts go to 0900 *Resultaat lopend boekjaar (afsluiting)* on 31 December, all periods of the year are locked and the next year is created if needed. The P&L report ignores the closing entry. Blocked while: the year has not ended, the previous year with entries is open, 1090 is not zero (unmatched bank rows), 0990 is not zero, or December is locked. Draft invoices dated in the year give a warning. Only the owner can reopen (reason required): the entry is reversed and the periods open again; a period of a closed year cannot be opened on its own. Migration `008_year_end_close.sql`. Fixture: `tests/fixtures/year-end-close.expected.json`.
+- **Invoice deadline warning, R-INV-3** (PR #5). The law asks for the invoice by the 15th of the month after supply. Drafts show how many days are left (warning from 5 days) or that the deadline passed; the invoice list flags them. Issuing late is still allowed, because the obligation to invoice remains, but the response carries a warning and the audit log records the days late. `Today()` now uses the Dutch date instead of UTC. Fixture: `tests/fixtures/invoice-deadline.expected.json`. Screenshot: `docs/evidence/8-factuurtermijn.png`.
 - **Opening open items** (PR #4). Open customer and supplier invoices from the old system are entered per item on the *Beginbalans* page. Each posts against 0990 *Tussenrekening beginbalans* (customer 1300 D / 0990 C, supplier 0990 D / 1600 C, no VAT, dated on the opening date). The regular opening balance then includes 0990 so the suspense account closes at € 0,00; 1300 and 1600 are refused in the opening balance itself. Items age and get paid like normal invoices, but cannot be credited and have no PDF. They use their own number series, so the gapless sales series is untouched. Fixture: `tests/fixtures/opening-items.expected.json`.
 
 - **Supplier payments** (PR #1). An outgoing bank row is linked to purchase bills (1600 D / 1090 C), and a link can be reversed with a reason. Fixture: `tests/fixtures/bill-payment.expected.json`.
@@ -71,7 +72,7 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 ## Next task
 
-**Year-end close** (milestone E): close the profit and loss accounts to equity at year end, lock the year, and carry the balance forward to the next year. Write the fixture first and have a bookkeeper check the closing entries.
+The remaining milestone E items: background job runner, row-level security as a second isolation layer, MFA, and retention (D-REC-1, needs an owner decision). A bookkeeper should review the year-end close, in particular whether the result should go straight to equity (0500, sole trader) instead of 0900.
 
 ## Owner actions needed
 

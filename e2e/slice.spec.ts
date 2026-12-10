@@ -343,3 +343,38 @@ test('deadline warning (R-INV-3): a draft past the 15th of the month after suppl
   await expect(page.getByTestId('deadline-warning')).toContainText(`na de termijn van ${nl(deadline)} uitgereikt`);
   await page.screenshot({ path: 'docs/evidence/8-factuurtermijn.png', fullPage: true });
 });
+
+test('year-end close: last year is closed, locked and reopened; the current year is blocked', async ({ page }) => {
+  const year = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam', year: 'numeric' }).format(new Date()));
+  const prev = year - 1;
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Periodes en logboek' }).click();
+  const card = page.getByTestId('year-end');
+  await expect(card.getByRole('heading', { name: 'Jaarafsluiting' })).toBeVisible();
+
+  // The current year is still running.
+  await card.getByLabel('Boekjaar', { exact: true }).selectOption(String(year));
+  await expect(card.getByTestId('year-blocker-YEAR_NOT_ENDED')).toContainText(`loopt nog tot en met 31-12-${year}`);
+  await expect(card.getByRole('button', { name: `Boekjaar ${year} afsluiten` })).toBeDisabled();
+
+  // Add last year (no bookings in it) and close it.
+  await card.getByLabel('Nieuw boekjaar').fill(String(prev));
+  await card.getByRole('button', { name: 'Boekjaar toevoegen' }).click();
+  await expect(page.getByRole('status')).toContainText(`Boekjaar ${prev} is aangemaakt`);
+  await expect(card.getByLabel('Boekjaar', { exact: true })).toHaveValue(String(prev));
+  await expect(card.getByTestId('year-result')).toContainText('0,00');
+  await card.getByRole('button', { name: `Boekjaar ${prev} afsluiten` }).click();
+  await expect(page.getByRole('status')).toContainText(`Boekjaar ${prev} is afgesloten`);
+  await expect(card.getByTestId('year-status')).toHaveText('afgesloten');
+  await expect(page.getByRole('row').filter({ hasText: `01-12-${prev} t/m 31-12-${prev}` })).toContainText('afgesloten');
+
+  // Only the owner reopens, with a reason.
+  await card.getByLabel('Reden voor heropenen').fill('Correctie test');
+  await card.getByRole('button', { name: 'Boekjaar heropenen' }).click();
+  await expect(page.getByRole('status')).toContainText(`Boekjaar ${prev} is heropend`);
+  await expect(card.getByTestId('year-status')).toHaveText('open');
+  await card.screenshot({ path: 'docs/evidence/9-jaarafsluiting.png' });
+});
