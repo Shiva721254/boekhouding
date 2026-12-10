@@ -181,7 +181,7 @@ public static class Banking
             select i.id, i.number, i.gross_total, p.name as customer_name, o.outstanding
               from sales_invoice i join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
               join ({Sales.OutstandingSql}) o on o.id=i.id
-             where i.status='issued' and i.kind='invoice' and o.outstanding > 0
+             where i.status='issued' and i.kind in ('invoice','opening_item') and o.outstanding > 0
             """, new { ws = ctx.WorkspaceId });
         var unallocated = amount - (decimal)item.allocated_total;
         var text = $"{(string)item.description} {(string)item.bank_reference}".ToLowerInvariant();
@@ -242,7 +242,7 @@ public static class Banking
             foreach (var (invoiceId, amt) in parts)
             {
                 var inv = invs[invoiceId];
-                if ((string)inv.status != "issued" || (string)inv.kind != "invoice") throw AppError.Conflict("NOT_ALLOCATABLE", "Alleen uitgereikte facturen kunnen worden betaald.");
+                if ((string)inv.status != "issued" || (string)inv.kind is not ("invoice" or "opening_item")) throw AppError.Conflict("NOT_ALLOCATABLE", "Alleen uitgereikte facturen kunnen worden betaald.");
                 if (amt > outstanding[invoiceId])
                     throw AppError.Conflict("EXCEEDS_OUTSTANDING", $"Factuur {(string)inv.number} heeft nog {Money.Str(outstanding[invoiceId])} open; het restant blijft op kruisposten staan.",
                         new { invoiceId, outstanding = Money.Str(outstanding[invoiceId]) });

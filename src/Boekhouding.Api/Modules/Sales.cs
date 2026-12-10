@@ -365,8 +365,9 @@ public static class Sales
     {
         await using (var c0 = await ctx.Db.OpenAsync())
         {
-            var inv = await c0.QuerySingleOrDefaultAsync("select status, number, pdf_document_id, snapshot, issued_at from sales_invoice where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id });
+            var inv = await c0.QuerySingleOrDefaultAsync("select status, kind, number, pdf_document_id, snapshot, issued_at from sales_invoice where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id });
             if (inv is null || (string)inv.status != "issued") throw AppError.NotFound("Uitgereikte factuur niet gevonden");
+            if ((string)inv.kind == "opening_item") throw AppError.Conflict("NO_PDF", "Een openstaande post uit je vorige administratie heeft hier geen PDF; de factuur staat in je oude systeem.");
             if (inv.pdf_document_id is Guid existing)
                 return (existing, await c0.QuerySingleAsync<string>("select sha256 from document where workspace_id=@ws and id=@existing", new { ws = ctx.WorkspaceId, existing }));
             using var snap = JsonDocument.Parse((string)inv.snapshot);

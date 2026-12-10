@@ -99,6 +99,9 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Refund to customer (outgoing bank row, after a credit note on a paid invoice) | 1300 Debiteuren | 1090 Kruisposten |
 | Reverse refund | 1090 Kruisposten | 1300 Debiteuren (`reverses_entry_id` links back) |
 | Post purchase bill | expense (4xxx), 1820 Voorbelasting | 1600 Crediteuren |
+| Opening open item, customer (from the old system, no VAT) | 1300 Debiteuren | 0990 Tussenrekening beginbalans |
+| Opening open item, supplier (no VAT) | 0990 Tussenrekening beginbalans | 1600 Crediteuren |
+| Opening balance (other balance accounts; 1300/1600/1090 refused) | assets, 0990 if it has a credit balance | equity, liabilities; 0990 if it has a debit balance |
 | Credit note (whole or partial) | mirror of the credited lines (negative quantities, original price, VAT code and rounding) | |
 
 **Why a clearing account?** The bank row is booked the moment it is imported, so the bank ledger always equals the statement, whether the row has been matched yet or not. Matching only moves money from 1090 to 1300. Reversing a match moves it back. The statement row itself is never touched, which is how the slice requirement "statement row and audit preserved" is met.
@@ -142,20 +145,21 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | B | Sales: customers, drafts, issuing with particulars check, PDF, full and partial credit notes, VAT treatments gate | **Done** |
 | C | Purchases: receipt upload (sniffed type, 10 MB limit), bills with VAT check, duplicate detection, supplier payments | **Done** |
 | D | Bank: CSV import with duplicate handling, explainable suggestions, allocation and reversal, reconciliation, reports, export | **Done and verified end to end** |
-| E | Reliability and compliance: ~~supplier payments~~ (done), ~~partial credit notes~~ (done), ~~refunds~~ (done), opening open items, R-INV-3 warning, year-end close, job runner, retention (D-REC-1), RLS as a second layer, MFA | Planned |
+| E | Reliability and compliance: ~~supplier payments~~ (done), ~~partial credit notes~~ (done), ~~refunds~~ (done), ~~opening open items~~ (done), R-INV-3 warning, year-end close, job runner, retention (D-REC-1), RLS as a second layer, MFA | Planned |
 | F | Launch readiness: bookkeeper review of the fixtures, external security review, hosting and subprocessors (DPA), pricing, real bank feed (PSD2), and authorization before any real data | Planned. **Needs owner authorization.** |
 
 ## 8. Verification
 
 The expected results are **derived by hand** from the posting rules in `tests/fixtures/slice.expected.json` *before* any code is run, and the code is then tested against them. A second reviewer should receive only §3, §4.1 and the scenario, derive the numbers independently, and compare them with the fixture.
 
-| Suite | Count | Result (2026-12-09) |
+| Suite | Count | Result (2026-12-10) |
 |---|---|---|
 | Domain (money, VAT, CSV, export, PDF, file sniffing) | 27 | pass |
 | Slice scenario (€1,210 → €484 → €726 → reversal → €1,210, reports) | 1 | pass |
 | Safety (idempotency, concurrency, duplicates, isolation, roles, periods, immutability, VAT gates, uploads) | 20 | pass |
 | Operations (migration on existing data, backup and restore) | 2 | pass |
-| Browser (Playwright, Chrome, Dutch UI) | 2 | pass |
+| Supplier payments, credit notes, refunds, opening items (fixture-driven) | 14 | pass |
+| Browser (Playwright, Chrome, Dutch UI) | 6 | pass |
 
 **Defect found by the new tests:** an idempotent replay returned the same JSON with a *different key order*, because `jsonb` normalizes keys. Fixed in migration `003_idempotency_exact_replay.sql` (column changed to `json`).
 

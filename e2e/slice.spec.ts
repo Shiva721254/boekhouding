@@ -231,3 +231,75 @@ test('refund: credit part of a paid invoice and pay the customer back', async ({
   await expect(page.getByRole('heading', { name: 'Terugbetalingen' })).toBeVisible();
   await page.screenshot({ path: 'docs/evidence/6-terugbetaling.png', fullPage: true });
 });
+
+test('opening balance: open items from the old system, then the opening balance clears 0990', async ({ page }) => {
+  const year = new Date().getFullYear();
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Beginbalans' }).click();
+  await expect(page.getByRole('heading', { name: 'Beginbalans', exact: true })).toBeVisible();
+
+  // Customer item F-OUD-117 (€605) and supplier item INK-OUD-9931 (€242), both from December of last year.
+  await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
+  await page.getByLabel('Factuurnummer oude pakket').fill('F-OUD-117');
+  await page.locator('#oc-date').fill(`${year - 1}-12-15`);
+  await page.locator('#oc-due').fill(`${year - 1}-12-29`);
+  await page.locator('#oc-amt').fill('605,00');
+  await page.getByRole('button', { name: 'Openstaande post boeken' }).first().click();
+  await expect(page.getByRole('status')).toContainText(`Openstaande post F-OUD-117 geboekt (beginbalansdatum 01-01-${year})`);
+  await expect(page.getByTestId('suspense-balance')).toContainText('605,00');
+
+  await page.getByLabel('Leverancier', { exact: true }).selectOption({ index: 1 });
+  await page.getByLabel('Factuurnummer leverancier').fill('INK-OUD-9931');
+  await page.locator('#os-date').fill(`${year - 1}-12-20`);
+  await page.locator('#os-due').fill(`${year - 1}-12-31`);
+  await page.locator('#os-amt').fill('242,00');
+  await page.getByRole('button', { name: 'Openstaande post boeken' }).nth(1).click();
+  await expect(page.getByRole('status')).toContainText('Openstaande post INK-OUD-9931 geboekt');
+  await expect(page.getByTestId('suspense-balance')).toContainText('363,00');
+  await expect(page.getByTestId('opening-complete')).toHaveText('nog niet sluitend');
+
+  // Debtors cannot go into the opening balance itself.
+  await page.getByLabel('Beginbalansdatum').fill(`${year}-01-01`);
+  await page.getByLabel('Rekening regel 1').fill('1300');
+  await page.getByLabel('Debet regel 1').fill('1,00');
+  await page.getByRole('button', { name: 'Regel toevoegen' }).click();
+  await page.getByLabel('Rekening regel 2').fill('0500');
+  await page.getByLabel('Credit regel 2').fill('1,00');
+  await page.getByRole('button', { name: 'Beginbalans boeken' }).click();
+  await expect(page.getByRole('status')).toContainText('per openstaande post');
+
+  // Bank 1.500 D, 0990 363 D, equity 1.863 C: the suspense account closes.
+  await page.getByLabel('Rekening regel 1').fill('1000');
+  await page.getByLabel('Debet regel 1').fill('1500,00');
+  await page.getByLabel('Rekening regel 2').fill('0990');
+  await page.getByLabel('Debet regel 2').fill('363,00');
+  await page.getByLabel('Credit regel 2').fill('');
+  await page.getByRole('button', { name: 'Regel toevoegen' }).click();
+  await page.getByLabel('Rekening regel 3').fill('0500');
+  await page.getByLabel('Credit regel 3').fill('1863,00');
+  await page.getByRole('button', { name: 'Beginbalans boeken' }).click();
+  await expect(page.getByRole('status')).toContainText('Beginbalans geboekt');
+  await expect(page.getByTestId('suspense-balance')).toContainText('0,00');
+  await expect(page.getByTestId('opening-complete')).toHaveText('sluit');
+
+  // The old invoice is paid through the bank like any other.
+  await page.getByRole('link', { name: 'Bank' }).click();
+  const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
+    `${todayNl()};605,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling factuur F-OUD-117;REF-E2E-O1`].join('\r\n');
+  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'oud.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
+  const receipt = page.getByRole('row').filter({ hasText: 'Betaling factuur F-OUD-117' });
+  await receipt.getByRole('button', { name: 'Koppelen' }).click();
+  const oldCard = page.locator('td .card').filter({ hasText: 'F-OUD-117' });
+  await expect(page.locator('td .card').first()).toContainText('F-OUD-117'); // best match first
+  await oldCard.getByRole('button', { name: 'Bevestig koppeling' }).click();
+  await expect(page.getByRole('status')).toContainText('Betaling gekoppeld aan factuur F-OUD-117');
+
+  await page.getByRole('link', { name: 'Beginbalans' }).click();
+  await expect(page.getByTestId('opening-outstanding-F-OUD-117')).toContainText('0,00');
+  await expect(page.getByTestId('opening-outstanding-INK-OUD-9931')).toContainText('242,00');
+  await page.screenshot({ path: 'docs/evidence/7-beginbalans.png', fullPage: true });
+});
