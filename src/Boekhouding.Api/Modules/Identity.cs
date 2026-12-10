@@ -1,3 +1,4 @@
+using Npgsql;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -86,18 +87,33 @@ public static partial class Identity
 
     static readonly string DummyHash = HashPassword("dummy-password-for-timing");
 
-    public static async Task<(string Token, string Csrf, Guid UserId)> Login(Db db, string? email, string? password)
+    /// <summary>Password step. With MFA on, returns a challenge token and no session (Token is null).</summary>
+    public static async Task<(string? Token, string? Csrf, Guid UserId, string? MfaChallenge)> Login(Db db, string? email, string? password)
     {
         await using var c = await db.OpenAsync();
         var u = await c.QuerySingleOrDefaultAsync("select id, password_hash from app_user where email=@e", new { e = (email ?? "").Trim().ToLowerInvariant() });
         // Verify against a dummy hash for unknown users to keep timing similar.
         var ok = VerifyPassword(password ?? "", u is null ? DummyHash : (string)u.password_hash);
         if (u is null || !ok) throw new AppError(401, "INVALID_LOGIN", "E-mailadres of wachtwoord is onjuist.");
+        Guid userId = u.id;
+        if (await Mfa.IsEnabled(c, userId)) return (null, null, userId, await Mfa.NewChallenge(c, userId));
+        var (token, csrf) = await NewSession(c, userId);
+        return (token, csrf, userId, null);
+    }
+
+    public static async Task<(string Token, string Csrf)> NewSession(Db db, Guid userId)
+    {
+        await using var c = await db.OpenAsync();
+        return await NewSession(c, userId);
+    }
+
+    static async Task<(string Token, string Csrf)> NewSession(NpgsqlConnection c, Guid userId)
+    {
         var token = Base64Url(RandomNumberGenerator.GetBytes(32));
         var csrf = Base64Url(RandomNumberGenerator.GetBytes(24));
         await c.ExecuteAsync("insert into user_session (token_hash, user_id, csrf_token, expires_at) values (@h,@u,@csrf,@exp)",
-            new { h = Sha(token), u = (Guid)u.id, csrf, exp = DateTime.UtcNow.Add(SessionTtl) });
-        return (token, csrf, (Guid)u.id);
+            new { h = Sha(token), u = userId, csrf, exp = DateTime.UtcNow.Add(SessionTtl) });
+        return (token, csrf);
     }
 
     static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
