@@ -170,7 +170,12 @@ public static class Banking
             ?? throw AppError.NotFound("Banktransactie niet gevonden");
         decimal amount = item.amount;
         if ((string)item.review_status != "posted") return Array.Empty<object>();
-        if (amount < 0) return await Payables.Suggest(ctx, item);
+        if (amount < 0)
+        {
+            List<object> bills = await Payables.Suggest(ctx, item);
+            List<object> refunds = await Refunds.Suggest(ctx, item);
+            return bills.Concat(refunds).OrderByDescending(x => (int)x.GetType().GetProperty("score")!.GetValue(x)!).Take(5).ToList();
+        }
         var open = await c.QueryAsync(
             $"""
             select i.id, i.number, i.gross_total, p.name as customer_name, o.outstanding

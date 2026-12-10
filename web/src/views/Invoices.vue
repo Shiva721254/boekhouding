@@ -12,7 +12,7 @@ const showNew = ref(false);
 const newCustomer = reactive({ name: '', addressLine: '', postalCode: '', city: '', vatNumber: '' });
 const draft = reactive({ customerId: '', invoiceDate: today(), supplyDate: today(), lines: [{ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21' }] });
 
-const statusClass = (s: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels betaald': 'warn', openstaand: 'warn' } as any)[s] ?? '';
+const statusClass = (s: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels betaald': 'warn', openstaand: 'warn', 'te restitueren': 'bad' } as any)[s] ?? '';
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message + (e.detail?.problems ? ' ' + e.detail.problems.join(' ') : '') : 'Er ging iets mis.' }; };
 
 async function load() {
@@ -60,6 +60,12 @@ async function reverse(a: any) {
   try { await api('POST', `/bank-allocations/${a.id}/reverse`, { reason }, { idempotent: true }); msg.value = { kind: 'ok', text: 'Toewijzing teruggedraaid.' }; await load(); } catch (e) { fail(e); }
 }
 const creditQty = ref<Record<number, string>>({});
+const refundConfirmed = ref(false);
+async function reverseRefund(r: any) {
+  const reason = reverseReason.value.trim();
+  if (reason.length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
+  try { await api('POST', `/refunds/${r.id}/reverse`, { reason }, { idempotent: true }); msg.value = { kind: 'ok', text: 'Terugbetaling teruggedraaid.' }; await load(); } catch (e) { fail(e); }
+}
 const creditable = computed(() => (detail.value?.creditable_lines ?? []).filter((l: any) => Number(l.remaining) > 0));
 async function credit(all: boolean) {
   const reason = reverseReason.value.trim();
@@ -68,8 +74,8 @@ async function credit(all: boolean) {
     .map(([lineNo, q]) => ({ lineNo: Number(lineNo), quantity: toDecimal(q) }));
   if (!all && !lines!.length) { msg.value = { kind: 'error', text: 'Vul bij minstens één regel een aantal in.' }; return; }
   try {
-    const r = await api('POST', `/sales-invoices/${detail.value.id}/credit`, { date: today(), reason, lines }, { idempotent: true });
-    msg.value = { kind: 'ok', text: `Creditnota ${r.number} gemaakt.` }; creditQty.value = {}; reverseReason.value = ''; await load();
+    const r = await api('POST', `/sales-invoices/${detail.value.id}/credit`, { date: today(), reason, lines, refund: refundConfirmed.value }, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Creditnota ${r.number} gemaakt.` }; creditQty.value = {}; reverseReason.value = ''; refundConfirmed.value = false; await load();
   } catch (e) { fail(e); }
 }
 </script>
@@ -110,6 +116,20 @@ async function credit(all: boolean) {
             <input :id="`cq-${l.line_no}`" v-model="creditQty[l.line_no]" inputmode="decimal" style="max-width: 8em" /></td></tr></tbody>
       </table></div>
       <div class="row"><button class="secondary shrink" @click="credit(false)">Creditnota voor deze aantallen</button></div>
+    </template>
+    <div v-if="detail.kind === 'invoice' && creditable.length && detail.status === 'issued' && detail.allocations.some((a: any) => !a.reversed_at)" class="field">
+      <label class="check"><input v-model="refundConfirmed" type="checkbox" /> De klant heeft al betaald: ik betaal het verschil terug</label>
+      <div class="hint">Nodig als de creditnota hoger is dan wat nog openstaat. De terugbetaling koppel je daarna aan de uitgaande banktransactie.</div>
+    </div>
+    <p v-if="Number(detail.outstanding) < 0" class="alert error" data-testid="to-refund">Je moet de klant nog {{ euro(detail.outstanding.replace('-', '')) }} terugbetalen. Koppel de uitgaande betaling via Bank.</p>
+    <template v-if="detail.refunds?.length">
+      <h2>Terugbetalingen</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Bankdatum</th><th>Omschrijving</th><th class="num">Bedrag</th><th>Status</th><th></th></tr></thead>
+        <tbody><tr v-for="r in detail.refunds" :key="r.id"><td>{{ datum(r.booking_date) }}</td><td>{{ r.bank_description }}</td><td class="num">{{ euro(r.amount) }}</td>
+          <td>{{ r.reversed_at ? `teruggedraaid: ${r.reversal_reason}` : 'terugbetaald' }}</td>
+          <td><button v-if="!r.reversed_at" class="danger" @click="reverseRefund(r)">Terugbetaling terugdraaien</button></td></tr></tbody>
+      </table></div>
     </template>
     <template v-if="detail.credit_notes?.length">
       <h2>Creditnota's</h2>

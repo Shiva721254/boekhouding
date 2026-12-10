@@ -176,3 +176,58 @@ test('partial credit note: credit 2 of 10 hours, then the rest', async ({ page }
   await expect(page.getByRole('heading', { name: "Creditnota's" })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Alles crediteren' })).toHaveCount(0);
 });
+
+test('refund: credit part of a paid invoice and pay the customer back', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Facturen' }).click();
+  await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
+  await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
+  await page.getByLabel('Omschrijving').fill('Workshop');
+  await page.getByLabel('Aantal').fill('10');
+  await page.getByLabel('Prijs per stuk (excl. btw)').fill('100,00');
+  await page.getByRole('button', { name: 'Concept opslaan' }).click();
+  await page.getByRole('button', { name: 'Factuur uitreiken' }).click();
+  const number = (await page.getByRole('status').textContent())!.match(/Factuur (\S+) is/)![1];
+  const invoiceUrl = page.url();
+
+  // The customer pays in full.
+  await page.getByRole('link', { name: 'Bank' }).click();
+  const csv = (rows: string[]) => ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie', ...rows].join('\r\n');
+  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'in.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};1210,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling ${number};REF-E2E-R1`])) });
+  await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
+  await page.getByRole('row').filter({ hasText: `Betaling ${number}` }).getByRole('button', { name: 'Koppelen' }).click();
+  // Several open invoices may match 1.210: pick the card of this invoice.
+  await page.locator('td .card').filter({ hasText: `Factuur ${number} – ` }).getByRole('button', { name: 'Bevestig koppeling' }).click();
+  await expect(page.getByRole('status')).toContainText('Betaling gekoppeld');
+
+  // Credit 2 hours: refused until the refund is confirmed.
+  await page.goto(invoiceUrl);
+  await expect(page.getByTestId('invoice-status')).toHaveText('betaald');
+  await page.getByLabel('Reden (voor terugdraaien of creditnota)').fill('2 uur niet geleverd');
+  await page.getByLabel('Aantal crediteren regel 1').fill('2');
+  await page.getByRole('button', { name: 'Creditnota voor deze aantallen' }).click();
+  await expect(page.getByRole('status')).toContainText('meer betaald');
+  await page.getByLabel('De klant heeft al betaald: ik betaal het verschil terug').check();
+  await page.getByRole('button', { name: 'Creditnota voor deze aantallen' }).click();
+  await expect(page.getByTestId('invoice-status')).toHaveText('te restitueren');
+  await expect(page.getByTestId('to-refund')).toContainText('242,00');
+
+  // Pay it back and link the outgoing payment.
+  await page.getByRole('link', { name: 'Bank' }).click();
+  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'out.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};-242,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Terugbetaling ${number};REF-E2E-R2`])) });
+  await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
+  await page.getByRole('row').filter({ hasText: `Terugbetaling ${number}` }).getByRole('button', { name: 'Koppelen' }).click();
+  const card = page.locator('td .card').filter({ hasText: `Terugbetaling factuur ${number} – Klant Testbedrijf B.V.` });
+  await expect(card).toBeVisible();
+  await card.getByRole('button', { name: 'Bevestig koppeling' }).click();
+  await expect(page.getByRole('status')).toContainText(`Terugbetaling gekoppeld aan factuur ${number}`);
+
+  await page.goto(invoiceUrl);
+  await expect(page.getByTestId('invoice-outstanding')).toContainText('0,00');
+  await expect(page.getByTestId('invoice-status')).toHaveText('betaald');
+  await expect(page.getByRole('heading', { name: 'Terugbetalingen' })).toBeVisible();
+  await page.screenshot({ path: 'docs/evidence/6-terugbetaling.png', fullPage: true });
+});

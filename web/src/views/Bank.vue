@@ -51,8 +51,9 @@ async function allocate(item: any, s: any) {
   try {
     const amount = toDecimal(amounts.value[key(s)]);
     if (s.kind === 'bill') await api('POST', '/bill-payments', { bankItemId: item.id, payments: [{ billId: s.billId, amount }] }, { idempotent: true });
+    else if (s.kind === 'refund') await api('POST', '/refunds', { bankItemId: item.id, invoiceId: s.invoiceId, amount }, { idempotent: true });
     else await api('POST', '/bank-allocations', { bankItemId: item.id, allocations: [{ invoiceId: s.invoiceId, amount }] }, { idempotent: true });
-    msg.value = { kind: 'ok', text: s.kind === 'bill' ? `Betaling gekoppeld aan inkoopfactuur ${s.number}.` : `Betaling gekoppeld aan factuur ${s.number}.` }; open.value = null; await load();
+    msg.value = { kind: 'ok', text: s.kind === 'bill' ? `Betaling gekoppeld aan inkoopfactuur ${s.number}.` : s.kind === 'refund' ? `Terugbetaling gekoppeld aan factuur ${s.number}.` : `Betaling gekoppeld aan factuur ${s.number}.` }; open.value = null; await load();
   } catch (e) { fail(e); }
 }
 async function resolve(item: any, decision: 'distinct' | 'discard') {
@@ -110,7 +111,7 @@ async function resolve(item: any, decision: 'distinct' | 'discard') {
           <tr v-if="open === i.id"><td colspan="7">
             <p v-if="!suggestions.length" class="muted">Geen passende openstaande facturen gevonden. Het bedrag blijft op kruisposten staan.</p>
             <div v-for="s in suggestions" :key="key(s)" class="card">
-              <strong>{{ s.kind === 'bill' ? 'Inkoopfactuur' : 'Factuur' }} {{ s.number }} – {{ s.customerName ?? s.supplierName }}</strong> · open {{ euro(s.outstanding) }} · zekerheid: <span class="badge">{{ s.confidence }}</span>
+              <strong>{{ s.kind === 'bill' ? 'Inkoopfactuur' : s.kind === 'refund' ? 'Terugbetaling factuur' : 'Factuur' }} {{ s.number }} – {{ s.customerName ?? s.supplierName }}</strong> · open {{ euro(s.outstanding) }} · zekerheid: <span class="badge">{{ s.confidence }}</span>
               <ul><li v-for="r in s.reasons" :key="r">{{ r }}</li></ul>
               <div class="row"><div><label :for="`amt-${key(s)}`">Bedrag toewijzen</label><input :id="`amt-${key(s)}`" v-model="amounts[key(s)]" inputmode="decimal" /></div>
                 <button class="shrink" @click="allocate(i, s)">Bevestig koppeling</button></div>
