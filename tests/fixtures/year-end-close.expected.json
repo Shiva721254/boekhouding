@@ -1,0 +1,62 @@
+{
+  "_source": "Year-end close, derived by hand before implementation. Fiscal year 2025 (already ended), workspace created with fiscalYear 2025.",
+  "_rules": [
+    "closing entry dated the last day of the year, source 'year_end_close': every revenue and expense account with a balance for the year is set to zero against 0900 Resultaat lopend boekjaar (afsluiting)",
+    "the profit and loss report for the closed year ignores the closing entry, so it still shows the result",
+    "after closing, all periods of the year are locked and the next year exists",
+    "blocking: year not ended yet; previous year with entries not closed; 1090 Kruisposten not zero at year end (unmatched bank items); 0990 Tussenrekening beginbalans not zero; last period not open; already closed",
+    "warning only: draft invoices dated in the year",
+    "reopen (owner, reason of at least 5 characters): a reversal entry on the last day, the periods open again; the year can be closed again"
+  ],
+  "year": 2025,
+  "scenario": {
+    "invoice": { "date": "2025-03-02", "quantity": "10", "unitPrice": "100.00", "vatCode": "NL_HIGH_21", "gross": "1210.00" },
+    "bills": [
+      { "reference": "B-1", "date": "2025-04-10", "account": "4500", "net": "100.00", "vat": "21.00" },
+      { "reference": "B-2", "date": "2025-05-10", "account": "4700", "net": "50.00", "vat": "10.50" }
+    ],
+    "receipt": { "row": "20-03-2025;1210,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling factuur 2025-0001;REF-Y-1", "amount": "1210.00" },
+    "draft": { "date": "2025-12-20" }
+  },
+  "blockedBeforeMatching": { "code": "BANK_ITEMS_OPEN", "status": 409 },
+  "preview": {
+    "result": "850.00",
+    "warnings": ["DRAFT_INVOICES"],
+    "lines": [
+      ["0900", "0.00", "850.00"],
+      ["4500", "0.00", "100.00"],
+      ["4700", "0.00", "50.00"],
+      ["8000", "1000.00", "0.00"]
+    ]
+  },
+  "closingEntry": {
+    "date": "2025-12-31",
+    "lines": [
+      ["0900", "0.00", "850.00"],
+      ["4500", "0.00", "100.00"],
+      ["4700", "0.00", "50.00"],
+      ["8000", "1000.00", "0.00"]
+    ]
+  },
+  "afterClose": {
+    "profitAndLoss2025": { "revenue": "1000.00", "expenses": "150.00", "result": "850.00" },
+    "balanceSheet20251231": { "assets": "1241.50", "liabilities": "391.50", "equityIncludingResult": "850.00", "currentResult": "0.00", "account0900": "850.00" },
+    "balanceSheetBeforeClose": { "currentResult": "850.00", "equityIncludingResult": "850.00" },
+    "periodsLocked": 12,
+    "nextYearPeriods": 12,
+    "postingInClosedYear": { "code": "PERIOD_CLOSED", "status": 409 },
+    "secondClose": { "code": "ALREADY_CLOSED", "status": 409 }
+  },
+  "reopen": {
+    "reversalLines": [
+      ["0900", "850.00", "0.00"],
+      ["4500", "100.00", "0.00"],
+      ["4700", "50.00", "0.00"],
+      ["8000", "0.00", "1000.00"]
+    ],
+    "balance0900After": "0.00",
+    "periodsOpenAfter": 12
+  },
+  "permissions": { "bookkeeperMayClose": true, "bookkeeperMayReopen": false, "viewerMayClose": false },
+  "yearNotEnded": { "_note": "a workspace on the current year", "code": "YEAR_NOT_ENDED" }
+}
