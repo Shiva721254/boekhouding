@@ -131,6 +131,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Allocations ≤ bank amount, ≤ invoice outstanding | `check allocated_total ≤ |amount|`, and row locks (bank item first, then invoices by id) | both `Competing_allocations_…` tests |
 | Gapless invoice numbers | `number_series … FOR UPDATE`, number assigned inside the posting transaction | `Parallel_issuance_…` (15 concurrent) |
 | Tenant isolation | `workspace_id` in every query, and the route filter returns 404 | `Another_workspace_cannot_…` |
+| Tenant isolation, second layer | Row-level security (migration 011): workspace requests run as role `boekhouding_app` with `app.workspace_id` set (`Db.ForWorkspace`); the `workspace_isolation` policy on all 20 tenant tables hides and refuses other workspaces' rows | `RowLevelSecurityTests` (queries without a workspace filter; a schema guard that fails when a new tenant table lacks RLS; a check that API requests really run as the role) |
 
 ## 6. Operations
 
@@ -147,7 +148,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | B | Sales: customers, drafts, issuing with particulars check, PDF, full and partial credit notes, VAT treatments gate | **Done** |
 | C | Purchases: receipt upload (sniffed type, 10 MB limit), bills with VAT check, duplicate detection, supplier payments | **Done** |
 | D | Bank: CSV import with duplicate handling, explainable suggestions, allocation and reversal, reconciliation, reports, export | **Done and verified end to end** |
-| E | Reliability and compliance: ~~supplier payments~~ (done), ~~partial credit notes~~ (done), ~~refunds~~ (done), ~~opening open items~~ (done), ~~R-INV-3 warning~~ (done), ~~year-end close~~ (done), ~~MFA~~ (done, optional per user), ~~login rate limiting~~ (done), job runner, retention (D-REC-1), RLS as a second layer | Planned |
+| E | Reliability and compliance: ~~supplier payments~~ (done), ~~partial credit notes~~ (done), ~~refunds~~ (done), ~~opening open items~~ (done), ~~R-INV-3 warning~~ (done), ~~year-end close~~ (done), ~~MFA~~ (done, optional per user), ~~login rate limiting~~ (done), ~~RLS as a second layer~~ (done), job runner, retention (D-REC-1) | Planned |
 | F | Launch readiness: bookkeeper review of the fixtures, external security review, hosting and subprocessors (DPA), pricing, real bank feed (PSD2), and authorization before any real data | Planned. **Needs owner authorization.** |
 
 ## 8. Verification
@@ -160,7 +161,7 @@ The expected results are **derived by hand** from the posting rules in `tests/fi
 | Slice scenario (€1,210 → €484 → €726 → reversal → €1,210, reports) | 1 | pass |
 | Safety (idempotency, concurrency, duplicates, isolation, roles, periods, immutability, VAT gates, uploads) | 20 | pass |
 | Operations (migration on existing data, backup and restore) | 2 | pass |
-| Supplier payments, credit notes, refunds, opening items, invoice deadline, year-end close, MFA, login rate limiting (fixture-driven) | 28 | pass |
+| Supplier payments, credit notes, refunds, opening items, invoice deadline, year-end close, MFA, login rate limiting, row-level security | 31 | pass |
 | Browser (Playwright, Chrome, Dutch UI) | 10 | pass |
 
 **Defect found by the new tests:** an idempotent replay returned the same JSON with a *different key order*, because `jsonb` normalizes keys. Fixed in migration `003_idempotency_exact_replay.sql` (column changed to `json`).

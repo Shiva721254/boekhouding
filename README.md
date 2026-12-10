@@ -41,6 +41,10 @@ dotnet run --project src/Boekhouding.Api -- --seed
 dotnet run --project src/Boekhouding.Api --urls http://127.0.0.1:5080
 ```
 
+### Production database role
+
+Workspace requests run as the restricted PostgreSQL role `boekhouding_app` (row-level security, migration 011). Locally the app connects as `postgres`, which may switch to that role. In production, connect with a login role that is **not** a superuser, is a member of `boekhouding_app` and owns no tables; run migrations with a separate owner role. If the migrating user cannot create roles, create `boekhouding_app` (NOLOGIN) beforehand.
+
 ### Troubleshooting
 
 | Symptom | Cause and fix |
