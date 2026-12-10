@@ -170,7 +170,7 @@ public static class Sales
     {
         var inv = await c.QuerySingleOrDefaultAsync("select * from sales_invoice where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id }, tx)
             ?? throw AppError.NotFound("Factuur niet gevonden");
-        if ((string)inv.status == "issued") return new { id, number = (string)inv.number, journalEntryId = (Guid)inv.journal_entry_id, alreadyIssued = true };
+        if ((string)inv.status == "issued") return new { id, number = (string)inv.number, journalEntryId = (Guid)inv.journal_entry_id, alreadyIssued = true, warnings = new List<object>() };
 
         var ws = await c.QuerySingleAsync("select * from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx);
         var cust = await c.QuerySingleAsync("select * from party where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id = (Guid)inv.customer_id }, tx);
@@ -229,8 +229,20 @@ public static class Sales
             """,
             new { ws = ctx.WorkspaceId, id, number, snap = JsonSerializer.Serialize(snapshot, Api.JsonOptions), entry = posted.EntryId, method = Vat.MethodName(k.Method),
                 net = k.Net, vat = k.Vat, gross = k.Gross, actor = ctx.UserId }, tx);
-        await ctx.Audit(c, tx, isCredit ? "credit_note.issued" : "invoice.issued", "sales_invoice", id, new { number, gross = Money.Str(k.Gross), journalEntryId = posted.EntryId });
-        return new { id, number, journalEntryId = posted.EntryId, alreadyIssued = false };
+        var warnings = new List<object>();
+        int? daysLate = null;
+        if ((string)inv.kind == "invoice")
+        {
+            var dl = InvoiceDeadline.Evaluate(DateOnly.ParseExact(Rows.Date(inv.supply_date), "yyyy-MM-dd"), DateOnly.ParseExact(invoiceDate, "yyyy-MM-dd"), InvoiceDeadline.DutchToday(), issued: true);
+            if (dl.State == "late")
+            {
+                daysLate = dl.DaysLate;
+                warnings.Add(new { code = "LATE_INVOICE", deadline = dl.Deadline, daysLate = dl.DaysLate,
+                    message = $"Let op: deze factuur had uiterlijk {Nl(dl.Deadline)} verstuurd moeten zijn (15e van de maand na levering). Hij is {dl.DaysLate} dag(en) te laat. Verstuur hem nu direct." });
+            }
+        }
+        await ctx.Audit(c, tx, isCredit ? "credit_note.issued" : "invoice.issued", "sales_invoice", id, new { number, gross = Money.Str(k.Gross), journalEntryId = posted.EntryId, daysLate });
+        return new { id, number, journalEntryId = posted.EntryId, alreadyIssued = false, warnings };
     }
 
     public static async Task<Recorded> Issue(Ctx ctx, Guid id, string? idemKey)
@@ -429,7 +441,20 @@ public static class Sales
         return "openstaand";
     }
 
-    public static string Today() => DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+    public static string Today() => InvoiceDeadline.DutchToday().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    static string Nl(string iso) => DateOnly.ParseExact(iso, "yyyy-MM-dd").ToString("dd-MM-yyyy", CultureInfo.InvariantCulture);
+
+    /// <summary>R-INV-3 status for a normal invoice; null for credit notes and opening items.</summary>
+    static DeadlineInfo? Deadline(IDictionary<string, object?> r, string? asOf)
+    {
+        if ((string)r["kind"]! != "invoice") return null;
+        var issued = (string)r["status"]! == "issued";
+        var day = issued && r["issued_at"] is DateTime at
+            ? InvoiceDeadline.DutchDate(new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)))
+            : DateOnly.ParseExact(asOf ?? Today(), "yyyy-MM-dd");
+        return InvoiceDeadline.Evaluate(DateOnly.ParseExact(Rows.Date(r["supply_date"]), "yyyy-MM-dd"), DateOnly.ParseExact(Rows.Date(r["invoice_date"]), "yyyy-MM-dd"), day, issued);
+    }
 
     public static async Task<object> List(Ctx ctx, string? asOf)
     {
@@ -437,12 +462,12 @@ public static class Sales
         await using var c = await ctx.Db.OpenAsync();
         var rows = Rows.Many(await c.QueryAsync(
             $"""
-            select i.id, i.kind, i.status, i.number, i.version, i.invoice_date, i.due_date, i.net_total, i.vat_total, i.gross_total, i.credits_invoice_id,
+            select i.id, i.kind, i.status, i.number, i.version, i.invoice_date, i.supply_date, i.issued_at, i.due_date, i.net_total, i.vat_total, i.gross_total, i.credits_invoice_id,
                    p.name as customer_name, o.outstanding, o.credited, o.credited_total
               from sales_invoice i join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
               join ({OutstandingSql}) o on o.id=i.id order by i.created_at desc
             """, new { ws = ctx.WorkspaceId }));
-        foreach (var r in rows) r["display_status"] = DisplayStatus(r, asOf ?? Today());
+        foreach (var r in rows) { r["display_status"] = DisplayStatus(r, asOf ?? Today()); r["deadline"] = Deadline(r, asOf); }
         return rows;
     }
 
@@ -458,6 +483,7 @@ public static class Sales
             """, new { ws = ctx.WorkspaceId, id }) ?? throw AppError.NotFound("Factuur niet gevonden");
         var d = Rows.One(row);
         d["display_status"] = DisplayStatus(d, asOf ?? Today());
+        d["deadline"] = Deadline(d, asOf);
         d["lines"] = Rows.Many(await c.QueryAsync("select line_no, description, quantity, unit_price, vat_code, net, vat, credits_line_no from sales_invoice_line where workspace_id=@ws and invoice_id=@id order by line_no", new { ws = ctx.WorkspaceId, id }));
         if ((string)d["kind"]! == "invoice" && (string)d["status"]! == "issued")
         {
