@@ -163,7 +163,7 @@ public static class Ledger
     public sealed record OpeningLine(string AccountCode, string? Debit, string? Credit);
     public sealed record OpeningInput(string Date, List<OpeningLine> Lines);
 
-    /// <summary>Opening balances as one balanced entry. Open items for debtors/creditors follow later.</summary>
+    /// <summary>Opening balances as one balanced entry. Debtors/creditors open per item (OpeningItems) against 0990.</summary>
     public static async Task<object> PostOpeningBalance(Ctx ctx, OpeningInput input, string idemKey)
     {
         ctx.Require(Permission.Post);
