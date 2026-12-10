@@ -118,7 +118,7 @@ public static class Reporting
                    + coalesce((select sum(a.amount) from allocation a join journal_entry e on e.workspace_id=a.workspace_id and e.id=a.reversal_entry_id
                                 where a.workspace_id=i.workspace_id and a.invoice_id=i.id and e.posting_date <= @asOf::date),0))::numeric(19,2) as outstanding
                   from sales_invoice i join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
-                 where i.workspace_id=@ws and i.status='issued' and i.kind='invoice' and i.invoice_date <= @asOf::date
+                 where i.workspace_id=@ws and i.status='issued' and i.kind in ('invoice','opening_item') and i.invoice_date <= @asOf::date
                  order by i.due_date
                 """, new { ws = ctx.WorkspaceId, asOf }, tx)).Where(r => (decimal)r["outstanding"]! != 0).ToList();
             var asOfDate = DateOnly.ParseExact(asOf, "yyyy-MM-dd");

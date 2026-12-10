@@ -17,6 +17,7 @@ public static class Ledger
         ("0500", "Eigen vermogen", "equity", "equity"),
         ("0510", "Privéstortingen en -opnamen", "equity", null),
         ("0900", "Resultaat lopend boekjaar (afsluiting)", "equity", "retained_earnings"),
+        ("0990", "Tussenrekening beginbalans", "equity", "opening_suspense"),
         ("1000", "Bank", "asset", "bank"),
         ("1090", "Kruisposten bank (te verwerken)", "asset", "bank_clearing"),
         ("1300", "Debiteuren", "asset", "receivables"),
@@ -174,7 +175,7 @@ public static class Ledger
                 var a = await AccountByCode(c, tx, ctx.WorkspaceId, l.AccountCode);
                 if (a.Type is "revenue" or "expense") throw AppError.Invalid("Beginbalans bevat alleen balansrekeningen.");
                 if (a.SystemRole is "receivables" or "payables" or "bank_clearing")
-                    throw AppError.Invalid("Debiteuren, crediteuren en kruisposten openen via openstaande posten (nog niet beschikbaar in deze versie).");
+                    throw AppError.Invalid("Debiteuren en crediteuren open je per openstaande post (Beginbalans → Openstaande posten); kruisposten hebben geen beginbalans.");
                 lines.Add(new PostingLine(a.Id, Money.Parse(l.Debit ?? "0"), Money.Parse(l.Credit ?? "0"), null, "Beginbalans"));
             }
             var r = await Post(c, tx, ctx, new PostingCommand(input.Date, "Beginbalans", "opening_balance", null, $"opening:{idemKey}", lines));
