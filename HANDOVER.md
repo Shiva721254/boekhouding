@@ -23,9 +23,9 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Test results (2026-12-10, local PostgreSQL 16)
 
-- `dotnet test tests/Boekhouding.Tests`: **64 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items)
+- `dotnet test tests/Boekhouding.Tests`: **69 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **6 passed** (Chrome)
+- `npm run test:e2e`: **7 passed** (Chrome)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -62,7 +62,8 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 ## Recent features (each merged into `develop` through a PR)
 
-- **Opening open items** (this branch, PR pending). Open customer and supplier invoices from the old system are entered per item on the *Beginbalans* page. Each posts against 0990 *Tussenrekening beginbalans* (customer 1300 D / 0990 C, supplier 0990 D / 1600 C, no VAT, dated on the opening date). The regular opening balance then includes 0990 so the suspense account closes at € 0,00; 1300 and 1600 are refused in the opening balance itself. Items age and get paid like normal invoices, but cannot be credited and have no PDF. They use their own number series, so the gapless sales series is untouched. Fixture: `tests/fixtures/opening-items.expected.json`.
+- **Invoice deadline warning, R-INV-3** (this branch, PR pending). The law asks for the invoice by the 15th of the month after supply. Drafts show how many days are left (warning from 5 days) or that the deadline passed; the invoice list flags them. Issuing late is still allowed, because the obligation to invoice remains, but the response carries a warning and the audit log records the days late. `Today()` now uses the Dutch date instead of UTC. Fixture: `tests/fixtures/invoice-deadline.expected.json`. Screenshot: `docs/evidence/8-factuurtermijn.png`.
+- **Opening open items** (PR #4). Open customer and supplier invoices from the old system are entered per item on the *Beginbalans* page. Each posts against 0990 *Tussenrekening beginbalans* (customer 1300 D / 0990 C, supplier 0990 D / 1600 C, no VAT, dated on the opening date). The regular opening balance then includes 0990 so the suspense account closes at € 0,00; 1300 and 1600 are refused in the opening balance itself. Items age and get paid like normal invoices, but cannot be credited and have no PDF. They use their own number series, so the gapless sales series is untouched. Fixture: `tests/fixtures/opening-items.expected.json`.
 
 - **Supplier payments** (PR #1). An outgoing bank row is linked to purchase bills (1600 D / 1090 C), and a link can be reversed with a reason. Fixture: `tests/fixtures/bill-payment.expected.json`.
 - **Refunds** (PR #3). A credit note on a paid invoice is allowed once the user confirms a refund. The invoice shows *te restitueren*, and an outgoing bank row is linked as the refund (1300 D / 1090 C), which can be reversed. Fixture: `tests/fixtures/refund.expected.json`. The new tests also exposed a connection leak (the data source was not disposed on shutdown), which is now fixed.
@@ -70,7 +71,7 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 ## Next task
 
-**Deadline warning (R-INV-3)** (milestone E): warn when an invoice is issued later than the legal deadline (by the 15th of the month after the supply). Write the fixture first. After that: year-end close.
+**Year-end close** (milestone E): close the profit and loss accounts to equity at year end, lock the year, and carry the balance forward to the next year. Write the fixture first and have a bookkeeper check the closing entries.
 
 ## Owner actions needed
 

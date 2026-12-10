@@ -50,7 +50,9 @@ async function saveDraft() {
 async function issue() {
   try {
     const r = await api('POST', `/sales-invoices/${detail.value.id}/issue`, {}, { idempotent: true });
-    msg.value = { kind: 'ok', text: `Factuur ${r.number} is uitgereikt en geboekt.` }; await load();
+    const late = (r.warnings ?? []).map((w: any) => w.message).join(' ');
+    msg.value = late ? { kind: 'warn', text: `Factuur ${r.number} is uitgereikt en geboekt. ${late}` } : { kind: 'ok', text: `Factuur ${r.number} is uitgereikt en geboekt.` };
+    await load();
   } catch (e) { fail(e); }
 }
 const reverseReason = ref('');
@@ -88,7 +90,16 @@ async function credit(all: boolean) {
     <p><a href="#facturen">← Alle facturen</a></p>
     <h2>{{ detail.kind === 'credit_note' ? 'Creditnota' : 'Factuur' }} {{ detail.number ?? '(concept)' }} – {{ detail.customer_name }}</h2>
     <p><span :class="['badge', statusClass(detail.display_status)]" data-testid="invoice-status">{{ detail.display_status }}</span>
-      Factuurdatum {{ datum(detail.invoice_date) }} · vervaldatum {{ datum(detail.due_date) }}</p>
+      Factuurdatum {{ datum(detail.invoice_date) }} · leverdatum {{ datum(detail.supply_date) }} · vervaldatum {{ datum(detail.due_date) }}</p>
+    <div v-if="detail.deadline && detail.deadline.state !== 'ok' && detail.deadline.state !== 'on_time'"
+      :class="['alert', detail.deadline.state === 'soon' ? 'warn' : 'error']" data-testid="deadline-warning">
+      <template v-if="detail.status === 'draft' && detail.deadline.state === 'soon'">
+        Verstuur deze factuur uiterlijk {{ datum(detail.deadline.deadline) }} ({{ detail.deadline.daysLeft === 0 ? 'vandaag' : `nog ${detail.deadline.daysLeft} dag(en)` }}). De wet vraagt een factuur uiterlijk op de 15e van de maand na levering.</template>
+      <template v-else-if="detail.status === 'draft'">
+        De termijn is verstreken: deze factuur had uiterlijk {{ datum(detail.deadline.deadline) }} verstuurd moeten zijn ({{ detail.deadline.daysLate }} dag(en) te laat). Reik hem zo snel mogelijk uit.</template>
+      <template v-else>
+        Deze factuur is {{ detail.deadline.daysLate }} dag(en) na de termijn van {{ datum(detail.deadline.deadline) }} uitgereikt.</template>
+    </div>
     <div class="table-wrap"><table>
       <thead><tr><th>Omschrijving</th><th class="num">Aantal</th><th class="num">Prijs</th><th>Btw</th><th class="num">Bedrag</th></tr></thead>
       <tbody><tr v-for="l in detail.lines" :key="l.line_no"><td>{{ l.description }}</td><td class="num">{{ Number(l.quantity) }}</td><td class="num">{{ euro(l.unit_price) }}</td><td>{{ l.vat_code }}</td><td class="num">{{ euro(l.net) }}</td></tr></tbody>
@@ -178,7 +189,9 @@ async function credit(all: boolean) {
         <tbody><tr v-for="i in list" :key="i.id">
           <td><a :href="`#facturen/${i.id}`">{{ i.number ?? 'concept' }}</a></td><td>{{ i.customer_name }}</td><td>{{ datum(i.invoice_date) }}</td><td>{{ datum(i.due_date) }}</td>
           <td class="num">{{ euro(i.gross_total) }}</td><td class="num">{{ i.status === 'issued' && i.kind === 'invoice' ? euro(i.outstanding) : '' }}</td>
-          <td><span :class="['badge', statusClass(i.display_status)]">{{ i.display_status }}</span></td></tr>
+          <td><span :class="['badge', statusClass(i.display_status)]">{{ i.display_status }}</span>
+            <span v-if="i.status === 'draft' && i.deadline?.state === 'late'" class="badge bad" :data-testid="`deadline-badge-${i.id}`"> termijn verstreken</span>
+            <span v-else-if="i.status === 'draft' && i.deadline?.state === 'soon'" class="badge warn" :data-testid="`deadline-badge-${i.id}`"> uiterlijk {{ datum(i.deadline.deadline) }}</span></td></tr>
           <tr v-if="!list.length"><td colspan="7" class="muted">Nog geen facturen.</td></tr></tbody>
       </table>
     </div>

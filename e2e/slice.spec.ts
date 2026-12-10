@@ -303,3 +303,43 @@ test('opening balance: open items from the old system, then the opening balance 
   await expect(page.getByTestId('opening-outstanding-INK-OUD-9931')).toContainText('242,00');
   await page.screenshot({ path: 'docs/evidence/7-beginbalans.png', fullPage: true });
 });
+
+test('deadline warning (R-INV-3): a draft past the 15th of the month after supply is flagged, and issuing it warns', async ({ page }) => {
+  // Supply on the 1st of two months ago: the deadline (15th of last month) has always passed.
+  const now = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' }).format(new Date()));
+  const supply = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1));
+  const deadline = new Date(Date.UTC(supply.getUTCFullYear(), supply.getUTCMonth() + 1, 15));
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const nl = (d: Date) => iso(d).split('-').reverse().join('-');
+
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Facturen' }).click();
+  await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
+  await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
+  await page.getByLabel('Factuurdatum').fill(iso(supply));
+  await page.getByLabel('Leverdatum').fill(iso(supply));
+  await page.getByLabel('Omschrijving').fill('Vergeten te factureren');
+  await page.getByLabel('Aantal').fill('1');
+  await page.getByLabel('Prijs per stuk (excl. btw)').fill('100,00');
+  await page.getByRole('button', { name: 'Concept opslaan' }).click();
+  await expect(page.getByTestId('invoice-status')).toHaveText('concept');
+  const id = page.url().split('/').pop()!;
+
+  const warning = page.getByTestId('deadline-warning');
+  await expect(warning).toContainText(`uiterlijk ${nl(deadline)} verstuurd moeten zijn`);
+  await expect(warning).toContainText('te laat');
+
+  await page.goto('/#facturen');
+  await expect(page.getByTestId(`deadline-badge-${id}`)).toHaveText('termijn verstreken');
+
+  // A late invoice is still issued (the obligation remains), with a warning.
+  await page.goto(`/#facturen/${id}`);
+  await page.getByRole('button', { name: 'Factuur uitreiken' }).click();
+  const issued = page.getByRole('status').filter({ hasText: 'is uitgereikt en geboekt' });
+  await expect(issued).toContainText(`had uiterlijk ${nl(deadline)} verstuurd moeten zijn`);
+  await expect(page.getByTestId('deadline-warning')).toContainText(`na de termijn van ${nl(deadline)} uitgereikt`);
+  await page.screenshot({ path: 'docs/evidence/8-factuurtermijn.png', fullPage: true });
+});
