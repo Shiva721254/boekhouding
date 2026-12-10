@@ -441,3 +441,17 @@ test('two-step login (MFA): enable, log in with a code and with a recovery code,
   await expect(page.getByRole('status')).toContainText('staat uit');
   await expect(page.getByTestId('mfa-status')).toHaveText('uit');
 });
+
+test('login rate limiting: after 10 wrong passwords the address is locked for 15 minutes', async ({ page }) => {
+  await page.goto('/');
+  // An address that does not exist behaves exactly like a real one.
+  for (let i = 0; i < 10; i++) {
+    await page.getByLabel('E-mailadres').fill('raden@voorbeeld.test');
+    await page.getByLabel('Wachtwoord').fill(`fout-wachtwoord-${i}`);
+    await page.getByRole('button', { name: 'Inloggen' }).click();
+    await expect(page.getByRole('alert')).toHaveText('E-mailadres of wachtwoord is onjuist.');
+  }
+  await page.getByLabel('Wachtwoord').fill('nog-een-poging');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Te veel mislukte pogingen. Probeer het over 15 minuten opnieuw.');
+});

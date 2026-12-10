@@ -88,13 +88,21 @@ public static partial class Identity
     static readonly string DummyHash = HashPassword("dummy-password-for-timing");
 
     /// <summary>Password step. With MFA on, returns a challenge token and no session (Token is null).</summary>
-    public static async Task<(string? Token, string? Csrf, Guid UserId, string? MfaChallenge)> Login(Db db, string? email, string? password)
+    public static async Task<(string? Token, string? Csrf, Guid UserId, string? MfaChallenge)> Login(Db db, string? email, string? password, string? ip, ThrottleOptions limits)
     {
         await using var c = await db.OpenAsync();
+        var (acct, ipKey) = (LoginThrottle.Account(email), LoginThrottle.Ip(ip));
+        await LoginThrottle.EnsureAllowed(c, acct, ipKey);
         var u = await c.QuerySingleOrDefaultAsync("select id, password_hash from app_user where email=@e", new { e = (email ?? "").Trim().ToLowerInvariant() });
         // Verify against a dummy hash for unknown users to keep timing similar.
         var ok = VerifyPassword(password ?? "", u is null ? DummyHash : (string)u.password_hash);
-        if (u is null || !ok) throw new AppError(401, "INVALID_LOGIN", "E-mailadres of wachtwoord is onjuist.");
+        if (u is null || !ok)
+        {
+            await LoginThrottle.RecordFailure(c, limits, acct, limits.AccountFailureLimit);
+            await LoginThrottle.RecordFailure(c, limits, ipKey, limits.IpFailureLimit);
+            throw new AppError(401, "INVALID_LOGIN", "E-mailadres of wachtwoord is onjuist.");
+        }
+        await LoginThrottle.Reset(c, acct);
         Guid userId = u.id;
         if (await Mfa.IsEnabled(c, userId)) return (null, null, userId, await Mfa.NewChallenge(c, userId));
         var (token, csrf) = await NewSession(c, userId);

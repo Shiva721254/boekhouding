@@ -108,9 +108,14 @@ public static class Mfa
     }
 
     /// <summary>Second login step. On success the caller creates the session for the returned user.</summary>
-    public static async Task<Guid> VerifyChallenge(Db db, IDataProtector protector, MfaVerifyInput input)
+    public static async Task<Guid> VerifyChallenge(Db db, IDataProtector protector, MfaVerifyInput input, string? ip, ThrottleOptions limits)
     {
         await using var c = await db.OpenAsync();
+        var ipKey = LoginThrottle.Ip(ip);
+        await LoginThrottle.EnsureAllowed(c, ipKey);
+        var owner = await c.QuerySingleOrDefaultAsync<Guid?>("select user_id from mfa_challenge where token_hash=@h", new { h = Sha(input.ChallengeToken ?? "") });
+        // New challenges give 5 fresh attempts each, so wrong codes are also limited per user across challenges.
+        if (owner is Guid o) await LoginThrottle.EnsureAllowed(c, LoginThrottle.MfaUser(o));
         await using var tx = await c.BeginTransactionAsync();
         var ch = await c.QuerySingleOrDefaultAsync("select user_id, attempts from mfa_challenge where token_hash=@h and expires_at > now() for update",
             new { h = Sha(input.ChallengeToken ?? "") }, tx)
@@ -122,6 +127,8 @@ public static class Mfa
             await tx.CommitAsync();
             return userId;
         }
+        await LoginThrottle.RecordFailure(c, limits, LoginThrottle.MfaUser(userId), limits.MfaFailureLimit);
+        await LoginThrottle.RecordFailure(c, limits, ipKey, limits.IpFailureLimit);
         var attempts = (int)ch.attempts + 1;
         if (attempts >= MaxAttempts)
         {
