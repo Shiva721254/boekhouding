@@ -455,3 +455,18 @@ test('login rate limiting: after 10 wrong passwords the address is locked for 15
   await page.getByRole('button', { name: 'Inloggen' }).click();
   await expect(page.getByRole('alert')).toHaveText('Te veel mislukte pogingen. Probeer het over 15 minuten opnieuw.');
 });
+
+test('bank import: a file picked before the bank account list has loaded still gets a preview', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await expect(page.getByRole('link', { name: 'Bank', exact: true })).toBeVisible();
+  // Slow down the bank account list so the file is picked while it is still loading.
+  await page.route('**/bank-accounts', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+  await page.getByRole('link', { name: 'Bank', exact: true }).click();
+  const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie', `${todayNl()};-1,00;NL00TEST0555555555;Bank Test;Race-test;REF-E2E-RACE`].join('\r\n');
+  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'race.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await expect(page.getByRole('button', { name: '1 regel(s) verwerken' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});

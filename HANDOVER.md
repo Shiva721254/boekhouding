@@ -21,11 +21,11 @@ Milestones **A–D are built and verified**. The agreed slice passes end to end 
 
 Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png`, `3-bankregel-behouden.png`.
 
-## Test results (2026-12-10, local PostgreSQL 16)
+## Test results (2026-12-12, local PostgreSQL 16)
 
 - `dotnet test tests/Boekhouding.Tests`: **86 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting, 3 row-level security, 5 background jobs)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **10 passed** (Chrome)
+- `npm run test:e2e`: **11 passed** (Chrome)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -36,6 +36,8 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 4. Some HttpContext-only endpoints returned empty 200 responses (RequestDelegate binding). Fixed with the explicit `H()` wrapper.
 5. An idempotent replay changed the JSON key order (`jsonb`). Fixed in migration `003` (`json`).
 6. Npgsql 11 returns `DateOnly`, which broke date formatting. Fixed with central conversion in `Rows`.
+7. The UI used the UTC date as "today", so just after midnight Dutch time the dashboard used yesterday. It now uses Europe/Amsterdam.
+8. A bank CSV picked before the bank account list had loaded gave "Er ging iets mis." and no preview (seen once in CI). The import now waits for the list; an e2e test slows the list down on purpose to cover it.
 
 ## Known gaps (not built and not claimed)
 
