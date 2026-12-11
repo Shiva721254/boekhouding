@@ -1,0 +1,17 @@
+{
+  "_source": "Row-level security (milestone E). The tables below hold one workspace's data and must each have RLS enabled and forced with the workspace_isolation policy. A new table with a workspace_id column must be added here on purpose, so it cannot be forgotten.",
+  "role": "boekhouding_app",
+  "protectedTables": ["account", "allocation", "audit_event", "bank_account", "bank_import", "bank_item", "bill_payment", "document", "fiscal_period", "fiscal_year_close", "idempotency_key", "journal_entry", "journal_line", "number_series", "party", "purchase_bill", "refund", "sales_invoice", "sales_invoice_line", "tax_fact"],
+  "notProtected": {
+    "membership": "links users to workspaces; read before a workspace is chosen (who may open which workspace)",
+    "workspace": "the tenant row itself; always read by id after the membership check",
+    "app_user, user_session, user_mfa, mfa_recovery_code, mfa_challenge, auth_throttle": "belong to a user or a login attempt, not to a workspace",
+    "schema_migration": "migration bookkeeping"
+  },
+  "expectations": [
+    "a connection for workspace A sees only A's rows, even with a query that has no workspace filter",
+    "the restricted role without a workspace set sees no rows",
+    "writing a row for workspace B from a connection for workspace A is refused (42501)",
+    "a pooled connection that was used for a workspace returns to the unrestricted owner role"
+  ]
+}

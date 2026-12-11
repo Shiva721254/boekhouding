@@ -147,7 +147,7 @@ public static class Api
             var wsId = Guid.Parse((string)h.Request.RouteValues["workspaceId"]!);
             // Not a member: answer 404 so workspace ids cannot be probed.
             var role = await Identity.MembershipRole(db, wsId, s.UserId) ?? throw AppError.NotFound("Administratie niet gevonden");
-            h.Items[CtxKey] = new Ctx(db, s.UserId, wsId, role, Corr(h));
+            h.Items[CtxKey] = new Ctx(db.ForWorkspace(wsId), s.UserId, wsId, role, Corr(h));
             return await next(fc);
         });
 
