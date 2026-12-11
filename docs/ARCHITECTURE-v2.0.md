@@ -131,13 +131,14 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Allocations ≤ bank amount, ≤ invoice outstanding | `check allocated_total ≤ |amount|`, and row locks (bank item first, then invoices by id) | both `Competing_allocations_…` tests |
 | Gapless invoice numbers | `number_series … FOR UPDATE`, number assigned inside the posting transaction | `Parallel_issuance_…` (15 concurrent) |
 | Tenant isolation | `workspace_id` in every query, and the route filter returns 404 | `Another_workspace_cannot_…` |
-| Tenant isolation, second layer | Row-level security (migration 011): workspace requests run as role `boekhouding_app` with `app.workspace_id` set (`Db.ForWorkspace`); the `workspace_isolation` policy on all 20 tenant tables hides and refuses other workspaces' rows | `RowLevelSecurityTests` (queries without a workspace filter; a schema guard that fails when a new tenant table lacks RLS; a check that API requests really run as the role) |
+| Tenant isolation, second layer | Row-level security (migration 011): workspace requests run as role `boekhouding_app` with `app.workspace_id` set (`Db.ForWorkspace`); the `workspace_isolation` policy on all tenant tables (21 since migration 012) hides and refuses other workspaces' rows | `RowLevelSecurityTests` (queries without a workspace filter; a schema guard that fails when a new tenant table lacks RLS; a check that API requests really run as the role) |
 
 ## 6. Operations
 
 - **Startup:** the API applies pending migrations at start (`Database:MigrateOnStartup`). It can also be run once with `--migrate-only`.
 - **Migrations are forward-only.** Each migration must keep existing data valid. This is tested by applying `001` alone, inserting data, then upgrading.
 - **Backup:** `pg_dump -Fc`. **Restore:** `pg_restore` into an empty database. The test restores a dump and compares every report, the invoice state, the PDF hash and every document's SHA-256, and checks that the triggers still refuse edits after the restore.
+- **Background jobs** (migration 012, `Modules/Jobs.cs`): a hosted service in the web process runs idempotent jobs, each under a PostgreSQL advisory lock so only one instance runs a job at a time. `pdf_retry` (every 5 min) creates invoice PDFs that failed at issue time, as the issuing user under RLS, with exponential backoff (2^n minutes, max a day) and at most 10 attempts; the last error stays in `pdf_retry`. `cleanup` (hourly) removes expired sessions, MFA challenges, old login counters, unfinished MFA set-ups and job runs older than 30 days; financial records are never deleted (retention is D-REC-1). Every run is logged in `job_run`. Settings: `Jobs:*`.
 - **Accountant export:** CSV files (grootboek, proefbalans, openstaande posten, btw) and `manifest.json` with SHA-256 hashes. All files are read in one REPEATABLE READ snapshot, and a guard prevents formula injection.
 
 ## 7. Milestones
@@ -148,7 +149,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | B | Sales: customers, drafts, issuing with particulars check, PDF, full and partial credit notes, VAT treatments gate | **Done** |
 | C | Purchases: receipt upload (sniffed type, 10 MB limit), bills with VAT check, duplicate detection, supplier payments | **Done** |
 | D | Bank: CSV import with duplicate handling, explainable suggestions, allocation and reversal, reconciliation, reports, export | **Done and verified end to end** |
-| E | Reliability and compliance: ~~supplier payments~~ (done), ~~partial credit notes~~ (done), ~~refunds~~ (done), ~~opening open items~~ (done), ~~R-INV-3 warning~~ (done), ~~year-end close~~ (done), ~~MFA~~ (done, optional per user), ~~login rate limiting~~ (done), ~~RLS as a second layer~~ (done), job runner, retention (D-REC-1) | Planned |
+| E | Reliability and compliance: ~~supplier payments~~ (done), ~~partial credit notes~~ (done), ~~refunds~~ (done), ~~opening open items~~ (done), ~~R-INV-3 warning~~ (done), ~~year-end close~~ (done), ~~MFA~~ (done, optional per user), ~~login rate limiting~~ (done), ~~RLS as a second layer~~ (done), ~~job runner~~ (done), retention (D-REC-1) | Planned |
 | F | Launch readiness: bookkeeper review of the fixtures, external security review, hosting and subprocessors (DPA), pricing, real bank feed (PSD2), and authorization before any real data | Planned. **Needs owner authorization.** |
 
 ## 8. Verification
@@ -161,7 +162,7 @@ The expected results are **derived by hand** from the posting rules in `tests/fi
 | Slice scenario (€1,210 → €484 → €726 → reversal → €1,210, reports) | 1 | pass |
 | Safety (idempotency, concurrency, duplicates, isolation, roles, periods, immutability, VAT gates, uploads) | 20 | pass |
 | Operations (migration on existing data, backup and restore) | 2 | pass |
-| Supplier payments, credit notes, refunds, opening items, invoice deadline, year-end close, MFA, login rate limiting, row-level security | 31 | pass |
+| Supplier payments, credit notes, refunds, opening items, invoice deadline, year-end close, MFA, login rate limiting, row-level security, background jobs | 36 | pass |
 | Browser (Playwright, Chrome, Dutch UI) | 10 | pass |
 
 **Defect found by the new tests:** an idempotent replay returned the same JSON with a *different key order*, because `jsonb` normalizes keys. Fixed in migration `003_idempotency_exact_replay.sql` (column changed to `json`).

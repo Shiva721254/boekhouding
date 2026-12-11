@@ -19,6 +19,10 @@ builder.Services.AddSingleton(db);
 var dp = builder.Services.AddDataProtection().SetApplicationName("Boekhouding");
 if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath) dp.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
 
+var jobOptions = JobOptions.From(builder.Configuration);
+builder.Services.AddSingleton(jobOptions);
+if (jobOptions.Enabled && !args.Contains("--seed") && !args.Contains("--migrate-only")) builder.Services.AddHostedService<JobRunner>();
+
 var app = builder.Build();
 // Release pooled connections on shutdown (an undisposed data source keeps them open).
 app.Lifetime.ApplicationStopped.Register(() => dataSource.Dispose());

@@ -38,6 +38,7 @@ public sealed class AppFactory(string? connString = null, Dictionary<string, str
         builder.UseSetting("ConnectionStrings:Default", ConnString);
         builder.UseSetting("Session:SecureCookie", "false");
         builder.UseSetting("WebDist", "/nonexistent");
+        builder.UseSetting("Jobs:Enabled", "false"); // tests run jobs directly with Jobs.RunOnce
         builder.UseEnvironment("Testing");
         foreach (var (k, v) in settings ?? []) builder.UseSetting(k, v);
     }
