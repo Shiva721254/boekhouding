@@ -1,5 +1,5 @@
-import { createHmac } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { fromBase32, totp } from './totp';
 
 // The A–D slice through the Dutch UI, against a fresh seeded database (scripts/e2e-server.sh).
 // Dates follow "today" so the invoice is not overdue; amounts match tests/fixtures/slice.expected.json.
@@ -380,17 +380,6 @@ test('year-end close: last year is closed, locked and reopened; the current year
   await card.screenshot({ path: 'docs/evidence/9-jaarafsluiting.png' });
 });
 
-// RFC 6238 (HMAC-SHA1, 30 s, 6 digits), as an authenticator app computes it.
-function fromBase32(s: string) {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0, value = 0; const out: number[] = [];
-  for (const ch of s.replace(/[\s=]/g, '').toUpperCase()) { value = (value << 5) | alphabet.indexOf(ch); bits += 5; if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8; } }
-  return Buffer.from(out);
-}
-function totp(secret: Buffer, offset = 0) {
-  const counter = Buffer.alloc(8); counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 1000 / 30) + offset));
-  const h = createHmac('sha1', secret).update(counter).digest(); const o = h[h.length - 1] & 15;
-  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, '0');
-}
 
 test('two-step login (MFA): enable, log in with a code and with a recovery code, then disable', async ({ page }) => {
   const login = async () => {

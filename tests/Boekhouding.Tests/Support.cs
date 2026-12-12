@@ -39,6 +39,9 @@ public sealed class AppFactory(string? connString = null, Dictionary<string, str
         builder.UseSetting("Session:SecureCookie", "false");
         builder.UseSetting("WebDist", "/nonexistent");
         builder.UseSetting("Jobs:Enabled", "false"); // tests run jobs directly with Jobs.RunOnce
+        // Two-step login is mandatory in the product (D-SEC-1). Most tests exercise bookkeeping with password-only users;
+        // MandatoryMfaTests switches it on.
+        builder.UseSetting("Auth:MfaRequired", "false");
         builder.UseEnvironment("Testing");
         foreach (var (k, v) in settings ?? []) builder.UseSetting(k, v);
     }
@@ -186,6 +189,7 @@ public static class Fixture
     public static readonly JsonNode Throttle = Load("login-throttle.expected.json");
     public static readonly JsonNode Rls = Load("row-level-security.expected.json");
     public static readonly JsonNode Retention = Load("retention.expected.json");
+    public static readonly JsonNode MandatoryMfa = Load("mandatory-mfa.expected.json");
 
     static JsonNode Load(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", file)))!;
 

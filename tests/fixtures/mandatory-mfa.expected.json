@@ -1,0 +1,27 @@
+{
+  "_source": "Mandatory two-step login (owner decision D-SEC-1, 2026-12-12: required for everyone, set up at first login). Derived by hand before implementation.",
+  "_rules": [
+    "Setting Auth:MfaRequired, default true. With it on, a user without two-step login who gives the right password gets a session that can only set up two-step login.",
+    "Allowed in that state: GET /me, GET /auth/mfa, POST /auth/mfa/setup, POST /auth/mfa/enable, POST /auth/logout. Everything else under /api answers 403 MFA_SETUP_REQUIRED, including GET requests and workspace routes.",
+    "After enabling, the same session gets full access; there is no second login.",
+    "Users who already have two-step login keep the normal flow: password, then code (challenge).",
+    "While it is required, turning it off (password plus code or recovery code) is a reset for a new phone: the old authenticator is removed and the session is limited again until a new one is set up.",
+    "Sign-up still works; the new owner sets up two-step login at the first login.",
+    "With Auth:MfaRequired false the behaviour is the optional flow from PR 7."
+  ],
+  "login": { "mfaSetupRequired": true },
+  "me": { "mfaRequired": true, "mfaEnabled": false, "mfaSetupRequired": true },
+  "blockedWhilePending": [
+    ["GET", "/workspaces/{ws}/sales-invoices"],
+    ["GET", "/workspaces/{ws}/reports/trial-balance?from=2026-01-01&to=2026-12-31"],
+    ["POST", "/workspaces/{ws}/customers"]
+  ],
+  "blocked": { "status": 403, "code": "MFA_SETUP_REQUIRED" },
+  "allowedWhilePending": [
+    ["GET", "/me", 200],
+    ["GET", "/auth/mfa", 200],
+    ["POST", "/auth/mfa/setup", 200]
+  ],
+  "afterEnable": { "status": 200, "meMfaSetupRequired": false },
+  "resetWhileRequired": { "status": 200, "mfaSetupRequired": true, "thenBlocked": { "status": 403, "code": "MFA_SETUP_REQUIRED" } }
+}
