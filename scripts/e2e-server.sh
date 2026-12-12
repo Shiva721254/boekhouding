@@ -10,7 +10,8 @@ export PGHOST PGPORT PGUSER PGPASSWORD
 psql -q -d postgres -c "drop database if exists $E2E_DB with (force)" -c "create database $E2E_DB"
 export ConnectionStrings__Default="Host=$PGHOST;Port=$PGPORT;Username=$PGUSER;Password=$PGPASSWORD;Database=$E2E_DB"
 export Session__SecureCookie=false ASPNETCORE_ENVIRONMENT=Development Auth__MfaRequired=$E2E_MFA_REQUIRED
-# Both instances share one build; the lock keeps them from building at the same time.
-flock /tmp/boekhouding-e2e-build.lock dotnet build -c Release -v q src/Boekhouding.Api >/dev/null
+# Playwright starts the web servers one after the other, so the second instance (E2E_SKIP_BUILD=1) reuses the first
+# one's build instead of rebuilding the files that the running first instance was started from.
+if [ "${E2E_SKIP_BUILD:-0}" != "1" ]; then dotnet build -c Release -v q src/Boekhouding.Api >/dev/null; fi
 dotnet run -c Release --no-build --project src/Boekhouding.Api -- --seed
 exec dotnet run -c Release --no-build --project src/Boekhouding.Api --urls "http://127.0.0.1:$E2E_PORT"
