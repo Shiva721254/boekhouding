@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Boekhouding.Api;
 using Boekhouding.Api.Infrastructure;
 using Boekhouding.Api.Modules;
@@ -9,8 +10,11 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.ConfigureHttpJsonOptions(o => Api.Configure(o.SerializerOptions));
 builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = 15 * 1024 * 1024);
 
+// The local default is only for development; anywhere else a missing connection string stops the app instead of
+// silently trying a well-known password.
 var connString = builder.Configuration.GetConnectionString("Default")
-    ?? "Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres;Database=boekhouding";
+    ?? (builder.Environment.IsDevelopment() ? "Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres;Database=boekhouding"
+        : throw new InvalidOperationException("ConnectionStrings:Default is not set. Set it through an environment variable or a secret store."));
 var dataSource = new NpgsqlDataSourceBuilder(connString).Build();
 var db = new Db(dataSource);
 builder.Services.AddSingleton(db);
@@ -38,6 +42,17 @@ if (args.Contains("--seed"))
 {
     Console.WriteLine(await Seed.Run(db));
     return;
+}
+
+// Behind a reverse proxy (TLS terminated there), trust X-Forwarded-For/-Proto from the listed proxy addresses only,
+// so login limits per IP see the real client and not the proxy. Empty = no proxy, headers ignored.
+if (builder.Configuration["ReverseProxy:KnownProxies"] is { Length: > 0 } proxies)
+{
+    var fwd = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto, ForwardLimit = 1 };
+    fwd.KnownIPNetworks.Clear();
+    fwd.KnownProxies.Clear();
+    foreach (var p in proxies.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) fwd.KnownProxies.Add(System.Net.IPAddress.Parse(p));
+    app.UseForwardedHeaders(fwd);
 }
 
 var secure = builder.Configuration.GetValue("Session:SecureCookie", !app.Environment.IsDevelopment());

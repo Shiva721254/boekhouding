@@ -140,6 +140,13 @@ public static partial class Identity
         return s is null ? null : new SessionInfo((Guid)s.user_id, (string)s.csrf_token, (string)s.email, (string)s.display_name, (bool)s.mfa_enabled);
     }
 
+    /// <summary>Deletes every session of the user except the one with keepToken. Returns how many were ended.</summary>
+    public static async Task<int> EndOtherSessions(Db db, Guid userId, string? keepToken)
+    {
+        await using var c = await db.OpenAsync();
+        return await c.ExecuteAsync("delete from user_session where user_id=@userId and token_hash <> @keep", new { userId, keep = Sha(keepToken ?? "") });
+    }
+
     public static async Task Logout(Db db, string? token)
     {
         if (string.IsNullOrEmpty(token)) return;
