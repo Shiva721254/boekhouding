@@ -43,6 +43,19 @@ public static class Api
     /// <summary>What a session without two-step login may still do when it is required (D-SEC-1): set it up, or log out.</summary>
     static readonly HashSet<string> MfaSetupPaths = ["/api/v1/me", "/api/v1/auth/mfa", "/api/v1/auth/mfa/setup", "/api/v1/auth/mfa/enable", "/api/v1/auth/logout", "/api/v1/health"];
 
+    /// <summary>
+    /// Scripts, data and frames only from this origin. Inline styles stay allowed because Vue may render static template
+    /// parts (with style attributes) as HTML; inline scripts are not allowed.
+    /// </summary>
+    public const string ContentSecurityPolicy =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
+        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+
+    /// <summary>Constant-time comparison, so the CSRF token cannot be guessed byte by byte from response times.</summary>
+    static bool SameToken(string? given, string expected) =>
+        given is not null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(given), System.Text.Encoding.UTF8.GetBytes(expected));
+
     public static void UseApiMiddleware(this WebApplication app, Db db, bool secureCookies)
     {
         var mfaRequired = app.Configuration.GetValue("Auth:MfaRequired", true);
@@ -55,6 +68,11 @@ public static class Api
             h.Response.Headers["X-Content-Type-Options"] = "nosniff";
             h.Response.Headers["Referrer-Policy"] = "same-origin";
             h.Response.Headers["X-Frame-Options"] = "DENY";
+            h.Response.Headers["Content-Security-Policy"] = ContentSecurityPolicy;
+            h.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()";
+            h.Response.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
+            // Only over HTTPS (secure cookies): tells browsers to never use plain HTTP for this host again.
+            if (secureCookies) h.Response.Headers["Strict-Transport-Security"] = "max-age=31536000";
             try
             {
                 if (h.Request.Path.StartsWithSegments("/api"))
@@ -67,7 +85,7 @@ public static class Api
                     if (unsafeMethod && !open)
                     {
                         if (session is null) throw new AppError(401, "UNAUTHENTICATED", "Log opnieuw in.");
-                        if (h.Request.Headers["X-CSRF-Token"].FirstOrDefault() != session.CsrfToken) throw new AppError(403, "CSRF", "Ongeldige sessie-token. Vernieuw de pagina.");
+                        if (!SameToken(h.Request.Headers["X-CSRF-Token"].FirstOrDefault(), session.CsrfToken)) throw new AppError(403, "CSRF", "Ongeldige sessie-token. Vernieuw de pagina.");
                     }
                     if (mfaRequired && session is { MfaEnabled: false } && !open && !MfaSetupPaths.Contains(h.Request.Path.Value ?? ""))
                         throw new AppError(403, "MFA_SETUP_REQUIRED", "Stel eerst inloggen in twee stappen in. Dat is verplicht voor iedereen.");
@@ -132,8 +150,22 @@ public static class Api
         SessionInfo Me(HttpContext h) => Session(h) ?? throw new AppError(401, "UNAUTHENTICATED", "Niet ingelogd.");
         api.MapGet("/auth/mfa", H(async (HttpContext h) => J(await Mfa.Status(db, Me(h).UserId, mfaRequired))));
         api.MapPost("/auth/mfa/setup", H(async (HttpContext h) => { var me = Me(h); return J(await Mfa.Setup(db, mfaProtector, me.UserId, me.Email)); }));
-        api.MapPost("/auth/mfa/enable", async (HttpContext h, MfaCodeInput body) => J(await Mfa.Enable(db, mfaProtector, Me(h).UserId, body.Code)));
-        api.MapPost("/auth/mfa/disable", async (HttpContext h, MfaDisableInput body) => J(await Mfa.Disable(db, mfaProtector, Me(h).UserId, body, mfaRequired)));
+        // Enabling or resetting two-step login ends the user's other sessions: a session opened with the password alone
+        // (before MFA was set up) must not become a full session, and a lost phone must not keep old sessions alive.
+        api.MapPost("/auth/mfa/enable", async (HttpContext h, MfaCodeInput body) =>
+        {
+            var me = Me(h);
+            var result = await Mfa.Enable(db, mfaProtector, me.UserId, body.Code);
+            await Identity.EndOtherSessions(db, me.UserId, h.Request.Cookies[SessionCookie]);
+            return J(result);
+        });
+        api.MapPost("/auth/mfa/disable", async (HttpContext h, MfaDisableInput body) =>
+        {
+            var me = Me(h);
+            var result = await Mfa.Disable(db, mfaProtector, me.UserId, body, mfaRequired, limits);
+            await Identity.EndOtherSessions(db, me.UserId, h.Request.Cookies[SessionCookie]);
+            return J(result);
+        });
         api.MapPost("/auth/logout", H(async (HttpContext h) =>
         {
             await Identity.Logout(db, h.Request.Cookies[SessionCookie]);

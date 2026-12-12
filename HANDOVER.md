@@ -23,9 +23,9 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Test results (2026-12-12, local PostgreSQL 16)
 
-- `dotnet test tests/Boekhouding.Tests`: **95 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting, 3 row-level security, 5 background jobs, 3 retention, 2 mandatory MFA, 4 invoice PDF)
+- `dotnet test tests/Boekhouding.Tests`: **100 passed, 0 failed** (5 security hardening, 27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting, 3 row-level security, 5 background jobs, 3 retention, 2 mandatory MFA, 4 invoice PDF)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **13 passed** (Chrome; a second server on port 5198 with its own database runs with two-step login required)
+- `npm run test:e2e`: **14 passed** (Chrome; a second server on port 5198 with its own database runs with two-step login required)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -56,13 +56,15 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 |---|---|
 | Bookkeeper sign-off on `tests/fixtures/slice.expected.json` and the posting rules (§4.1) | **Not done.** Required before milestone F. |
 | Independent AI or peer derivation of the fixtures | **Not done.** Give the reviewer only Architecture v2.0 §3, §4.1, the scenario and the fixture inputs. Ask them to derive the results *before* reading the code. |
-| Security review | **Not done** |
+| Security review | **Internal review done 2026-12-12** ([docs/SECURITY-REVIEW.md](docs/SECURITY-REVIEW.md)): 6 findings fixed, 2 open (sign-up policy, account recovery). An independent review by a person is still needed before milestone F. |
 
 ## Branching
 
 The repository uses `main` (released), `develop` (integration) and `feature/*` branches. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Recent features (each merged into `develop` through a PR)
+
+- **Security hardening** (feature/security-hardening, PR pending). From the internal security review: enabling or resetting MFA ends the user's other sessions (a password-only session could otherwise become a full one); turning off MFA is rate-limited; CSP, HSTS (over HTTPS), Permissions-Policy and COOP headers; no `postgres/postgres` fallback outside Development; opt-in forwarded headers (`ReverseProxy:KnownProxies`); constant-time CSRF check. Fixture: `tests/fixtures/security.expected.json`; browser test `e2e/security-headers.spec.ts`.
 
 - **Background job runner** (this branch, PR pending). A hosted service runs `pdf_retry` (creates invoice PDFs that failed at issue time, with backoff and at most 10 attempts) and `cleanup` (expired sessions, MFA challenges, old login counters, unfinished MFA set-ups, old job runs; never financial data). Each job holds a PostgreSQL advisory lock, so several app instances do not run it twice at once, and every run is logged in `job_run`. Settings `Jobs:*` (see `.env.example`); tests turn the runner off and call `Jobs.RunOnce`. Migration `012_background_jobs.sql` (the new `pdf_retry` table has RLS, and the RLS guard test now lists 21 tables). Also fixed: the web UI used the UTC date as "today", which is yesterday between 00:00 and 01:00/02:00 Dutch time; the browser tests caught it when run just after midnight.
 - **Row-level security** (PR #9). A second wall between workspaces inside PostgreSQL. Every workspace request runs as the restricted role `boekhouding_app` with `app.workspace_id` set on the connection (`Db.ForWorkspace`); a `workspace_isolation` policy on all 20 tenant tables hides other workspaces' rows and refuses writes for them, even if a query forgets its `workspace_id` filter. Sign-up, login, migrations and the seed run unrestricted. Migration `011_row_level_security.sql`; the expected table list is in `tests/fixtures/row-level-security.expected.json`, and a test fails when a new tenant table has no policy. Production needs a non-superuser login role (see README).

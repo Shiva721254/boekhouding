@@ -185,6 +185,7 @@ public static class Fixture
     public static readonly JsonNode OpeningItems = Load("opening-items.expected.json");
     public static readonly JsonNode InvoiceDeadline = Load("invoice-deadline.expected.json");
     public static readonly JsonNode YearEnd = Load("year-end-close.expected.json");
+    public static readonly JsonNode Security = Load("security.expected.json");
     public static readonly JsonNode Totp = Load("mfa-totp.expected.json");
     public static readonly JsonNode Throttle = Load("login-throttle.expected.json");
     public static readonly JsonNode Rls = Load("row-level-security.expected.json");

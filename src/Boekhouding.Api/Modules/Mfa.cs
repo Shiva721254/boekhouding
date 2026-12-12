@@ -141,15 +141,27 @@ public static class Mfa
         throw new AppError(401, "INVALID_MFA_CODE", $"De code klopt niet. Je hebt nog {MaxAttempts - attempts} poging(en).", new { attemptsLeft = MaxAttempts - attempts });
     }
 
-    public static async Task<object> Disable(Db db, IDataProtector protector, Guid userId, MfaDisableInput input, bool required)
+    public static async Task<object> Disable(Db db, IDataProtector protector, Guid userId, MfaDisableInput input, bool required, ThrottleOptions limits)
     {
         await using var c = await db.OpenAsync();
+        // Wrong passwords and codes count towards the same per-user limit as the login code step, so a stolen session
+        // cannot be used to guess the password or the code here. Failures are recorded outside the transaction.
+        var key = LoginThrottle.MfaUser(userId);
+        await LoginThrottle.EnsureAllowed(c, key);
+        var hash = await c.QuerySingleAsync<string>("select password_hash from app_user where id=@userId", new { userId });
+        if (!Identity.VerifyPassword(input.Password ?? "", hash))
+        {
+            await LoginThrottle.RecordFailure(c, limits, key, limits.MfaFailureLimit);
+            throw new AppError(422, "INVALID_PASSWORD", "Het wachtwoord klopt niet.");
+        }
         await using var tx = await c.BeginTransactionAsync();
-        var hash = await c.QuerySingleAsync<string>("select password_hash from app_user where id=@userId", new { userId }, tx);
-        if (!Identity.VerifyPassword(input.Password ?? "", hash)) throw new AppError(422, "INVALID_PASSWORD", "Het wachtwoord klopt niet.");
         if (!await IsEnabledTx(c, tx, userId)) throw AppError.Conflict("MFA_NOT_ENABLED", "Inloggen in twee stappen staat niet aan.");
         if (!await CheckSecondFactor(c, tx, protector, userId, input.Code, input.RecoveryCode))
+        {
+            await tx.RollbackAsync();
+            await LoginThrottle.RecordFailure(c, limits, key, limits.MfaFailureLimit);
             throw new AppError(422, "INVALID_MFA_CODE", "De code of herstelcode klopt niet.");
+        }
         await c.ExecuteAsync("delete from mfa_recovery_code where user_id=@userId; delete from mfa_challenge where user_id=@userId; delete from user_mfa where user_id=@userId", new { userId }, tx);
         await tx.CommitAsync();
         // When required this is a reset (new phone): the session is limited again until a new authenticator is set up.
