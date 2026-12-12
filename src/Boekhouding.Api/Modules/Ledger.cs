@@ -122,7 +122,7 @@ public static class Ledger
     {
         ctx.Require(Permission.Read);
         await using var c = await ctx.Db.OpenAsync();
-        return Rows.Many(await c.QueryAsync("select id, code, name, type, system_role, is_active from account where workspace_id=@ws order by code", new { ws = ctx.WorkspaceId }));
+        return Rows.Many(await c.QueryAsync("select id, code, name, type, system_role, is_active, retention_years from account where workspace_id=@ws order by code", new { ws = ctx.WorkspaceId }));
     }
 
     public static async Task<object> ListPeriods(Ctx ctx)

@@ -23,9 +23,9 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Test results (2026-12-12, local PostgreSQL 16)
 
-- `dotnet test tests/Boekhouding.Tests`: **86 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting, 3 row-level security, 5 background jobs)
+- `dotnet test tests/Boekhouding.Tests`: **89 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting, 3 row-level security, 5 background jobs, 3 retention)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **11 passed** (Chrome)
+- `npm run test:e2e`: **12 passed** (Chrome)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -42,9 +42,8 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 ## Known gaps (not built and not claimed)
 
 - Profit appropriation (moving 0900 into equity or reserves after the year), depreciation and accruals. Import of open items from a file (they are entered one by one).
-- No warning yet for the invoice deadline (R-INV-3: send by the 15th of the next month).
-- Retention and erasure jobs (D-REC-1). Background job runner. PostgreSQL RLS as a second isolation layer.
-- ASP.NET Core Identity with MFA (D-SEC-1). Rate limiting on login.
+- Two-step login is optional per user; making it mandatory is open decision D-SEC-1.
+- Retention: which accounts hold data on real estate (10 years) is marked by the owner; a bookkeeper should confirm. OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet. Customers or suppliers that never had an invoice or bill are not erased by the retention job (that is a separate privacy feature).
 - Invoice PDF has a single page (long invoices will overflow). No logo.
 - Chart of accounts not yet mapped to RGS (D-COA-1). Whole-euro rounding on the VAT return not confirmed (D-VAT-3).
 - Only our own CSV format is accepted. Real bank formats need fixtures.
@@ -78,7 +77,7 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 ## Next task
 
-All technical milestone E items are done. Two owner decisions remain before milestone F (first real users): retention of financial records (D-REC-1; the Dutch fiscal retention period is in principle 7 years) and whether two-step login is mandatory (D-SEC-1). A bookkeeper should review the fixtures and posting rules, and a deployment target has to be chosen (with forwarded headers and a non-superuser database role).
+All milestone E items are done, including retention (D-REC-1, decided 2026-12-11: 7 years, 10 for real estate, then automatic erasure of personal data and content; amounts stay). One owner decision remains before milestone F (first real users): whether two-step login is mandatory (D-SEC-1). A bookkeeper should review the fixtures and posting rules, and a deployment target has to be chosen (with forwarded headers and a non-superuser database role).
 
 ## Owner actions needed
 

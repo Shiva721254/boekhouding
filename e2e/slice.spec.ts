@@ -470,3 +470,36 @@ test('bank import: a file picked before the bank account list has loaded still g
   await expect(page.getByRole('button', { name: '1 regel(s) verwerken' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+test('retention: the owner sees the 7/10-year overview, sets and lifts a legal hold, and marks a real-estate account', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Periodes en logboek' }).click();
+  const card = page.getByTestId('retention');
+  await expect(card.getByRole('heading', { name: 'Bewaartermijn' })).toBeVisible();
+  await expect(card).toContainText('7 jaar bewaard, gegevens over onroerende zaken 10 jaar');
+  await expect(page.getByTestId('retention-hold')).toHaveText('automatisch verwijderen actief');
+
+  // A hold needs a reason.
+  await card.getByLabel(/Reden voor bewaarstop/).fill('ja');
+  await card.getByRole('button', { name: 'Bewaarstop instellen' }).click();
+  await expect(page.getByRole('status')).toContainText('minstens 5 tekens');
+  await card.getByLabel(/Reden voor bewaarstop/).fill('boekenonderzoek Belastingdienst');
+  await card.getByRole('button', { name: 'Bewaarstop instellen' }).click();
+  await expect(page.getByRole('status')).toContainText('Bewaarstop staat aan');
+  await expect(page.getByTestId('retention-hold')).toHaveText('bewaarstop actief');
+  await expect(card).toContainText('Reden: boekenonderzoek Belastingdienst');
+
+  // Mark 4100 as real estate (10 years), then back.
+  await card.getByText('Rekeningen met gegevens over onroerende zaken (10 jaar)').click();
+  await card.getByLabel('4100 Huisvestingskosten').check();
+  await expect(page.getByRole('status')).toContainText('4100 Huisvestingskosten: bewaartermijn 10 jaar.');
+  await card.screenshot({ path: 'docs/evidence/11-bewaartermijn.png' });
+  await card.getByLabel('4100 Huisvestingskosten').uncheck();
+  await expect(page.getByRole('status')).toContainText('bewaartermijn 7 jaar');
+
+  await card.getByRole('button', { name: 'Bewaarstop opheffen' }).click();
+  await expect(page.getByTestId('retention-hold')).toHaveText('automatisch verwijderen actief');
+});
