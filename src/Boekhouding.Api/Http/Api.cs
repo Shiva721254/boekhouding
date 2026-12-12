@@ -40,8 +40,12 @@ public static class Api
         return Results.Json(r.Body, JsonOptions, statusCode: r.Status);
     }
 
+    /// <summary>What a session without two-step login may still do when it is required (D-SEC-1): set it up, or log out.</summary>
+    static readonly HashSet<string> MfaSetupPaths = ["/api/v1/me", "/api/v1/auth/mfa", "/api/v1/auth/mfa/setup", "/api/v1/auth/mfa/enable", "/api/v1/auth/logout", "/api/v1/health"];
+
     public static void UseApiMiddleware(this WebApplication app, Db db, bool secureCookies)
     {
+        var mfaRequired = app.Configuration.GetValue("Auth:MfaRequired", true);
         app.Use(async (h, next) =>
         {
             var incoming = h.Request.Headers["X-Correlation-Id"].FirstOrDefault();
@@ -65,6 +69,8 @@ public static class Api
                         if (session is null) throw new AppError(401, "UNAUTHENTICATED", "Log opnieuw in.");
                         if (h.Request.Headers["X-CSRF-Token"].FirstOrDefault() != session.CsrfToken) throw new AppError(403, "CSRF", "Ongeldige sessie-token. Vernieuw de pagina.");
                     }
+                    if (mfaRequired && session is { MfaEnabled: false } && !open && !MfaSetupPaths.Contains(h.Request.Path.Value ?? ""))
+                        throw new AppError(403, "MFA_SETUP_REQUIRED", "Stel eerst inloggen in twee stappen in. Dat is verplicht voor iedereen.");
                 }
                 await next();
             }
@@ -98,6 +104,7 @@ public static class Api
     public static void MapApi(this WebApplication app, Db db, bool secureCookies)
     {
         var api = app.MapGroup("/api/v1");
+        var mfaRequired = app.Configuration.GetValue("Auth:MfaRequired", true);
 
         api.MapPost("/auth/signup", async (HttpContext h, SignupInput body) => J(await Identity.Signup(db, body, Corr(h)), 201));
         var limits = ThrottleOptions.From(app.Configuration);
@@ -112,7 +119,8 @@ public static class Api
             var s = await Identity.Login(db, body.Email, body.Password, Ip(h), limits);
             if (s.MfaChallenge is not null) return J(new { mfaRequired = true, challengeToken = s.MfaChallenge });
             SetSession(h, s.Token!);
-            return J(new { userId = s.UserId, csrfToken = s.Csrf });
+            // Required but not set up yet: this session can only set it up (see UseApiMiddleware).
+            return J(new { userId = s.UserId, csrfToken = s.Csrf, mfaSetupRequired = mfaRequired });
         });
         api.MapPost("/auth/mfa/verify", async (HttpContext h, MfaVerifyInput body) =>
         {
@@ -122,10 +130,10 @@ public static class Api
             return J(new { userId, csrfToken = csrf });
         });
         SessionInfo Me(HttpContext h) => Session(h) ?? throw new AppError(401, "UNAUTHENTICATED", "Niet ingelogd.");
-        api.MapGet("/auth/mfa", H(async (HttpContext h) => J(await Mfa.Status(db, Me(h).UserId))));
+        api.MapGet("/auth/mfa", H(async (HttpContext h) => J(await Mfa.Status(db, Me(h).UserId, mfaRequired))));
         api.MapPost("/auth/mfa/setup", H(async (HttpContext h) => { var me = Me(h); return J(await Mfa.Setup(db, mfaProtector, me.UserId, me.Email)); }));
         api.MapPost("/auth/mfa/enable", async (HttpContext h, MfaCodeInput body) => J(await Mfa.Enable(db, mfaProtector, Me(h).UserId, body.Code)));
-        api.MapPost("/auth/mfa/disable", async (HttpContext h, MfaDisableInput body) => J(await Mfa.Disable(db, mfaProtector, Me(h).UserId, body)));
+        api.MapPost("/auth/mfa/disable", async (HttpContext h, MfaDisableInput body) => J(await Mfa.Disable(db, mfaProtector, Me(h).UserId, body, mfaRequired)));
         api.MapPost("/auth/logout", H(async (HttpContext h) =>
         {
             await Identity.Logout(db, h.Request.Cookies[SessionCookie]);
@@ -135,7 +143,8 @@ public static class Api
         api.MapGet("/me", H(async (HttpContext h) =>
         {
             var s = Session(h) ?? throw new AppError(401, "UNAUTHENTICATED", "Niet ingelogd.");
-            return J(new { userId = s.UserId, email = s.Email, displayName = s.DisplayName, csrfToken = s.CsrfToken, workspaces = await Identity.MyWorkspaces(db, s.UserId) });
+            return J(new { userId = s.UserId, email = s.Email, displayName = s.DisplayName, csrfToken = s.CsrfToken, mfaRequired, mfaEnabled = s.MfaEnabled,
+                mfaSetupRequired = mfaRequired && !s.MfaEnabled, workspaces = await Identity.MyWorkspaces(db, s.UserId) });
         }));
         api.MapGet("/meta", () => J(new { vatTreatments = Vat.Treatments.Values, bankCsvHeader = string.Join(';', BankCsv.Header) }));
         api.MapGet("/health", async () => { await using var c = await db.OpenAsync(); return J(new { ok = true }); });

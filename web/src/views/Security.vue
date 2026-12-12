@@ -2,7 +2,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import { api, ApiError } from '../api';
 
-const status = ref<{ enabled: boolean; recoveryCodesLeft: number } | null>(null);
+const status = ref<{ enabled: boolean; recoveryCodesLeft: number; required: boolean } | null>(null);
 const setup = ref<{ secret: string; otpauthUri: string } | null>(null);
 const recoveryCodes = ref<string[]>([]);
 const code = ref('');
@@ -29,7 +29,8 @@ async function enable() {
 async function disable() {
   msg.value = null;
   try {
-    await api('POST', '/api/v1/auth/mfa/disable', { password: off.password, code: off.code || undefined, recoveryCode: off.recoveryCode || undefined });
+    const r = await api('POST', '/api/v1/auth/mfa/disable', { password: off.password, code: off.code || undefined, recoveryCode: off.recoveryCode || undefined });
+    if (r.mfaSetupRequired) { location.reload(); return; } // back to the required set-up screen
     Object.assign(off, { password: '', code: '', recoveryCode: '' }); recoveryCodes.value = [];
     msg.value = { kind: 'ok', text: 'Inloggen in twee stappen staat uit.' };
     await load();
@@ -66,12 +67,14 @@ async function disable() {
       <ul class="codes"><li v-for="c in recoveryCodes" :key="c"><code>{{ c }}</code></li></ul>
     </div>
 
+    <p v-if="status.enabled && status.required" class="hint" data-testid="mfa-required">Inloggen in twee stappen is verplicht voor iedereen en kan niet uit.
+      Nieuwe telefoon? Stel de app hieronder opnieuw in; daarna kun je pas verder als de nieuwe app is gekoppeld.</p>
     <form v-if="status.enabled" class="card" @submit.prevent="disable">
-      <h3>Uitschakelen</h3>
+      <h3>{{ status.required ? 'Opnieuw instellen (nieuwe telefoon)' : 'Uitschakelen' }}</h3>
       <div class="field"><label for="off-pw">Wachtwoord</label><input id="off-pw" v-model="off.password" type="password" autocomplete="current-password" required /></div>
       <div class="row"><div class="field"><label for="off-code">Code uit de app</label><input id="off-code" v-model="off.code" inputmode="numeric" /></div>
         <div class="field"><label for="off-rc">Of een herstelcode</label><input id="off-rc" v-model="off.recoveryCode" autocomplete="off" /></div></div>
-      <button type="submit" class="danger shrink">Uitschakelen</button>
+      <button type="submit" class="danger shrink">{{ status.required ? 'Oude app ontkoppelen' : 'Uitschakelen' }}</button>
     </form>
   </div>
 </template>

@@ -13,7 +13,7 @@ public sealed record MfaVerifyInput(string? ChallengeToken, string? Code, string
 public sealed record MfaDisableInput(string? Password, string? Code, string? RecoveryCode);
 
 /// <summary>
-/// Optional two-step login per user: setup (secret shown once), enable with a first code (gives 10 recovery codes),
+/// Two-step login per user (mandatory when Auth:MfaRequired is on, decision D-SEC-1): setup (secret shown once), enable with a first code (gives 10 recovery codes),
 /// login challenge (5 minutes, 5 attempts), and disable with password plus code.
 /// </summary>
 public static class Mfa
@@ -37,11 +37,11 @@ public static class Mfa
     public static async Task<bool> IsEnabled(NpgsqlConnection c, Guid userId) =>
         await c.ExecuteScalarAsync<bool>("select exists(select 1 from user_mfa where user_id=@userId and enabled_at is not null)", new { userId });
 
-    public static async Task<object> Status(Db db, Guid userId)
+    public static async Task<object> Status(Db db, Guid userId, bool required)
     {
         await using var c = await db.OpenAsync();
         var left = await c.QuerySingleAsync<int>("select count(*)::int from mfa_recovery_code where user_id=@userId and used_at is null", new { userId });
-        return new { enabled = await IsEnabled(c, userId), recoveryCodesLeft = left };
+        return new { enabled = await IsEnabled(c, userId), recoveryCodesLeft = left, required };
     }
 
     public static async Task<object> Setup(Db db, IDataProtector protector, Guid userId, string email)
@@ -141,7 +141,7 @@ public static class Mfa
         throw new AppError(401, "INVALID_MFA_CODE", $"De code klopt niet. Je hebt nog {MaxAttempts - attempts} poging(en).", new { attemptsLeft = MaxAttempts - attempts });
     }
 
-    public static async Task<object> Disable(Db db, IDataProtector protector, Guid userId, MfaDisableInput input)
+    public static async Task<object> Disable(Db db, IDataProtector protector, Guid userId, MfaDisableInput input, bool required)
     {
         await using var c = await db.OpenAsync();
         await using var tx = await c.BeginTransactionAsync();
@@ -152,7 +152,8 @@ public static class Mfa
             throw new AppError(422, "INVALID_MFA_CODE", "De code of herstelcode klopt niet.");
         await c.ExecuteAsync("delete from mfa_recovery_code where user_id=@userId; delete from mfa_challenge where user_id=@userId; delete from user_mfa where user_id=@userId", new { userId }, tx);
         await tx.CommitAsync();
-        return new { enabled = false };
+        // When required this is a reset (new phone): the session is limited again until a new authenticator is set up.
+        return new { enabled = false, mfaSetupRequired = required };
     }
 
     static async Task<bool> IsEnabledTx(NpgsqlConnection c, NpgsqlTransaction tx, Guid userId) =>
