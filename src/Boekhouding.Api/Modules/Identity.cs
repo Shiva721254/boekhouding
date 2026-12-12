@@ -39,11 +39,13 @@ public static partial class Identity
     static string Sha(string s) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
 
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")] private static partial Regex EmailRe();
+    public static bool IsEmail(string email) => EmailRe().IsMatch(email);
     [GeneratedRegex(@"^(\d{8})?$")] private static partial Regex KvkRe();
     [GeneratedRegex(@"^(NL\d{9}B\d{2})?$")] private static partial Regex VatRe();
 
     /// <summary>Onboarding: user, workspace, owner membership, chart, fiscal year, number series and bank account.</summary>
-    public static async Task<object> Signup(Db db, SignupInput input, string correlationId)
+    /// <param name="inTx">Runs inside the same transaction right after the user row exists (used to mark an invitation accepted).</param>
+    public static async Task<object> Signup(Db db, SignupInput input, string correlationId, Func<NpgsqlConnection, NpgsqlTransaction, Guid, Task>? inTx = null)
     {
         var email = (input.Email ?? "").Trim().ToLowerInvariant();
         var errors = new List<object>();
@@ -64,6 +66,7 @@ public static partial class Identity
                 throw AppError.Conflict("EMAIL_TAKEN", "Er bestaat al een account met dit e-mailadres.");
             var userId = await c.QuerySingleAsync<Guid>("insert into app_user (email, display_name, password_hash) values (@email,@dn,@pw) returning id",
                 new { email, dn = input.DisplayName!.Trim(), pw = pwHash }, tx);
+            if (inTx is not null) await inTx(c, tx, userId);
             var ws = await c.QuerySingleAsync<Guid>(
                 """
                 insert into workspace (name, legal_name, address_line, postal_code, city, kvk_number, vat_number, iban, vat_rounding)

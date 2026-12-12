@@ -23,9 +23,9 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Test results (2026-12-12, local PostgreSQL 16)
 
-- `dotnet test tests/Boekhouding.Tests`: **100 passed, 0 failed** (5 security hardening, 27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting, 3 row-level security, 5 background jobs, 3 retention, 2 mandatory MFA, 4 invoice PDF)
+- `dotnet test tests/Boekhouding.Tests`: **105 passed, 0 failed** (5 invitations, 5 security hardening, 27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting, 3 row-level security, 5 background jobs, 3 retention, 2 mandatory MFA, 4 invoice PDF)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **14 passed** (Chrome; a second server on port 5198 with its own database runs with two-step login required)
+- `npm run test:e2e`: **15 passed** (Chrome; a second server on port 5198 with its own database runs with two-step login required)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -48,7 +48,8 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 - Invoice PDF has no logo.
 - Chart of accounts not yet mapped to RGS (D-COA-1). Whole-euro rounding on the VAT return not confirmed (D-VAT-3).
 - Only our own CSV format is accepted. Real bank formats need fixtures.
-- Pricing, hosting and subprocessors not decided (D-BIZ-1, D-HOST-1).
+- Pricing, hosting and subprocessors not decided (D-BIZ-1, D-HOST-1). Hosting proposal: Azure West Europe (see the hosting plan shared with the owner).
+- **Before the first deployment:** the unrestricted database paths (sign-up, invitations, seed, jobs) need a role with `BYPASSRLS` (or must set the workspace), because FORCE row-level security also applies to a non-superuser table owner. Locally the app connects as superuser, which hides this.
 
 ## External reviews
 
@@ -64,7 +65,8 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 ## Recent features (each merged into `develop` through a PR)
 
-- **Security hardening** (feature/security-hardening, PR pending). From the internal security review: enabling or resetting MFA ends the user's other sessions (a password-only session could otherwise become a full one); turning off MFA is rate-limited; CSP, HSTS (over HTTPS), Permissions-Policy and COOP headers; no `postgres/postgres` fallback outside Development; opt-in forwarded headers (`ReverseProxy:KnownProxies`); constant-time CSRF check. Fixture: `tests/fixtures/security.expected.json`; browser test `e2e/security-headers.spec.ts`.
+- **Invitation-only accounts** (feature/invitations, PR pending; owner decision 2026-12-12, review finding S-7). Open sign-up is off (`Auth:OpenSignup`, default false). The owner invites a bookkeeper or viewer on *Periodes en logboek → Toegang*: an existing user is added at once, otherwise the owner gets a one-time link (7 days, only for that address, can be withdrawn). The operator invites a new business owner with `--invite-owner <email>`; accepting creates the user and the workspace. Only a SHA-256 hash of the token is stored and the token sits after `#` in the link, so it never reaches server logs. Workspace invitations are protected by RLS; the cleanup job deletes unused ones 30 days after expiry. Migration `014_invitations.sql`. Fixture: `tests/fixtures/invitations.expected.json`. Screenshot: `docs/evidence/13-uitnodiging.png`.
+- **Security hardening** (PR #14). From the internal security review: enabling or resetting MFA ends the user's other sessions (a password-only session could otherwise become a full one); turning off MFA is rate-limited; CSP, HSTS (over HTTPS), Permissions-Policy and COOP headers; no `postgres/postgres` fallback outside Development; opt-in forwarded headers (`ReverseProxy:KnownProxies`); constant-time CSRF check. Fixture: `tests/fixtures/security.expected.json`; browser test `e2e/security-headers.spec.ts`.
 
 - **Background job runner** (this branch, PR pending). A hosted service runs `pdf_retry` (creates invoice PDFs that failed at issue time, with backoff and at most 10 attempts) and `cleanup` (expired sessions, MFA challenges, old login counters, unfinished MFA set-ups, old job runs; never financial data). Each job holds a PostgreSQL advisory lock, so several app instances do not run it twice at once, and every run is logged in `job_run`. Settings `Jobs:*` (see `.env.example`); tests turn the runner off and call `Jobs.RunOnce`. Migration `012_background_jobs.sql` (the new `pdf_retry` table has RLS, and the RLS guard test now lists 21 tables). Also fixed: the web UI used the UTC date as "today", which is yesterday between 00:00 and 01:00/02:00 Dutch time; the browser tests caught it when run just after midnight.
 - **Row-level security** (PR #9). A second wall between workspaces inside PostgreSQL. Every workspace request runs as the restricted role `boekhouding_app` with `app.workspace_id` set on the connection (`Db.ForWorkspace`); a `workspace_isolation` policy on all 20 tenant tables hides other workspaces' rows and refuses writes for them, even if a query forgets its `workspace_id` filter. Sign-up, login, migrations and the seed run unrestricted. Migration `011_row_level_security.sql`; the expected table list is in `tests/fixtures/row-level-security.expected.json`, and a test fails when a new tenant table has no policy. Production needs a non-superuser login role (see README).

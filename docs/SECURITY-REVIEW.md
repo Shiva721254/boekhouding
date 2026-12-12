@@ -18,8 +18,8 @@ Date: 2026-12-12. Scope: `develop` at `2556a01` (after PR #13). Reviewer: Claude
 | S-4 | Config / secrets | Without a connection string the app silently fell back to `postgres/postgres` on localhost, in every environment. | Low | Fixed: the fallback only applies in `Development`; elsewhere start-up stops with a clear message. |
 | S-5 | Reverse proxy | Behind a proxy every request seems to come from the proxy's IP, so the per-IP login limit would lock out everybody at once (and track nobody). | Medium (at deployment) | Fixed (opt-in): `ReverseProxy:KnownProxies` trusts `X-Forwarded-For/-Proto` from the listed proxy addresses only. Must be set at deployment. |
 | S-6 | CSRF | The CSRF token was compared with `!=` (not constant-time). Practical risk is very low (the token is 192 random bits, per session). | Info | Fixed: `CryptographicOperations.FixedTimeEquals`. |
-| S-7 | Sign-up | Anyone can create an account and a workspace (`/auth/signup`), and sign-up says when an e-mail address is already taken (lets someone check whether an address has an account). | Low / product | **Open, owner decision for F:** open sign-up, or invite-only. |
-| S-8 | Accounts | No password reset, no password change, no owner reset for a member who lost phone and recovery codes. | Low (gap) | **Open**, known gap (HANDOVER). |
+| S-7 | Sign-up | Anyone can create an account and a workspace (`/auth/signup`), and sign-up says when an e-mail address is already taken (lets someone check whether an address has an account). | Low / product | **Decided 2026-12-12: invitation only** (feature/invitations). |
+| S-8 | Accounts | No password reset, no password change, no owner reset for a member who lost phone and recovery codes. | Low (gap) | **Decided 2026-12-12: add "forgot password"** (in progress). |
 
 ## Areas checked without findings
 
@@ -37,7 +37,7 @@ Date: 2026-12-12. Scope: `develop` at `2556a01` (after PR #13). Reviewer: Claude
 
 ## Still needed before real customer data (milestone F)
 
-1. Owner decision on S-7 (invite-only recommended).
+1. Production database login: the unrestricted paths (sign-up, invitations, seed, background jobs) write workspace rows without `app.workspace_id`; with FORCE row-level security that works for a superuser only. Production needs a separate role with `BYPASSRLS` for these paths, or they must set the workspace. To solve in milestone F, before the first deployment.
 2. Set at deployment: HTTPS, `Session:SecureCookie=true`, `ReverseProxy:KnownProxies`, `AllowedHosts` = the real host name, `DataProtection:KeysPath` on persistent private storage, a non-superuser database login, secrets in the host's secret store.
 3. An independent penetration test or security review by a person.
 4. Automatic dependency alerts (GitHub Dependabot) and backups with a restore test.
