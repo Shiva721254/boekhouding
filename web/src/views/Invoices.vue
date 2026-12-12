@@ -89,6 +89,7 @@ async function credit(all: boolean) {
   <div v-if="detail" class="card" data-testid="invoice-detail">
     <p><a href="#facturen">← Alle facturen</a></p>
     <h2>{{ detail.kind === 'credit_note' ? 'Creditnota' : 'Factuur' }} {{ detail.number ?? '(concept)' }} – {{ detail.customer_name }}</h2>
+    <div v-if="detail.erased_at" class="alert warn" data-testid="invoice-erased">De bewaartermijn van deze factuur is verstreken. De inhoud, de klantgegevens en de PDF zijn verwijderd; de bedragen staan nog in de boekhouding.</div>
     <p><span :class="['badge', statusClass(detail.display_status)]" data-testid="invoice-status">{{ detail.display_status }}</span>
       Factuurdatum {{ datum(detail.invoice_date) }} · leverdatum {{ datum(detail.supply_date) }} · vervaldatum {{ datum(detail.due_date) }}</p>
     <div v-if="detail.deadline && detail.deadline.state !== 'ok' && detail.deadline.state !== 'on_time'"
@@ -114,7 +115,7 @@ async function credit(all: boolean) {
       <input id="reason" v-model="reverseReason" /><div class="hint">Wordt vastgelegd in het logboek.</div></div>
     <div class="row" style="margin-top: 12px">
       <button v-if="detail.status === 'draft'" class="shrink" @click="issue">Factuur uitreiken</button>
-      <a v-if="detail.status === 'issued'" class="btn secondary shrink" :href="`/api/v1/workspaces/${detail.workspace_id}/sales-invoices/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
+      <a v-if="detail.status === 'issued' && !detail.erased_at" class="btn secondary shrink" :href="`/api/v1/workspaces/${detail.workspace_id}/sales-invoices/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
       <button v-if="detail.status === 'issued' && detail.kind === 'invoice' && creditable.length" class="secondary shrink" @click="credit(true)">Alles crediteren</button>
     </div>
     <template v-if="detail.kind === 'invoice' && creditable.length && detail.status === 'issued'">

@@ -14,12 +14,16 @@ const year = ref<number | null>(null);
 const preview = ref<any>(null);
 const newYear = ref('');
 const reopenReason = ref('');
+const retention = ref<any>(null);
+const accounts = ref<any[]>([]);
+const holdReason = ref('');
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
 async function load() {
   [periods.value, audit.value, members.value, years.value] = await Promise.all([api('GET', '/periods'), api('GET', '/audit-events?limit=100'), api('GET', '/members'), api('GET', '/fiscal-years')]);
   if (year.value === null || !years.value.some((y) => y.year === year.value)) year.value = years.value.find((y) => !y.closed_at)?.year ?? years.value.at(-1)?.year ?? null;
   await loadPreview();
+  [retention.value, accounts.value] = await Promise.all([api('GET', '/retention'), api('GET', '/accounts')]);
 }
 async function loadPreview() { preview.value = year.value === null ? null : await api('GET', `/fiscal-years/${year.value}/close`); }
 async function addYear() {
@@ -40,6 +44,19 @@ async function reopenYear() {
   } catch (e) { fail(e); }
 }
 onMounted(load);
+async function setHold(hold: boolean) {
+  try {
+    await api('POST', '/retention/hold', { hold, reason: hold ? holdReason.value : null });
+    msg.value = { kind: 'ok', text: hold ? 'Bewaarstop staat aan: er wordt niets verwijderd tot je hem opheft.' : 'Bewaarstop is opgeheven.' }; holdReason.value = ''; await load();
+  } catch (e) { fail(e); }
+}
+async function setYears(a: any, realEstate: boolean) {
+  try {
+    await api('POST', `/accounts/${a.code}/retention`, { years: realEstate ? 10 : 7 });
+    msg.value = { kind: 'ok', text: `${a.code} ${a.name}: bewaartermijn ${realEstate ? 10 : 7} jaar.` }; await load();
+  } catch (e) { fail(e); }
+}
+const caseLine = (c: any) => `${c.total} in totaal: ${c.open} nog open, ${c.yearNotClosed} in een boekjaar dat nog niet is afgesloten, ${c.running} binnen de bewaartermijn, ${c.due} te verwijderen`;
 async function setStatus(p: any, status: string) {
   try { await api('POST', `/periods/${p.id}/status`, { status, reason: reason.value }); msg.value = { kind: 'ok', text: `Periode ${datum(p.start_date)} is nu ${statusNl[status]}.` }; await load(); }
   catch (e) { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; }
@@ -83,6 +100,35 @@ async function setStatus(p: any, status: string) {
           <button class="danger shrink" @click="reopenYear">Boekjaar heropenen</button>
         </template>
       </div>
+    </template>
+  </div>
+  <div v-if="retention" class="card" data-testid="retention">
+    <h2>Bewaartermijn</h2>
+    <p class="hint">De administratie wordt {{ retention.defaultYears }} jaar bewaard, gegevens over onroerende zaken {{ retention.realEstateYears }} jaar.
+      De termijn telt vanaf het einde van het boekjaar waarin een factuur of rekening helemaal is afgehandeld. Daarna verwijdert het systeem automatisch
+      de persoonsgegevens en de inhoud (namen, adressen, IBAN, omschrijvingen, PDF's en bankbestanden). De bedragen blijven staan, zodat alle saldi en rapporten gelijk blijven.</p>
+    <p><span :class="['badge', retention.hold ? 'warn' : 'ok']" data-testid="retention-hold">{{ retention.hold ? 'bewaarstop actief' : 'automatisch verwijderen actief' }}</span>
+      <template v-if="retention.hold"> Reden: {{ retention.holdReason }}</template></p>
+    <ul>
+      <li>Verkoopfacturen: {{ caseLine(retention.invoices) }}</li>
+      <li>Inkoopfacturen: {{ caseLine(retention.bills) }}</li>
+      <li data-testid="retention-next">Eerstvolgende verwijderdatum: {{ retention.nextEraseFrom ? datum(retention.nextEraseFrom) : 'nog geen' }}</li>
+      <li>Al verwijderd: {{ retention.erased.invoices }} verkoopfacturen, {{ retention.erased.bills }} inkoopfacturen, {{ retention.erased.bankItems }} bankregels, {{ retention.erased.parties }} relaties</li>
+    </ul>
+    <template v-if="session.role === 'owner'">
+      <div class="row" v-if="!retention.hold">
+        <div class="field"><label for="hold-reason">Reden voor bewaarstop (bijv. boekenonderzoek, bezwaar of beroep)</label><input id="hold-reason" v-model="holdReason" /></div>
+        <button class="secondary shrink" @click="setHold(true)">Bewaarstop instellen</button>
+      </div>
+      <button v-else class="secondary" @click="setHold(false)">Bewaarstop opheffen</button>
+      <details style="margin-top: 12px">
+        <summary>Rekeningen met gegevens over onroerende zaken (10 jaar)</summary>
+        <p class="hint">Vink een rekening aan als de boekingen erop over onroerende zaken gaan. Twijfel je, vraag het je boekhouder: langer bewaren mag altijd.</p>
+        <table><caption class="sr-only">Bewaartermijn per rekening</caption><tbody>
+          <tr v-for="a in accounts" :key="a.id"><td><label :for="`re-${a.code}`">{{ a.code }} {{ a.name }}</label></td>
+            <td><input :id="`re-${a.code}`" type="checkbox" :checked="a.retention_years === 10" @change="setYears(a, ($event.target as HTMLInputElement).checked)" /></td></tr>
+        </tbody></table>
+      </details>
     </template>
   </div>
   <div class="card table-wrap"><h2>Toegang</h2>

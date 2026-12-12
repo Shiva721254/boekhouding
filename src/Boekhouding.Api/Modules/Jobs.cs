@@ -3,11 +3,11 @@ using Dapper;
 
 namespace Boekhouding.Api.Modules;
 
-public sealed record JobOptions(bool Enabled = true, int PollSeconds = 30, int CleanupMinutes = 60, int PdfRetryMinutes = 5, int PdfMaxAttempts = 10, int PdfBatch = 50)
+public sealed record JobOptions(bool Enabled = true, int PollSeconds = 30, int CleanupMinutes = 60, int PdfRetryMinutes = 5, int PdfMaxAttempts = 10, int PdfBatch = 50, int RetentionMinutes = 1440)
 {
     public static JobOptions From(IConfiguration c) => new(
         c.GetValue("Jobs:Enabled", true), c.GetValue("Jobs:PollSeconds", 30), c.GetValue("Jobs:CleanupMinutes", 60),
-        c.GetValue("Jobs:PdfRetryMinutes", 5), c.GetValue("Jobs:PdfMaxAttempts", 10), c.GetValue("Jobs:PdfBatch", 50));
+        c.GetValue("Jobs:PdfRetryMinutes", 5), c.GetValue("Jobs:PdfMaxAttempts", 10), c.GetValue("Jobs:PdfBatch", 50), c.GetValue("Jobs:RetentionMinutes", 1440));
 }
 
 public sealed record JobResult(string Job, int Processed, int Failed, string Detail);
@@ -18,11 +18,12 @@ public sealed record JobResult(string Job, int Processed, int Failed, string Det
 /// </summary>
 public static class Jobs
 {
-    public const string Cleanup = "cleanup", PdfRetry = "pdf_retry";
-    public static readonly string[] All = [PdfRetry, Cleanup];
+    public const string Cleanup = "cleanup", PdfRetry = "pdf_retry", Retention = "retention";
+    public static readonly string[] All = [PdfRetry, Cleanup, Retention];
 
     /// <summary>Runs one job now, or returns null if another instance holds its lock.</summary>
-    public static async Task<JobResult?> RunOnce(Db db, string job, JobOptions o, CancellationToken ct = default)
+    /// <param name="today">Dutch date for the retention job; tests pass a date in the future.</param>
+    public static async Task<JobResult?> RunOnce(Db db, string job, JobOptions o, CancellationToken ct = default, DateOnly? today = null)
     {
         await using var lockConn = await db.OpenAsync();
         if (!await lockConn.ExecuteScalarAsync<bool>("select pg_try_advisory_lock(hashtext('boekhouding.job.' || @job))", new { job })) return null;
@@ -34,6 +35,7 @@ public static class Jobs
             {
                 Cleanup => await RunCleanup(db),
                 PdfRetry => await RunPdfRetry(db, o, ct),
+                Retention => await Modules.Retention.Run(db, today ?? Domain.InvoiceDeadline.DutchToday(), ct),
                 _ => throw new ArgumentException($"Unknown job {job}"),
             };
             await lockConn.ExecuteAsync("update job_run set finished_at=now(), ok=@ok, processed=@p, failed=@f, detail=@d where id=@runId",
@@ -54,7 +56,7 @@ public static class Jobs
 
     static string Trim(string s) => s.Length <= 500 ? s : s[..500];
 
-    /// <summary>Removes expired technical rows. Financial records are never touched (retention is decision D-REC-1).</summary>
+    /// <summary>Removes expired technical rows. Financial records are never touched here; see the retention job.</summary>
     static async Task<JobResult> RunCleanup(Db db)
     {
         await using var c = await db.OpenAsync();
@@ -79,7 +81,7 @@ public static class Jobs
                 """
                 select i.workspace_id, i.id, i.issued_by from sales_invoice i
                   left join pdf_retry r on r.workspace_id = i.workspace_id and r.invoice_id = i.id
-                 where i.status = 'issued' and i.kind in ('invoice','credit_note') and i.pdf_document_id is null and i.issued_by is not null
+                 where i.status = 'issued' and i.kind in ('invoice','credit_note') and i.pdf_document_id is null and i.erased_at is null and i.issued_by is not null
                    and coalesce(r.attempts, 0) < @max and coalesce(r.next_try_at, '-infinity') <= now()
                  order by i.issued_at limit @batch
                 """, new { max = o.PdfMaxAttempts, batch = o.PdfBatch })).ToList();
@@ -118,7 +120,7 @@ public sealed class JobRunner(Db db, JobOptions o, ILogger<JobRunner> log) : Bac
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         var last = new Dictionary<string, DateTime>();
-        var every = new Dictionary<string, TimeSpan> { [Jobs.PdfRetry] = TimeSpan.FromMinutes(o.PdfRetryMinutes), [Jobs.Cleanup] = TimeSpan.FromMinutes(o.CleanupMinutes) };
+        var every = new Dictionary<string, TimeSpan> { [Jobs.PdfRetry] = TimeSpan.FromMinutes(o.PdfRetryMinutes), [Jobs.Cleanup] = TimeSpan.FromMinutes(o.CleanupMinutes), [Jobs.Retention] = TimeSpan.FromMinutes(o.RetentionMinutes) };
         while (!stop.IsCancellationRequested)
         {
             foreach (var job in Jobs.All)

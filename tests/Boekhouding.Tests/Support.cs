@@ -185,6 +185,7 @@ public static class Fixture
     public static readonly JsonNode Totp = Load("mfa-totp.expected.json");
     public static readonly JsonNode Throttle = Load("login-throttle.expected.json");
     public static readonly JsonNode Rls = Load("row-level-security.expected.json");
+    public static readonly JsonNode Retention = Load("retention.expected.json");
 
     static JsonNode Load(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", file)))!;
 
