@@ -21,11 +21,11 @@ Milestones **A–D are built and verified**. The agreed slice passes end to end 
 
 Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png`, `3-bankregel-behouden.png`.
 
-## Test results (2026-12-10, local PostgreSQL 16)
+## Test results (2026-12-12, local PostgreSQL 16)
 
-- `dotnet test tests/Boekhouding.Tests`: **81 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting, 3 row-level security)
+- `dotnet test tests/Boekhouding.Tests`: **86 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting, 3 row-level security, 5 background jobs)
 - `npm run typecheck:web`: clean
-- `npm run test:e2e`: **10 passed** (Chrome)
+- `npm run test:e2e`: **11 passed** (Chrome)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
 
 ## Defects found by tests and fixed
@@ -36,6 +36,8 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 4. Some HttpContext-only endpoints returned empty 200 responses (RequestDelegate binding). Fixed with the explicit `H()` wrapper.
 5. An idempotent replay changed the JSON key order (`jsonb`). Fixed in migration `003` (`json`).
 6. Npgsql 11 returns `DateOnly`, which broke date formatting. Fixed with central conversion in `Rows`.
+7. The UI used the UTC date as "today", so just after midnight Dutch time the dashboard used yesterday. It now uses Europe/Amsterdam.
+8. A bank CSV picked before the bank account list had loaded gave "Er ging iets mis." and no preview (seen once in CI). The import now waits for the list; an e2e test slows the list down on purpose to cover it.
 
 ## Known gaps (not built and not claimed)
 
@@ -62,7 +64,8 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 ## Recent features (each merged into `develop` through a PR)
 
-- **Row-level security** (this branch, PR pending). A second wall between workspaces inside PostgreSQL. Every workspace request runs as the restricted role `boekhouding_app` with `app.workspace_id` set on the connection (`Db.ForWorkspace`); a `workspace_isolation` policy on all 20 tenant tables hides other workspaces' rows and refuses writes for them, even if a query forgets its `workspace_id` filter. Sign-up, login, migrations and the seed run unrestricted. Migration `011_row_level_security.sql`; the expected table list is in `tests/fixtures/row-level-security.expected.json`, and a test fails when a new tenant table has no policy. Production needs a non-superuser login role (see README).
+- **Background job runner** (this branch, PR pending). A hosted service runs `pdf_retry` (creates invoice PDFs that failed at issue time, with backoff and at most 10 attempts) and `cleanup` (expired sessions, MFA challenges, old login counters, unfinished MFA set-ups, old job runs; never financial data). Each job holds a PostgreSQL advisory lock, so several app instances do not run it twice at once, and every run is logged in `job_run`. Settings `Jobs:*` (see `.env.example`); tests turn the runner off and call `Jobs.RunOnce`. Migration `012_background_jobs.sql` (the new `pdf_retry` table has RLS, and the RLS guard test now lists 21 tables). Also fixed: the web UI used the UTC date as "today", which is yesterday between 00:00 and 01:00/02:00 Dutch time; the browser tests caught it when run just after midnight.
+- **Row-level security** (PR #9). A second wall between workspaces inside PostgreSQL. Every workspace request runs as the restricted role `boekhouding_app` with `app.workspace_id` set on the connection (`Db.ForWorkspace`); a `workspace_isolation` policy on all 20 tenant tables hides other workspaces' rows and refuses writes for them, even if a query forgets its `workspace_id` filter. Sign-up, login, migrations and the seed run unrestricted. Migration `011_row_level_security.sql`; the expected table list is in `tests/fixtures/row-level-security.expected.json`, and a test fails when a new tenant table has no policy. Production needs a non-superuser login role (see README).
 - **Login rate limiting** (PR #8). 10 failed passwords per e-mail address (unknown addresses too, so nothing reveals whether an account exists), 100 per client IP, and 10 wrong MFA codes per user within 15 minutes lock that key for 15 minutes (429 *Te veel mislukte pogingen*). Counters are stored in PostgreSQL with hashed keys and checked before the password is hashed. Limits are configurable (`Auth:*`, see `.env.example`). Behind a reverse proxy, configure forwarded headers first. Migration `010_login_throttle.sql`. Fixture: `tests/fixtures/login-throttle.expected.json`.
 - **Two-step login (MFA)** (PR #7). On the *Beveiliging* page a user sets up an authenticator app (TOTP, RFC 6238; the key is shown for manual entry plus an `otpauth://` link, no QR code yet), confirms with a first code and receives 10 single-use recovery codes. Login then asks for a code after the password (5 minutes, 5 attempts). Codes cannot be replayed. The secret is encrypted with ASP.NET Core Data Protection: set `DataProtection:KeysPath` to a persistent private folder in production. Disabling needs the password and a code. Optional per user for now. Fixture: RFC 6238 vectors in `tests/fixtures/mfa-totp.expected.json`. Migration `009_mfa.sql`.
 - **Year-end close** (PR #6). On *Periodes en logboek → Jaarafsluiting*: a preview of the closing entry, blockers and warnings, then the close. Revenue and expense accounts go to 0900 *Resultaat lopend boekjaar (afsluiting)* on 31 December, all periods of the year are locked and the next year is created if needed. The P&L report ignores the closing entry. Blocked while: the year has not ended, the previous year with entries is open, 1090 is not zero (unmatched bank rows), 0990 is not zero, or December is locked. Draft invoices dated in the year give a warning. Only the owner can reopen (reason required): the entry is reversed and the periods open again; a period of a closed year cannot be opened on its own. Migration `008_year_end_close.sql`. Fixture: `tests/fixtures/year-end-close.expected.json`.
@@ -75,7 +78,7 @@ The repository uses `main` (released), `develop` (integration) and `feature/*` b
 
 ## Next task
 
-The last technical milestone E item is the background job runner (for example retrying failed PDF generation and cleaning up expired sessions and challenges). Retention (D-REC-1) and mandatory MFA (D-SEC-1) need owner decisions. A bookkeeper should still review the fixtures.
+All technical milestone E items are done. Two owner decisions remain before milestone F (first real users): retention of financial records (D-REC-1; the Dutch fiscal retention period is in principle 7 years) and whether two-step login is mandatory (D-SEC-1). A bookkeeper should review the fixtures and posting rules, and a deployment target has to be chosen (with forwarded headers and a non-superuser database role).
 
 ## Owner actions needed
 

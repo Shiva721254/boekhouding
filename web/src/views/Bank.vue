@@ -23,15 +23,20 @@ async function load() {
   header.value = (await api('GET', '/api/v1/meta')).bankCsvHeader;
   if (accounts.value[0]) rec.value = await api('GET', `/bank-accounts/${accounts.value[0].id}/reconciliation`);
 }
-onMounted(load);
+// Keep the first load so a file picked before it finishes waits for the bank account list.
+let loaded: Promise<void> = Promise.resolve();
+onMounted(() => { loaded = load(); });
 
 async function pick(ev: Event) {
   const f = (ev.target as HTMLInputElement).files?.[0];
   if (!f) return;
   fileName.value = f.name; content.value = await f.text();
   msg.value = null;
-  try { preview.value = await api('POST', '/bank-imports', { bankAccountId: accounts.value[0].id, fileName: f.name, content: content.value }); }
-  catch (e) { preview.value = null; fail(e); }
+  try {
+    await loaded;
+    if (!accounts.value[0]) { msg.value = { kind: 'error', text: 'Er is nog geen bankrekening ingesteld.' }; preview.value = null; return; }
+    preview.value = await api('POST', '/bank-imports', { bankAccountId: accounts.value[0].id, fileName: f.name, content: content.value });
+  } catch (e) { preview.value = null; fail(e); }
 }
 async function commit() {
   try {
