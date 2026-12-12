@@ -23,7 +23,7 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 ## Test results (2026-12-12, local PostgreSQL 16)
 
-- `dotnet test tests/Boekhouding.Tests`: **89 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting, 3 row-level security, 5 background jobs, 3 retention)
+- `dotnet test tests/Boekhouding.Tests`: **93 passed, 0 failed** (27 domain, 1 slice, 20 safety, 2 operations, 6 supplier payments, 3 credit notes, 3 refunds, 2 opening items, 5 invoice deadline, 2 year-end close, 4 MFA, 3 login rate limiting, 3 row-level security, 5 background jobs, 3 retention, 4 invoice PDF)
 - `npm run typecheck:web`: clean
 - `npm run test:e2e`: **12 passed** (Chrome)
 - GitHub Actions CI (`.github/workflows/ci.yml`): **green** on the first push (run 48416018433): .NET tests, UI typecheck and Playwright e2e.
@@ -38,13 +38,14 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 6. Npgsql 11 returns `DateOnly`, which broke date formatting. Fixed with central conversion in `Rows`.
 7. The UI used the UTC date as "today", so just after midnight Dutch time the dashboard used yesterday. It now uses Europe/Amsterdam.
 8. A bank CSV picked before the bank account list had loaded gave "Er ging iets mis." and no preview (seen once in CI). The import now waits for the list; an e2e test slows the list down on purpose to cover it.
+9. The invoice PDF stopped at the bottom of page 1: on a long invoice the later lines **and the total** were silently left out, and long descriptions ran past the right edge. The PDF now continues on as many pages as needed (page numbers, "(vervolg)" header) and wraps long lines; checked with poppler and pypdf on a 200-line invoice.
 
 ## Known gaps (not built and not claimed)
 
 - Profit appropriation (moving 0900 into equity or reserves after the year), depreciation and accruals. Import of open items from a file (they are entered one by one).
 - Two-step login is optional per user; making it mandatory is open decision D-SEC-1.
 - Retention: which accounts hold data on real estate (10 years) is marked by the owner; a bookkeeper should confirm. OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet. Customers or suppliers that never had an invoice or bill are not erased by the retention job (that is a separate privacy feature).
-- Invoice PDF has a single page (long invoices will overflow). No logo.
+- Invoice PDF has no logo.
 - Chart of accounts not yet mapped to RGS (D-COA-1). Whole-euro rounding on the VAT return not confirmed (D-VAT-3).
 - Only our own CSV format is accepted. Real bank formats need fixtures.
 - Pricing, hosting and subprocessors not decided (D-BIZ-1, D-HOST-1).
