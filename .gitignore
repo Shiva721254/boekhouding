@@ -9,3 +9,4 @@ TestResults/
 appsettings.*.local.json
 *.log
 *.dump
+mail-outbox/

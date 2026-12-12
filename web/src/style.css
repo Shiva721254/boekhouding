@@ -51,3 +51,4 @@ tfoot td { font-weight: 700; }
 .check { display: flex; gap: 8px; align-items: center; }
 .check input[type='checkbox'] { width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0; flex: none; }
 .codes { columns: 2; list-style: none; padding: 0; margin: 8px 0 0; } .codes li { margin: 2px 0; }
+button.link { background: none; border: none; padding: 0; color: #0969da; text-decoration: underline; cursor: pointer; width: auto; font: inherit; }
