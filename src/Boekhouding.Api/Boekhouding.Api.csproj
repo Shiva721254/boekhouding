@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="Dapper" Version="2.1.100" />
+    <PackageReference Include="MailKit" Version="5.1.0" />
     <PackageReference Include="Npgsql" Version="11.0.0" />
   </ItemGroup>
 

@@ -82,7 +82,8 @@ public static class Api
                     h.Items[SessionKey] = session;
                     var unsafeMethod = !HttpMethods.IsGet(h.Request.Method) && !HttpMethods.IsHead(h.Request.Method) && !HttpMethods.IsOptions(h.Request.Method);
                     var open = h.Request.Path == "/api/v1/auth/login" || h.Request.Path == "/api/v1/auth/signup" || h.Request.Path == "/api/v1/auth/mfa/verify"
-                        || h.Request.Path == "/api/v1/invitations/accept";
+                        || h.Request.Path == "/api/v1/invitations/accept" || h.Request.Path == "/api/v1/auth/password/forgot"
+                        || h.Request.Path == "/api/v1/auth/password/reset";
                     if (unsafeMethod && !open)
                     {
                         if (session is null) throw new AppError(401, "UNAUTHENTICATED", "Log opnieuw in.");
@@ -125,6 +126,7 @@ public static class Api
         var api = app.MapGroup("/api/v1");
         var mfaRequired = app.Configuration.GetValue("Auth:MfaRequired", true);
 
+        var limits = ThrottleOptions.From(app.Configuration);
         // Invitation-only (owner decision 2026-12-12): open sign-up only where Auth:OpenSignup is set (local experiments, tests).
         var openSignup = app.Configuration.GetValue("Auth:OpenSignup", false);
         api.MapPost("/auth/signup", async (HttpContext h, SignupInput body) =>
@@ -132,9 +134,20 @@ public static class Api
             if (!openSignup) throw new AppError(403, "SIGNUP_BY_INVITATION", "Een account maken kan alleen met een uitnodiging.");
             return J(await Identity.Signup(db, body, Corr(h)), 201);
         });
+        var mailQueue = app.Services.GetRequiredService<MailQueue>();
+        // The link in the e-mail uses App:BaseUrl; only in Development may it fall back to the request's own address,
+        // because a Host header is chosen by the client (a forged one would send the reset link to an attacker's site).
+        var baseUrl = app.Configuration["App:BaseUrl"];
+        api.MapPost("/auth/password/forgot", async (HttpContext h, ForgotPasswordInput body) =>
+        {
+            var link = baseUrl is { Length: > 0 } ? baseUrl : app.Environment.IsDevelopment() ? $"{h.Request.Scheme}://{h.Request.Host}" : null;
+            if (link is null) app.Logger.LogWarning("Password reset requested but App:BaseUrl is not set; no e-mail sent.");
+            else await PasswordReset.Request(db, mailQueue, limits, body.Email, Ip(h), link);
+            return J(PasswordReset.Accepted, 202);
+        });
+        api.MapPost("/auth/password/reset", async (ResetPasswordInput body) => J(await PasswordReset.Reset(db, body)));
         api.MapGet("/invitations/{token}", async (string token) => J(await Invitations.Lookup(db, token)));
         api.MapPost("/invitations/accept", async (HttpContext h, AcceptInvitationInput body) => J(await Invitations.Accept(db, body, Corr(h)), 201));
-        var limits = ThrottleOptions.From(app.Configuration);
         static string? Ip(HttpContext h) => h.Connection.RemoteIpAddress?.ToString();
         var mfaProtector = app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Boekhouding.Mfa.v1");
         void SetSession(HttpContext h, string token) => h.Response.Cookies.Append(SessionCookie, token, new CookieOptions

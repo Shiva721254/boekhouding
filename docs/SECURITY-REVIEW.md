@@ -19,7 +19,7 @@ Date: 2026-12-12. Scope: `develop` at `2556a01` (after PR #13). Reviewer: Claude
 | S-5 | Reverse proxy | Behind a proxy every request seems to come from the proxy's IP, so the per-IP login limit would lock out everybody at once (and track nobody). | Medium (at deployment) | Fixed (opt-in): `ReverseProxy:KnownProxies` trusts `X-Forwarded-For/-Proto` from the listed proxy addresses only. Must be set at deployment. |
 | S-6 | CSRF | The CSRF token was compared with `!=` (not constant-time). Practical risk is very low (the token is 192 random bits, per session). | Info | Fixed: `CryptographicOperations.FixedTimeEquals`. |
 | S-7 | Sign-up | Anyone can create an account and a workspace (`/auth/signup`), and sign-up says when an e-mail address is already taken (lets someone check whether an address has an account). | Low / product | **Decided 2026-12-12: invitation only** (feature/invitations). |
-| S-8 | Accounts | No password reset, no password change, no owner reset for a member who lost phone and recovery codes. | Low (gap) | **Decided 2026-12-12: add "forgot password"** (in progress). |
+| S-8 | Accounts | No password reset, no password change, no owner reset for a member who lost phone and recovery codes. | Low (gap) | **Decided 2026-12-12: "forgot password" added** (feature/forgot-password). Password change while logged in and an owner reset of a member's MFA are still open. |
 
 ## Areas checked without findings
 
