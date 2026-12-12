@@ -10,7 +10,7 @@ namespace Boekhouding.Api.Modules;
 public sealed record BusinessInput(string? Name, string? LegalName, string? AddressLine, string? PostalCode, string? City, string? KvkNumber, string? VatNumber,
     string? Iban, int FiscalYear, string? VatRounding);
 public sealed record SignupInput(string? Email, string? Password, string? DisplayName, BusinessInput? Business);
-public sealed record SessionInfo(Guid UserId, string CsrfToken, string Email, string DisplayName);
+public sealed record SessionInfo(Guid UserId, string CsrfToken, string Email, string DisplayName, bool MfaEnabled);
 
 /// <summary>
 /// Sessions are server-side: the cookie holds a random token; the database holds only its SHA-256 hash.
@@ -131,9 +131,13 @@ public static partial class Identity
         if (string.IsNullOrEmpty(token)) return null;
         await using var c = await db.OpenAsync();
         var s = await c.QuerySingleOrDefaultAsync(
-            "select s.user_id, s.csrf_token, u.email, u.display_name from user_session s join app_user u on u.id=s.user_id where s.token_hash=@h and s.expires_at > now()",
+            """
+            select s.user_id, s.csrf_token, u.email, u.display_name,
+                   exists (select 1 from user_mfa m where m.user_id = u.id and m.enabled_at is not null) as mfa_enabled
+              from user_session s join app_user u on u.id=s.user_id where s.token_hash=@h and s.expires_at > now()
+            """,
             new { h = Sha(token) });
-        return s is null ? null : new SessionInfo((Guid)s.user_id, (string)s.csrf_token, (string)s.email, (string)s.display_name);
+        return s is null ? null : new SessionInfo((Guid)s.user_id, (string)s.csrf_token, (string)s.email, (string)s.display_name, (bool)s.mfa_enabled);
     }
 
     public static async Task Logout(Db db, string? token)
