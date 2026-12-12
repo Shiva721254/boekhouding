@@ -45,13 +45,18 @@ if (args.Contains("--seed"))
 }
 
 // Behind a reverse proxy (TLS terminated there), trust X-Forwarded-For/-Proto from the listed proxy addresses only,
-// so login limits per IP see the real client and not the proxy. Empty = no proxy, headers ignored.
+// so login limits per IP see the real client and not the proxy. Entries are addresses (10.0.0.4) or networks in CIDR form
+// (10.0.0.0/23, for platforms whose proxy address changes). Empty = no proxy, headers ignored.
 if (builder.Configuration["ReverseProxy:KnownProxies"] is { Length: > 0 } proxies)
 {
     var fwd = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto, ForwardLimit = 1 };
     fwd.KnownIPNetworks.Clear();
     fwd.KnownProxies.Clear();
-    foreach (var p in proxies.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) fwd.KnownProxies.Add(System.Net.IPAddress.Parse(p));
+    foreach (var p in proxies.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    {
+        if (p.Contains('/')) fwd.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(p));
+        else fwd.KnownProxies.Add(System.Net.IPAddress.Parse(p));
+    }
     app.UseForwardedHeaders(fwd);
 }
 
