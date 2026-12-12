@@ -17,6 +17,26 @@ const reopenReason = ref('');
 const retention = ref<any>(null);
 const accounts = ref<any[]>([]);
 const holdReason = ref('');
+const invitations = ref<any[]>([]);
+const inv = ref({ email: '', role: 'bookkeeper' });
+const inviteLink = ref('');
+const roleNl: Record<string, string> = { owner: 'eigenaar', bookkeeper: 'boekhouder', viewer: 'meekijker' };
+async function loadInvitations() { if (session.role === 'owner') invitations.value = await api('GET', '/invitations'); }
+async function invite() {
+  inviteLink.value = '';
+  try {
+    const r = await api('POST', '/invitations', inv.value);
+    if (r.added) msg.value = { kind: 'ok', text: `${r.email} had al een account en heeft nu toegang als ${roleNl[r.role]}.` };
+    else { inviteLink.value = location.origin + r.path; msg.value = { kind: 'ok', text: `Uitnodiging voor ${r.email} gemaakt. Stuur de link zelf door; hij werkt één keer, 7 dagen lang.` }; }
+    inv.value.email = '';
+    members.value = await api('GET', '/members');
+    await loadInvitations();
+  } catch (e) { fail(e); }
+}
+async function withdraw(id: string) {
+  try { await api('DELETE', `/invitations/${id}`); inviteLink.value = ''; msg.value = { kind: 'ok', text: 'Uitnodiging ingetrokken.' }; await loadInvitations(); }
+  catch (e) { fail(e); }
+}
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
 async function load() {
@@ -24,6 +44,7 @@ async function load() {
   if (year.value === null || !years.value.some((y) => y.year === year.value)) year.value = years.value.find((y) => !y.closed_at)?.year ?? years.value.at(-1)?.year ?? null;
   await loadPreview();
   [retention.value, accounts.value] = await Promise.all([api('GET', '/retention'), api('GET', '/accounts')]);
+  await loadInvitations();
 }
 async function loadPreview() { preview.value = year.value === null ? null : await api('GET', `/fiscal-years/${year.value}/close`); }
 async function addYear() {
@@ -132,7 +153,19 @@ async function setStatus(p: any, status: string) {
     </template>
   </div>
   <div class="card table-wrap"><h2>Toegang</h2>
-    <table><tbody><tr v-for="m in members" :key="m.id"><td>{{ m.display_name }}</td><td>{{ m.email }}</td><td>{{ m.role }}</td></tr></tbody></table></div>
+    <table><tbody><tr v-for="m in members" :key="m.id"><td>{{ m.display_name }}</td><td>{{ m.email }}</td><td>{{ roleNl[m.role] ?? m.role }}</td></tr></tbody></table>
+    <template v-if="session.role === 'owner'">
+      <h3>Iemand uitnodigen</h3>
+      <form class="row" @submit.prevent="invite">
+        <div class="field"><label for="inv-email">E-mailadres</label><input id="inv-email" v-model="inv.email" type="email" required /></div>
+        <div class="field"><label for="inv-role">Rol</label><select id="inv-role" v-model="inv.role"><option value="bookkeeper">Boekhouder</option><option value="viewer">Meekijker</option></select></div>
+        <div class="field"><button type="submit" class="shrink">Uitnodigen</button></div>
+      </form>
+      <div v-if="inviteLink" class="field"><label for="inv-link">Uitnodigingslink (eenmalig, 7 dagen geldig)</label><input id="inv-link" :value="inviteLink" readonly @focus="($event.target as HTMLInputElement).select()" /></div>
+      <table v-if="invitations.length"><caption>Openstaande uitnodigingen</caption>
+        <tbody><tr v-for="i in invitations" :key="i.id"><td>{{ i.email }}</td><td>{{ roleNl[i.role] }}</td><td>geldig tot {{ datum(i.expires_at) }}</td>
+          <td><button class="secondary" @click="withdraw(i.id)">Intrekken</button></td></tr></tbody></table>
+    </template></div>
   <div class="card table-wrap"><h2>Logboek (laatste 100)</h2>
     <table><thead><tr><th>Tijd</th><th>Wie</th><th>Actie</th><th>Details</th></tr></thead>
       <tbody><tr v-for="a in audit" :key="a.id"><td>{{ new Date(a.created_at).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam' }) }}</td><td>{{ a.actor }}</td><td>{{ a.action }}</td><td><code>{{ JSON.stringify(a.data) }}</code></td></tr></tbody></table></div>

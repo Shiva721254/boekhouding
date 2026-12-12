@@ -28,6 +28,14 @@ dotnet run --project src/Boekhouding.Api -- --seed           # demo workspace (s
 dotnet run --project src/Boekhouding.Api --urls http://127.0.0.1:5080
 ```
 
+Accounts are by invitation only. The owner of a workspace invites bookkeepers and viewers on *Periodes en logboek → Toegang*. A new business owner is invited by the operator from the command line; the command prints a one-time link, valid for 7 days:
+
+```bash
+dotnet run --project src/Boekhouding.Api -- --invite-owner nieuwe-ondernemer@voorbeeld.test
+```
+
+Set `App__BaseUrl` (for example `http://127.0.0.1:5080`) to print the full link. For local experiments only, `Auth__OpenSignup=true` brings back the *Nieuw account* button.
+
 ### Windows (PowerShell)
 
 Same steps; set environment variables with `$env:` instead of `export`:

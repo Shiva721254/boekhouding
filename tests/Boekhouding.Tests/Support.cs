@@ -42,6 +42,8 @@ public sealed class AppFactory(string? connString = null, Dictionary<string, str
         // Two-step login is mandatory in the product (D-SEC-1). Most tests exercise bookkeeping with password-only users;
         // MandatoryMfaTests switches it on.
         builder.UseSetting("Auth:MfaRequired", "false");
+        // The product is invitation-only (Auth:OpenSignup off). Tests create owners through sign-up; InvitationTests switches it off.
+        builder.UseSetting("Auth:OpenSignup", "true");
         builder.UseEnvironment("Testing");
         foreach (var (k, v) in settings ?? []) builder.UseSetting(k, v);
     }
@@ -186,6 +188,7 @@ public static class Fixture
     public static readonly JsonNode InvoiceDeadline = Load("invoice-deadline.expected.json");
     public static readonly JsonNode YearEnd = Load("year-end-close.expected.json");
     public static readonly JsonNode Security = Load("security.expected.json");
+    public static readonly JsonNode Invitations = Load("invitations.expected.json");
     public static readonly JsonNode Totp = Load("mfa-totp.expected.json");
     public static readonly JsonNode Throttle = Load("login-throttle.expected.json");
     public static readonly JsonNode Rls = Load("row-level-security.expected.json");

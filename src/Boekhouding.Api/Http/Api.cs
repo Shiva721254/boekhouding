@@ -81,7 +81,8 @@ public static class Api
                     var session = await Identity.SessionFor(db, h.Request.Cookies[SessionCookie]);
                     h.Items[SessionKey] = session;
                     var unsafeMethod = !HttpMethods.IsGet(h.Request.Method) && !HttpMethods.IsHead(h.Request.Method) && !HttpMethods.IsOptions(h.Request.Method);
-                    var open = h.Request.Path == "/api/v1/auth/login" || h.Request.Path == "/api/v1/auth/signup" || h.Request.Path == "/api/v1/auth/mfa/verify";
+                    var open = h.Request.Path == "/api/v1/auth/login" || h.Request.Path == "/api/v1/auth/signup" || h.Request.Path == "/api/v1/auth/mfa/verify"
+                        || h.Request.Path == "/api/v1/invitations/accept";
                     if (unsafeMethod && !open)
                     {
                         if (session is null) throw new AppError(401, "UNAUTHENTICATED", "Log opnieuw in.");
@@ -124,7 +125,15 @@ public static class Api
         var api = app.MapGroup("/api/v1");
         var mfaRequired = app.Configuration.GetValue("Auth:MfaRequired", true);
 
-        api.MapPost("/auth/signup", async (HttpContext h, SignupInput body) => J(await Identity.Signup(db, body, Corr(h)), 201));
+        // Invitation-only (owner decision 2026-12-12): open sign-up only where Auth:OpenSignup is set (local experiments, tests).
+        var openSignup = app.Configuration.GetValue("Auth:OpenSignup", false);
+        api.MapPost("/auth/signup", async (HttpContext h, SignupInput body) =>
+        {
+            if (!openSignup) throw new AppError(403, "SIGNUP_BY_INVITATION", "Een account maken kan alleen met een uitnodiging.");
+            return J(await Identity.Signup(db, body, Corr(h)), 201);
+        });
+        api.MapGet("/invitations/{token}", async (string token) => J(await Invitations.Lookup(db, token)));
+        api.MapPost("/invitations/accept", async (HttpContext h, AcceptInvitationInput body) => J(await Invitations.Accept(db, body, Corr(h)), 201));
         var limits = ThrottleOptions.From(app.Configuration);
         static string? Ip(HttpContext h) => h.Connection.RemoteIpAddress?.ToString();
         var mfaProtector = app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Boekhouding.Mfa.v1");
@@ -178,7 +187,7 @@ public static class Api
             return J(new { userId = s.UserId, email = s.Email, displayName = s.DisplayName, csrfToken = s.CsrfToken, mfaRequired, mfaEnabled = s.MfaEnabled,
                 mfaSetupRequired = mfaRequired && !s.MfaEnabled, workspaces = await Identity.MyWorkspaces(db, s.UserId) });
         }));
-        api.MapGet("/meta", () => J(new { vatTreatments = Vat.Treatments.Values, bankCsvHeader = string.Join(';', BankCsv.Header) }));
+        api.MapGet("/meta", () => J(new { openSignup, vatTreatments = Vat.Treatments.Values, bankCsvHeader = string.Join(';', BankCsv.Header) }));
         api.MapGet("/health", async () => { await using var c = await db.OpenAsync(); return J(new { ok = true }); });
 
         var ws = api.MapGroup("/workspaces/{workspaceId:guid}").AddEndpointFilter(async (fc, next) =>
@@ -196,6 +205,9 @@ public static class Api
         ws.MapGet("/members", H(async (HttpContext h) => J(await Identity.ListMembers(C(h)))));
         ws.MapPost("/members", async (HttpContext h, MemberInput b) => J(await Identity.Grant(C(h), b.Email, b.Role)));
         ws.MapDelete("/members/{userId:guid}", async (HttpContext h, Guid userId) => J(await Identity.Revoke(C(h), userId)));
+        ws.MapGet("/invitations", H(async (HttpContext h) => J(await Invitations.List(C(h)))));
+        ws.MapPost("/invitations", async (HttpContext h, InvitationInput b) => J(await Invitations.InviteMember(C(h), b), 201));
+        ws.MapDelete("/invitations/{id:guid}", async (HttpContext h, Guid id) => J(await Invitations.Withdraw(C(h), id)));
 
         ws.MapGet("/accounts", H(async (HttpContext h) => J(await Ledger.ListAccounts(C(h)))));
         ws.MapGet("/periods", H(async (HttpContext h) => J(await Ledger.ListPeriods(C(h)))));

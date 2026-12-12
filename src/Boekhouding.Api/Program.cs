@@ -25,7 +25,7 @@ if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath
 
 var jobOptions = JobOptions.From(builder.Configuration);
 builder.Services.AddSingleton(jobOptions);
-if (jobOptions.Enabled && !args.Contains("--seed") && !args.Contains("--migrate-only")) builder.Services.AddHostedService<JobRunner>();
+if (jobOptions.Enabled && !args.Contains("--seed") && !args.Contains("--migrate-only") && !args.Contains("--invite-owner")) builder.Services.AddHostedService<JobRunner>();
 
 var app = builder.Build();
 // Release pooled connections on shutdown (an undisposed data source keeps them open).
@@ -38,6 +38,13 @@ if (args.Contains("--migrate-only"))
     return;
 }
 if (builder.Configuration.GetValue("Database:MigrateOnStartup", true)) await db.MigrateAsync(log: s => app.Logger.LogInformation("{Migration}", s));
+// Operator command: invite a new business owner. Prints the one-time link path (append it to the site address).
+if (Array.IndexOf(args, "--invite-owner") is var io and >= 0)
+{
+    var path = await Invitations.InviteOwner(db, args.ElementAtOrDefault(io + 1));
+    Console.WriteLine($"Uitnodiging (7 dagen geldig, eenmalig): {(builder.Configuration["App:BaseUrl"] ?? "").TrimEnd('/')}{path}");
+    return;
+}
 if (args.Contains("--seed"))
 {
     Console.WriteLine(await Seed.Run(db));

@@ -1,9 +1,26 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 import { api, ApiError } from '../api';
 
 const emit = defineEmits<{ done: [] }>();
-const mode = ref<'login' | 'signup'>('login');
+const mode = ref<'login' | 'signup' | 'invite'>('login');
+const openSignup = ref(false);
+// An invitation link looks like /#uitnodiging/<token>: the token stays after '#', so it is never sent in a URL to the server.
+const invite = ref<{ token: string; kind: string; email: string; role: string; workspaceName: string | null } | null>(null);
+const roleNl: Record<string, string> = { bookkeeper: 'boekhouder', viewer: 'meekijker', owner: 'eigenaar' };
+const business = () => mode.value === 'signup' || invite.value?.kind === 'owner';
+
+onMounted(async () => {
+  try { openSignup.value = (await api('GET', '/api/v1/meta')).openSignup; } catch { /* the login form still works */ }
+  const token = location.hash.startsWith('#uitnodiging/') ? location.hash.slice('#uitnodiging/'.length) : '';
+  if (!token) return;
+  mode.value = 'invite';
+  try {
+    const r = await api('GET', `/api/v1/invitations/${encodeURIComponent(token)}`);
+    invite.value = { token, ...r };
+    f.email = r.email;
+  } catch (e) { error.value = e instanceof ApiError ? e.message : 'Er ging iets mis.'; }
+});
 const error = ref('');
 const challenge = ref('');
 const useRecovery = ref(false);
@@ -13,12 +30,16 @@ const f = reactive({ email: '', password: '', displayName: '', name: '', legalNa
 async function submit() {
   error.value = '';
   try {
+    const biz = { name: f.name, legalName: f.legalName || f.name, addressLine: f.addressLine, postalCode: f.postalCode, city: f.city,
+      kvkNumber: f.kvkNumber, vatNumber: f.vatNumber, iban: f.iban, fiscalYear: new Date().getFullYear() };
     if (mode.value === 'signup') {
-      await api('POST', '/api/v1/auth/signup', {
-        email: f.email, password: f.password, displayName: f.displayName,
-        business: { name: f.name, legalName: f.legalName || f.name, addressLine: f.addressLine, postalCode: f.postalCode, city: f.city,
-          kvkNumber: f.kvkNumber, vatNumber: f.vatNumber, iban: f.iban, fiscalYear: new Date().getFullYear() },
-      });
+      await api('POST', '/api/v1/auth/signup', { email: f.email, password: f.password, displayName: f.displayName, business: biz });
+    } else if (mode.value === 'invite') {
+      if (!invite.value) return;
+      await api('POST', '/api/v1/invitations/accept', { token: invite.value.token, password: f.password, displayName: f.displayName,
+        business: invite.value.kind === 'owner' ? biz : undefined });
+      history.replaceState(null, '', location.pathname);
+      mode.value = 'login';
     }
     const r = await api('POST', '/api/v1/auth/login', { email: f.email, password: f.password });
     if (r.mfaRequired) { challenge.value = r.challengeToken; f.password = ''; return; }
@@ -43,8 +64,12 @@ async function verify() {
 
 <template>
   <div class="card" style="max-width: 520px; margin: 40px auto">
-    <h1>{{ challenge ? 'Inloggen: stap 2' : mode === 'login' ? 'Inloggen' : 'Account aanmaken' }}</h1>
+    <h1>{{ challenge ? 'Inloggen: stap 2' : mode === 'login' ? 'Inloggen' : mode === 'invite' ? 'Uitnodiging accepteren' : 'Account aanmaken' }}</h1>
     <div v-if="error" class="alert error" role="alert">{{ error }}</div>
+    <p v-if="mode === 'invite' && invite" data-testid="invite-info">
+      <template v-if="invite.kind === 'owner'">Je bent uitgenodigd om je eigen administratie te starten.</template>
+      <template v-else>Je bent uitgenodigd als <strong>{{ roleNl[invite.role] }}</strong> voor <strong>{{ invite.workspaceName }}</strong>.</template>
+      Kies je naam en een wachtwoord.</p>
     <form v-if="challenge" @submit.prevent="verify">
       <div v-if="!useRecovery" class="field"><label for="otp">Code uit je authenticator-app</label>
         <input id="otp" v-model="second.code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required /><div class="hint">6 cijfers, ververst elke 30 seconden.</div></div>
@@ -52,12 +77,12 @@ async function verify() {
       <div class="row"><button type="submit" class="shrink">Bevestigen</button>
         <button type="button" class="secondary shrink" @click="useRecovery = !useRecovery">{{ useRecovery ? 'Code uit app gebruiken' : 'Herstelcode gebruiken' }}</button></div>
     </form>
-    <form v-else @submit.prevent="submit">
-      <div class="field"><label for="email">E-mailadres</label><input id="email" v-model="f.email" type="email" autocomplete="username" required /></div>
+    <form v-else-if="mode !== 'invite' || invite" @submit.prevent="submit">
+      <div class="field"><label for="email">E-mailadres</label><input id="email" v-model="f.email" type="email" autocomplete="username" required :readonly="mode === 'invite'" /></div>
       <div class="field"><label for="pw">Wachtwoord</label><input id="pw" v-model="f.password" type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" required minlength="10" />
-        <div v-if="mode === 'signup'" class="hint">Minimaal 10 tekens.</div></div>
-      <template v-if="mode === 'signup'">
-        <div class="field"><label for="dn">Je naam</label><input id="dn" v-model="f.displayName" required /></div>
+        <div v-if="mode !== 'login'" class="hint">Minimaal 10 tekens.</div></div>
+      <div v-if="mode !== 'login'" class="field"><label for="dn">Je naam</label><input id="dn" v-model="f.displayName" required /></div>
+      <template v-if="business()">
         <div class="field"><label for="bn">Bedrijfsnaam</label><input id="bn" v-model="f.name" required /></div>
         <div class="field"><label for="adr">Adres</label><input id="adr" v-model="f.addressLine" autocomplete="street-address" /></div>
         <div class="row">
@@ -71,8 +96,9 @@ async function verify() {
         <div class="field"><label for="iban">IBAN zakelijke rekening</label><input id="iban" v-model="f.iban" /></div>
         <p class="hint">Gebruik in deze testversie alleen verzonnen gegevens.</p>
       </template>
-      <div class="row"><button type="submit" class="shrink">{{ mode === 'login' ? 'Inloggen' : 'Account aanmaken' }}</button>
-        <button type="button" class="secondary shrink" @click="mode = mode === 'login' ? 'signup' : 'login'">{{ mode === 'login' ? 'Nieuw account' : 'Ik heb al een account' }}</button></div>
+      <div class="row"><button type="submit" class="shrink">{{ mode === 'login' ? 'Inloggen' : mode === 'invite' ? 'Account aanmaken en inloggen' : 'Account aanmaken' }}</button>
+        <button v-if="openSignup && mode !== 'invite'" type="button" class="secondary shrink" @click="mode = mode === 'login' ? 'signup' : 'login'">{{ mode === 'login' ? 'Nieuw account' : 'Ik heb al een account' }}</button></div>
+      <p v-if="mode === 'login' && !openSignup" class="hint">Nog geen account? Je krijgt toegang via een uitnodiging van de eigenaar van een administratie.</p>
     </form>
   </div>
 </template>
