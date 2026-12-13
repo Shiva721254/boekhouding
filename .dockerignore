@@ -1,0 +1,14 @@
+**/bin
+**/obj
+**/node_modules
+web/dist
+.git
+.github
+tests
+e2e
+docs
+playwright-report
+test-results
+deploy/.env
+deploy/backups
+*.md

@@ -1,0 +1,64 @@
+# Production stack for one Linux server (STRATO VPS): app + PostgreSQL 16 + Caddy (HTTPS with Let's Encrypt).
+# Secrets come from deploy/.env on the server (never committed). Start: docker compose -f deploy/compose.yaml up -d --build
+name: boekhouding
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in deploy/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"], interval: 5s, retries: 30 }
+    networks: [internal]
+
+  app:
+    build: { context: .., dockerfile: Dockerfile }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      ConnectionStrings__Default: "Host=db;Port=5432;Username=boekhouding;Password=${APP_DB_PASSWORD};Database=boekhouding"
+      Session__SecureCookie: "true"
+      AllowedHosts: ${DOMAIN:?set DOMAIN in deploy/.env}
+      App__BaseUrl: https://${DOMAIN}
+      # Caddy's address range on the edge network: only it may set X-Forwarded-For (login limits per IP).
+      ReverseProxy__KnownProxies: 172.30.0.0/24
+      Auth__MfaRequired: "true"
+      Auth__OpenSignup: "false"
+      Mail__From: ${MAIL_FROM:-}
+      Mail__SmtpHost: ${SMTP_HOST:-}
+      Mail__SmtpPort: ${SMTP_PORT:-587}
+      Mail__SmtpUser: ${SMTP_USER:-}
+      Mail__SmtpPassword: ${SMTP_PASSWORD:-}
+    volumes:
+      - keys:/keys
+    networks: [internal, edge]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in deploy/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+
+networks:
+  # The database has no route to the internet and is not reachable from outside.
+  internal: { internal: true }
+  edge:
+    ipam: { config: [{ subnet: 172.30.0.0/24 }] }
+
+volumes:
+  pgdata:
+  keys:
+  caddy_data:
+  caddy_config:

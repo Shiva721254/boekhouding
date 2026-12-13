@@ -22,6 +22,15 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client-16 || sudo apt-get install -y postgresql-client
       - run: psql -d postgres -c "create database boekhouding_test"
       - run: dotnet test tests/Boekhouding.Tests --logger "trx;LogFileName=results.trx"
+      # Again as the production login role (deploy/initdb/01-roles.sh): not a superuser, BYPASSRLS, member of
+      # boekhouding_app. Proves row-level security and every unrestricted path work without superuser rights.
+      - name: tests as the production database role
+        run: |
+          psql -d postgres -c "drop database if exists boekhouding_restore"
+          psql -d postgres -c "create role bk_login login password 'ci-only' nosuperuser createdb bypassrls" -c "grant boekhouding_app to bk_login" -c "create database bk_role_test owner bk_login"
+          psql -d bk_role_test -c "alter schema public owner to bk_login"
+          dotnet test tests/Boekhouding.Tests
+        env: { TEST_CONNECTION_STRING: "Host=127.0.0.1;Port=5432;Username=bk_login;Password=ci-only;Database=bk_role_test" }
       - run: npm ci
       - run: npm run typecheck:web
       - run: npx playwright install --with-deps chromium
@@ -35,3 +44,9 @@ jobs:
             tests/**/TestResults/*.trx
             playwright-report
             docs/evidence
+  image:
+    # The production image (Dockerfile) must keep building; it is not pushed anywhere.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t boekhouding:ci .
