@@ -10,6 +10,9 @@ export PGHOST PGPORT PGUSER PGPASSWORD
 psql -q -d postgres -c "drop database if exists $E2E_DB with (force)" -c "create database $E2E_DB"
 export ConnectionStrings__Default="Host=$PGHOST;Port=$PGPORT;Username=$PGUSER;Password=$PGPASSWORD;Database=$E2E_DB"
 export Session__SecureCookie=false ASPNETCORE_ENVIRONMENT=Development Auth__MfaRequired=$E2E_MFA_REQUIRED
+# Outgoing e-mail (forgot password) is written as .eml files here; the browser tests read the link from them.
+export Mail__PickupDirectory="${E2E_MAIL_DIR:-$PWD/test-results/mail-$E2E_PORT}"
+rm -rf "$Mail__PickupDirectory"
 # Playwright starts the web servers one after the other, so the second instance (E2E_SKIP_BUILD=1) reuses the first
 # one's build instead of rebuilding the files that the running first instance was started from.
 if [ "${E2E_SKIP_BUILD:-0}" != "1" ]; then dotnet build -c Release -v q src/Boekhouding.Api >/dev/null; fi

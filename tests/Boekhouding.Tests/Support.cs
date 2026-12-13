@@ -6,6 +6,9 @@ using System.Text.Json.Nodes;
 using Boekhouding.Api.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using System.Collections.Concurrent;
 using Npgsql;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -33,8 +36,11 @@ public static class TestDb
 public sealed class AppFactory(string? connString = null, Dictionary<string, string>? settings = null) : WebApplicationFactory<Program>
 {
     public string ConnString { get; } = connString ?? TestDb.ConnString;
+    /// <summary>E-mails the app sent (it never sends real mail in tests).</summary>
+    public CapturingMailer Mail { get; } = new();
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.ConfigureTestServices(s => s.AddSingleton<IMailer>(Mail));
         builder.UseSetting("ConnectionStrings:Default", ConnString);
         builder.UseSetting("Session:SecureCookie", "false");
         builder.UseSetting("WebDist", "/nonexistent");
@@ -46,6 +52,19 @@ public sealed class AppFactory(string? connString = null, Dictionary<string, str
         builder.UseSetting("Auth:OpenSignup", "true");
         builder.UseEnvironment("Testing");
         foreach (var (k, v) in settings ?? []) builder.UseSetting(k, v);
+    }
+}
+
+public sealed class CapturingMailer : IMailer
+{
+    public ConcurrentQueue<MailMessage> Sent { get; } = new();
+    public Task SendAsync(MailMessage m, CancellationToken ct) { Sent.Enqueue(m); return Task.CompletedTask; }
+
+    /// <summary>Mail goes out in the background: wait until at least n messages arrived (or the timeout passed).</summary>
+    public async Task<List<MailMessage>> WaitFor(int n, int ms = 5000)
+    {
+        for (var waited = 0; Sent.Count < n && waited < ms; waited += 50) await Task.Delay(50);
+        return [.. Sent];
     }
 }
 
@@ -189,6 +208,7 @@ public static class Fixture
     public static readonly JsonNode YearEnd = Load("year-end-close.expected.json");
     public static readonly JsonNode Security = Load("security.expected.json");
     public static readonly JsonNode Invitations = Load("invitations.expected.json");
+    public static readonly JsonNode PasswordReset = Load("password-reset.expected.json");
     public static readonly JsonNode Totp = Load("mfa-totp.expected.json");
     public static readonly JsonNode Throttle = Load("login-throttle.expected.json");
     public static readonly JsonNode Rls = Load("row-level-security.expected.json");

@@ -66,7 +66,7 @@ public static class Jobs
         var setups = await c.ExecuteAsync("delete from user_mfa where enabled_at is null and created_at < now() - interval '1 day'");
         var runs = await c.ExecuteAsync("delete from job_run where started_at < now() - interval '30 days'");
         // Unused invitations hold an e-mail address: remove them 30 days after they expire.
-        await c.ExecuteAsync("delete from invitation where accepted_at is null and expires_at < now() - interval '30 days'; delete from owner_invitation where accepted_at is null and expires_at < now() - interval '30 days'");
+        await c.ExecuteAsync("delete from invitation where accepted_at is null and expires_at < now() - interval '30 days'; delete from owner_invitation where accepted_at is null and expires_at < now() - interval '30 days'; delete from password_reset where expires_at < now() - interval '1 day'");
         var total = sessions + challenges + throttle + setups + runs;
         return new(Cleanup, total, 0, $"sessions {sessions}, mfa challenges {challenges}, login counters {throttle}, unfinished mfa setups {setups}, job runs {runs}");
     }

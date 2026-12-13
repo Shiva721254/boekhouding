@@ -23,6 +23,15 @@ builder.Services.AddSingleton(db);
 var dp = builder.Services.AddDataProtection().SetApplicationName("Boekhouding");
 if (builder.Configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath) dp.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
 
+// E-mail (forgot password): SMTP when Mail:SmtpHost is set, .eml files in Mail:PickupDirectory for development, else nothing.
+var mailOptions = MailOptions.Read(builder.Configuration);
+builder.Services.AddSingleton(mailOptions);
+builder.Services.AddSingleton<MailQueue>();
+if (mailOptions.SmtpHost is { Length: > 0 }) builder.Services.AddSingleton<IMailer>(new SmtpMailer(mailOptions));
+else if (mailOptions.PickupDirectory is { Length: > 0 }) builder.Services.AddSingleton<IMailer>(new PickupMailer(mailOptions));
+else builder.Services.AddSingleton<IMailer, NullMailer>();
+builder.Services.AddHostedService<MailSender>();
+
 var jobOptions = JobOptions.From(builder.Configuration);
 builder.Services.AddSingleton(jobOptions);
 if (jobOptions.Enabled && !args.Contains("--seed") && !args.Contains("--migrate-only") && !args.Contains("--invite-owner")) builder.Services.AddHostedService<JobRunner>();
