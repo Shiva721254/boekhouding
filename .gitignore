@@ -10,3 +10,5 @@ appsettings.*.local.json
 *.log
 *.dump
 mail-outbox/
+deploy/.env
+deploy/backups/

@@ -49,9 +49,13 @@ dotnet run --project src/Boekhouding.Api -- --seed
 dotnet run --project src/Boekhouding.Api --urls http://127.0.0.1:5080
 ```
 
+### Deployment
+
+See [docs/DEPLOY.md](docs/DEPLOY.md) (STRATO VPS, Docker Compose, backups).
+
 ### Production database role
 
-Workspace requests run as the restricted PostgreSQL role `boekhouding_app` (row-level security, migration 011). Locally the app connects as `postgres`, which may switch to that role. In production, connect with a login role that is **not** a superuser, is a member of `boekhouding_app` and owns no tables; run migrations with a separate owner role. If the migrating user cannot create roles, create `boekhouding_app` (NOLOGIN) beforehand.
+Workspace requests run as the restricted PostgreSQL role `boekhouding_app` (row-level security, migration 011). Locally the app connects as `postgres`, which may switch to that role. In production, connect with a login role that is **not** a superuser, is a member of `boekhouding_app` and has `BYPASSRLS` (sign-up, invitations, migrations and jobs write rows before a workspace is chosen; workspace requests still switch to `boekhouding_app`, where RLS applies). `deploy/initdb/01-roles.sh` creates exactly this; CI runs the test suite as such a role.
 
 ### Troubleshooting
 

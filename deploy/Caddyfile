@@ -1,0 +1,19 @@
+# HTTPS for the site; Caddy gets and renews the Let's Encrypt certificate itself.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:8080
+	log {
+		output stdout
+		# No query strings or cookies in the access log.
+		format filter {
+			request>uri query {
+				delete *
+			}
+			request>headers>Cookie delete
+		}
+	}
+}
