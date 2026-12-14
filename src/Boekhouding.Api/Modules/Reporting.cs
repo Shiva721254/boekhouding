@@ -55,24 +55,64 @@ public static class Reporting
         finally { if (own) await c.DisposeAsync(); }
     }
 
-    public static async Task<object> ProfitAndLoss(Ctx ctx, string from, string to)
+    /// <summary>Profit and loss; with a kostenplaats code only the result lines of that kostenplaats.</summary>
+    public static async Task<object> ProfitAndLoss(Ctx ctx, string from, string to, string? costCentre = null)
     {
         ctx.Require(Permission.Read); Dates(from, to);
         await using var c = await ctx.Db.OpenAsync();
+        Guid? ccId = null;
+        if (!string.IsNullOrWhiteSpace(costCentre))
+        {
+            var code = CostCentres.NormalizeCode(costCentre);
+            ccId = await c.QuerySingleOrDefaultAsync<Guid?>("select id from cost_centre where workspace_id=@ws and code=@code", new { ws = ctx.WorkspaceId, code })
+                ?? throw AppError.NotFound($"Kostenplaats {code} niet gevonden");
+        }
         var rows = (await c.QueryAsync(
             """
             select a.code, a.name, a.type, sum(l.debit - l.credit) as dmc
               from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
               join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
              where l.workspace_id=@ws and a.type in ('revenue','expense') and e.posting_date between @from::date and @to::date
+               and (@ccId::uuid is null or l.cost_centre_id = @ccId::uuid)
              group by a.code, a.name, a.type order by a.code
-            """, new { ws = ctx.WorkspaceId, from, to }))
+            """, new { ws = ctx.WorkspaceId, from, to, ccId }))
             .Select(r => new { code = (string)r.code, name = (string)r.name, type = (string)r.type, amount = Natural((string)r.type, (decimal)r.dmc) }).ToList();
         var revenue = rows.Where(r => r.type == "revenue").Sum(r => r.amount);
         var expenses = rows.Where(r => r.type == "expense").Sum(r => r.amount);
         return new
         {
-            from, to, ledgerCutoff = await Cutoff(c, ctx), rows = rows.Select(r => new { r.code, r.name, r.type, amount = Money.Str(r.amount) }),
+            from, to, costCentre = ccId is null ? null : CostCentres.NormalizeCode(costCentre), ledgerCutoff = await Cutoff(c, ctx),
+            rows = rows.Select(r => new { r.code, r.name, r.type, amount = Money.Str(r.amount) }),
+            revenue = Money.Str(revenue), expenses = Money.Str(expenses), result = Money.Str(revenue - expenses),
+        };
+    }
+
+    /// <summary>
+    /// Result per kostenplaats. Lines posted before kostenplaatsen existed appear as one "zonder kostenplaats" row,
+    /// so the rows always add up to the total profit and loss of the period.
+    /// </summary>
+    public static async Task<object> ProfitAndLossByCostCentre(Ctx ctx, string from, string to)
+    {
+        ctx.Require(Permission.Read); Dates(from, to);
+        await using var c = await ctx.Db.OpenAsync();
+        var rows = (await c.QueryAsync(
+            """
+            select cc.code, cc.name,
+                   coalesce(sum(l.credit - l.debit) filter (where a.type = 'revenue'), 0) as revenue,
+                   coalesce(sum(l.debit - l.credit) filter (where a.type = 'expense'), 0) as expenses
+              from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
+              join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
+              left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
+             where l.workspace_id=@ws and a.type in ('revenue','expense') and e.posting_date between @from::date and @to::date
+             group by cc.code, cc.name order by cc.code nulls last
+            """, new { ws = ctx.WorkspaceId, from, to }))
+            .Select(r => new { code = (string?)r.code, name = (string?)r.name ?? "Zonder kostenplaats", revenue = (decimal)r.revenue, expenses = (decimal)r.expenses }).ToList();
+        var revenue = rows.Sum(r => r.revenue);
+        var expenses = rows.Sum(r => r.expenses);
+        return new
+        {
+            from, to, ledgerCutoff = await Cutoff(c, ctx),
+            rows = rows.Select(r => new { r.code, r.name, revenue = Money.Str(r.revenue), expenses = Money.Str(r.expenses), result = Money.Str(r.revenue - r.expenses) }),
             revenue = Money.Str(revenue), expenses = Money.Str(expenses), result = Money.Str(revenue - expenses),
         };
     }

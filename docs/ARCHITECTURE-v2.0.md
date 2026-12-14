@@ -97,6 +97,8 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Post purchase bill | expense (4xxx), 1820 Voorbelasting | 1600 Crediteuren |
 | Credit note | mirror of the invoice (negative quantities) | |
 
+**Kostenplaatsen (migration 004).** One workspace is one ledger and one VAT return. Projects are kostenplaatsen: a label on revenue (8xxx) and expense (4xxx) lines only. An invoice posts revenue per VAT group *and* kostenplaats (the group base is the sum of line nets, so the split is exact and the VAT is unchanged). A bill posts its expense line on the chosen kostenplaats. A document line without one gets the workspace default (`ALG Algemeen` on signup and on upgrade). A credit note copies the kostenplaatsen of the original lines. Lines posted before 004 have none and show as "zonder kostenplaats" in `GET /reports/profit-and-loss-by-cost-centre`.
+
 **Why a clearing account?** The bank row is booked the moment it is imported, so the bank ledger always equals the statement, whether the row has been matched yet or not. Matching only moves money from 1090 to 1300. Reversing a match moves it back. The statement row itself is never touched, which is how the slice requirement "statement row and audit preserved" is met.
 
 ## 5. Decisions
@@ -121,6 +123,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Allocations ≤ bank amount, ≤ invoice outstanding | `check allocated_total ≤ |amount|`, and row locks (bank item first, then invoices by id) | both `Competing_allocations_…` tests |
 | Gapless invoice numbers | `number_series … FOR UPDATE`, number assigned inside the posting transaction | `Parallel_issuance_…` (15 concurrent) |
 | Tenant isolation | `workspace_id` in every query, and the route filter returns 404 | `Another_workspace_cannot_…` |
+| Every revenue/expense line has a kostenplaats; balance-sheet lines never have one | `check_line_cost_centre` trigger (P0004), composite FK to `cost_centre`; the default kostenplaats cannot be deactivated (P0005); cost centres are never deleted | `Database_requires_a_cost_centre_…`, `Cost_centre_rules_…` |
 
 ## 6. Operations
 

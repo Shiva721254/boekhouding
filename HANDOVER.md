@@ -37,6 +37,10 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 5. An idempotent replay changed the JSON key order (`jsonb`). Fixed in migration `003` (`json`).
 6. Npgsql 11 returns `DateOnly`, which broke date formatting. Fixed with central conversion in `Rows`.
 
+## Kostenplaatsen (14 December 2026)
+
+Migration `004_cost_centres.sql`, API `GET/POST /cost-centres`, `PATCH /cost-centres/{id}`, kostenplaats on invoice lines and bills, `GET /reports/profit-and-loss?costCentre=CODE` and `GET /reports/profit-and-loss-by-cost-centre`, UI in Instellingen, Facturen, Inkoop and Rapporten. Tests: 4 new xUnit tests + 1 Playwright test. Part of the plan to keep all Shiva Computers bookkeeping in this app (switch planned 1 April 2027). Not yet: kostenplaats column in the accountant export and the general ledger report.
+
 ## Known gaps (not built and not claimed)
 
 - Supplier bill payment allocation. Partial credit notes and refunds. Opening open items. Year-end close.

@@ -95,3 +95,35 @@ test('unsupported VAT treatments are visible but cannot be chosen', async ({ pag
   await expect(page.locator('#vat0 option', { hasText: 'nog niet beschikbaar' }).first()).toBeDisabled();
   await expect(page.locator('#vat0 option:not([disabled])')).toHaveCount(2);
 });
+
+test('kostenplaats: add one, use it on an invoice, see the result per kostenplaats', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+
+  await page.getByRole('link', { name: 'Periodes en logboek' }).click();
+  await page.getByLabel('Code').fill('assist');
+  await page.getByLabel('Naam', { exact: true }).fill('Shiva Assist');
+  await page.getByRole('button', { name: 'Kostenplaats toevoegen' }).click();
+  await expect(page.getByRole('cell', { name: 'ASSIST', exact: true })).toBeVisible();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/1-kostenplaatsen.png`, fullPage: true });
+
+  await page.getByRole('link', { name: 'Facturen' }).click();
+  await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
+  await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
+  await page.getByLabel('Omschrijving').fill('Assist-licenties');
+  await page.getByLabel('Aantal').fill('3');
+  await page.getByLabel('Prijs per stuk (excl. btw)').fill('50,00');
+  await page.locator('#cc0').selectOption('ASSIST');
+  await page.getByRole('button', { name: 'Concept opslaan' }).click();
+  await expect(page.getByTestId('invoice-detail')).toContainText('ASSIST');
+  await page.getByRole('button', { name: 'Factuur uitreiken' }).click();
+  await expect(page.getByTestId('invoice-status')).toHaveText('openstaand');
+
+  await page.getByRole('link', { name: 'Rapporten' }).click();
+  await page.getByRole('tab', { name: 'Per kostenplaats' }).click();
+  const row = page.getByRole('row', { name: /ASSIST Shiva Assist/ });
+  await expect(row).toContainText('€ 150,00');
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/2-resultaat-per-kostenplaats.png`, fullPage: true });
+});

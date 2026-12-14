@@ -6,13 +6,14 @@ const suppliers = ref<any[]>([]);
 const bills = ref<any[]>([]);
 const accounts = ref<any[]>([]);
 const treatments = ref<any[]>([]);
+const costCentres = ref<any[]>([]);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const newSupplier = ref('');
-const f = reactive({ supplierId: '', supplierReference: '', billDate: today(), dueDate: today(), description: '', expenseAccountCode: '4500', vatCode: 'NL_HIGH_21', net: '', vat: '', documentId: '' });
+const f = reactive({ supplierId: '', supplierReference: '', billDate: today(), dueDate: today(), description: '', expenseAccountCode: '4500', vatCode: 'NL_HIGH_21', net: '', vat: '', documentId: '', costCentre: '' });
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
 async function load() {
-  [suppliers.value, bills.value, accounts.value] = await Promise.all([api('GET', '/suppliers'), api('GET', '/purchase-bills'), api('GET', '/accounts')]);
+  [suppliers.value, bills.value, accounts.value, costCentres.value] = await Promise.all([api('GET', '/suppliers'), api('GET', '/purchase-bills'), api('GET', '/accounts'), api('GET', '/cost-centres')]);
   treatments.value = (await api('GET', '/api/v1/meta')).vatTreatments;
 }
 onMounted(load);
@@ -34,6 +35,7 @@ async function save() {
     const body: any = { ...f, net: toDecimal(f.net) };
     if (f.vat) body.vat = toDecimal(f.vat); else delete body.vat;
     if (!f.documentId) delete body.documentId;
+    if (!f.costCentre) delete body.costCentre;
     await api('POST', '/purchase-bills', body, { idempotent: true });
     msg.value = { kind: 'ok', text: 'Inkoopfactuur geboekt.' };
     Object.assign(f, { supplierReference: '', description: '', net: '', vat: '', documentId: '' });
@@ -55,6 +57,7 @@ async function save() {
       <div class="field"><label for="dd">Vervaldatum</label><input id="dd" v-model="f.dueDate" type="date" required /></div></div>
     <div class="field"><label for="desc">Omschrijving</label><input id="desc" v-model="f.description" required /></div>
     <div class="row"><div class="field"><label for="acc">Kostenrekening</label><select id="acc" v-model="f.expenseAccountCode"><option v-for="a in accounts.filter((x) => x.type === 'expense')" :key="a.code" :value="a.code">{{ a.code }} {{ a.name }}</option></select></div>
+      <div class="field"><label for="cc">Kostenplaats</label><select id="cc" v-model="f.costCentre"><option value="">Standaard</option><option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.code" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div>
       <div class="field"><label for="vc">Btw</label><select id="vc" v-model="f.vatCode"><option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}</option></select></div></div>
     <div class="row"><div class="field"><label for="net">Bedrag excl. btw</label><input id="net" v-model="f.net" inputmode="decimal" required /></div>
       <div class="field"><label for="vat">Btw volgens bon (optioneel)</label><input id="vat" v-model="f.vat" inputmode="decimal" /><div class="hint">Leeg laten om te berekenen.</div></div></div>
@@ -62,9 +65,9 @@ async function save() {
     <button type="submit">Boeken</button>
   </form>
   <div class="card table-wrap"><table>
-    <thead><tr><th>Datum</th><th>Leverancier</th><th>Nummer</th><th>Omschrijving</th><th class="num">Excl.</th><th class="num">Btw</th><th class="num">Totaal</th><th>Bon</th></tr></thead>
-    <tbody><tr v-for="b in bills" :key="b.id"><td>{{ datum(b.bill_date) }}</td><td>{{ b.supplier_name }}</td><td>{{ b.supplier_reference }}</td><td>{{ b.description }}</td>
+    <thead><tr><th>Datum</th><th>Leverancier</th><th>Nummer</th><th>Omschrijving</th><th>Kostenplaats</th><th class="num">Excl.</th><th class="num">Btw</th><th class="num">Totaal</th><th>Bon</th></tr></thead>
+    <tbody><tr v-for="b in bills" :key="b.id"><td>{{ datum(b.bill_date) }}</td><td>{{ b.supplier_name }}</td><td>{{ b.supplier_reference }}</td><td>{{ b.description }}</td><td>{{ b.cost_centre }}</td>
       <td class="num">{{ euro(b.net) }}</td><td class="num">{{ euro(b.vat) }}</td><td class="num">{{ euro(b.gross) }}</td><td>{{ b.document_id ? 'ja' : '' }}</td></tr>
-      <tr v-if="!bills.length"><td colspan="8" class="muted">Nog geen inkoopfacturen.</td></tr></tbody>
+      <tr v-if="!bills.length"><td colspan="9" class="muted">Nog geen inkoopfacturen.</td></tr></tbody>
   </table></div>
 </template>
