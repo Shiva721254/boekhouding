@@ -258,7 +258,7 @@ public class SafetyTests : IAsyncLifetime
             "insert into journal_entry (workspace_id, posting_date, period_id, description, source_type, event_key, actor_id) values (@ws::uuid,'2026-03-05',@p,'hand','manual','hand-1',@u) returning id",
             new { ws = c.WorkspaceId, p, u }, tx);
         await Dapper.SqlMapper.ExecuteAsync(conn, "insert into journal_line (workspace_id, entry_id, line_no, account_id, debit) values (@ws::uuid,@e,1,@a,10)", new { ws = c.WorkspaceId, e, a = acc[0] }, tx);
-        await Dapper.SqlMapper.ExecuteAsync(conn, "insert into journal_line (workspace_id, entry_id, line_no, account_id, credit) values (@ws::uuid,@e,2,@a,9.99)", new { ws = c.WorkspaceId, e, a = acc[1] }, tx);
+        await Dapper.SqlMapper.ExecuteAsync(conn, "insert into journal_line (workspace_id, entry_id, line_no, account_id, credit, cost_centre_id) values (@ws::uuid,@e,2,@a,9.99,(select default_cost_centre_id from workspace where id=@ws::uuid))", new { ws = c.WorkspaceId, e, a = acc[1] }, tx);
         var ex = await Assert.ThrowsAsync<PostgresException>(() => tx.CommitAsync());
         Assert.Contains("UNBALANCED", ex.MessageText);
     }

@@ -8,7 +8,7 @@ namespace Boekhouding.Api.Modules;
 
 public sealed record UploadInput(string? FileName, string? ContentBase64);
 public sealed record BillInput(Guid SupplierId, string? SupplierReference, string? BillDate, string? DueDate, string? Description,
-    string? ExpenseAccountCode, string? VatCode, string? Net, string? Vat, Guid? DocumentId);
+    string? ExpenseAccountCode, string? VatCode, string? Net, string? Vat, Guid? DocumentId, string? CostCentre = null);
 
 public static class Purchases
 {
@@ -85,21 +85,22 @@ public static class Purchases
                 throw AppError.NotFound("Document niet gevonden");
             var expense = await Ledger.AccountByCode(c, tx, ctx.WorkspaceId, b.ExpenseAccountCode ?? "");
             if (expense.Type != "expense") throw AppError.Invalid("Kies een kostenrekening.");
+            var cc = await CostCentres.ResolveForNewLine(c, tx, ctx.WorkspaceId, b.CostCentre) ?? await CostCentres.Default(c, tx, ctx.WorkspaceId);
             var id = Guid.NewGuid();
             var gross = net + vat;
             var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(b.BillDate!, $"Inkoopfactuur {reference} – {supName}", "purchase_bill", id, $"purchase_bill:{id}",
             [
-                new PostingLine(expense.Id, net, 0, b.SupplierId, b.Description!.Trim()),
+                new PostingLine(expense.Id, net, 0, b.SupplierId, b.Description!.Trim(), cc),
                 new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_input"), vat, 0, null, $"Voorbelasting {t.Label}"),
                 new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "payables"), 0, gross, b.SupplierId, reference),
             ]));
             await c.ExecuteAsync(
                 """
-                insert into purchase_bill (workspace_id, id, supplier_id, supplier_reference, bill_date, due_date, description, expense_account_id, vat_code, net, vat, gross, document_id, journal_entry_id, created_by)
-                values (@ws,@id,@sup,@ref,@bd::date,@dd::date,@desc,@exp,@code,@net,@vat,@gross,@doc,@entry,@actor)
+                insert into purchase_bill (workspace_id, id, supplier_id, supplier_reference, bill_date, due_date, description, expense_account_id, vat_code, net, vat, gross, document_id, journal_entry_id, created_by, cost_centre_id)
+                values (@ws,@id,@sup,@ref,@bd::date,@dd::date,@desc,@exp,@code,@net,@vat,@gross,@doc,@entry,@actor,@cc)
                 """,
                 new { ws = ctx.WorkspaceId, id, sup = b.SupplierId, @ref = reference, bd = b.BillDate, dd = b.DueDate, desc = b.Description!.Trim(), exp = expense.Id, code = t.Code,
-                    net, vat, gross, doc = b.DocumentId, entry = posted.EntryId, actor = ctx.UserId }, tx);
+                    net, vat, gross, doc = b.DocumentId, entry = posted.EntryId, actor = ctx.UserId, cc }, tx);
             await c.ExecuteAsync(
                 """
                 insert into tax_fact (workspace_id, source_type, source_id, journal_entry_id, tax_date, vat_code, rubric, base, vat, rule_version)
@@ -116,8 +117,10 @@ public static class Purchases
         await using var c = await ctx.Db.OpenAsync();
         return Rows.Many(await c.QueryAsync(
             """
-            select b.id, b.supplier_reference, b.bill_date, b.due_date, b.description, b.vat_code, b.net, b.vat, b.gross, b.document_id, p.name as supplier_name
-              from purchase_bill b join party p on p.workspace_id=b.workspace_id and p.id=b.supplier_id where b.workspace_id=@ws order by b.bill_date desc
+            select b.id, b.supplier_reference, b.bill_date, b.due_date, b.description, b.vat_code, b.net, b.vat, b.gross, b.document_id, p.name as supplier_name, cc.code as cost_centre
+              from purchase_bill b join party p on p.workspace_id=b.workspace_id and p.id=b.supplier_id
+              left join cost_centre cc on cc.workspace_id=b.workspace_id and cc.id=b.cost_centre_id
+             where b.workspace_id=@ws order by b.bill_date desc
             """, new { ws = ctx.WorkspaceId }));
     }
 }

@@ -5,7 +5,8 @@ using Npgsql;
 
 namespace Boekhouding.Api.Modules;
 
-public sealed record PostingLine(Guid AccountId, decimal Debit = 0, decimal Credit = 0, Guid? PartyId = null, string Description = "");
+/// <summary>CostCentreId: required by the database on revenue/expense lines; Post fills the workspace default when it is null.</summary>
+public sealed record PostingLine(Guid AccountId, decimal Debit = 0, decimal Credit = 0, Guid? PartyId = null, string Description = "", Guid? CostCentreId = null);
 
 public sealed record PostingCommand(string Date, string Description, string SourceType, Guid? SourceId, string EventKey, IReadOnlyList<PostingLine> Lines, Guid? ReversesEntryId = null);
 
@@ -36,6 +37,8 @@ public static class Ledger
         foreach (var a in DefaultChart)
             await c.ExecuteAsync("insert into account (workspace_id, code, name, type, system_role) values (@ws,@Code,@Name,@Type,@Role)",
                 new { ws, a.Code, a.Name, a.Type, a.Role }, tx);
+        var alg = await c.QuerySingleAsync<Guid>("insert into cost_centre (workspace_id, code, name) values (@ws,'ALG','Algemeen') returning id", new { ws }, tx);
+        await c.ExecuteAsync("update workspace set default_cost_centre_id=@alg where id=@ws", new { ws, alg }, tx);
     }
 
     public static async Task CreateFiscalYear(NpgsqlConnection c, NpgsqlTransaction tx, Guid ws, int year)
@@ -90,6 +93,18 @@ public static class Ledger
         if ((string)p.status != "open")
             throw AppError.Conflict("PERIOD_CLOSED", "De periode van deze boekingsdatum is afgesloten. Heropen de periode of kies een andere datum.");
 
+        // Result lines without a kostenplaats get the workspace default; balance-sheet lines never carry one.
+        if (lines.Any(l => l.CostCentreId is null))
+        {
+            var resultAccounts = (await c.QueryAsync<Guid>("select id from account where workspace_id=@ws and id = any(@ids) and type in ('revenue','expense')",
+                new { ws = ctx.WorkspaceId, ids = lines.Select(l => l.AccountId).Distinct().ToArray() }, tx)).ToHashSet();
+            if (lines.Any(l => l.CostCentreId is null && resultAccounts.Contains(l.AccountId)))
+            {
+                var def = await CostCentres.Default(c, tx, ctx.WorkspaceId);
+                lines = lines.Select(l => l.CostCentreId is null && resultAccounts.Contains(l.AccountId) ? l with { CostCentreId = def } : l).ToList();
+            }
+        }
+
         var entryId = await c.QuerySingleAsync<Guid>(
             """
             insert into journal_entry (workspace_id, posting_date, period_id, description, source_type, source_id, event_key, reverses_entry_id, actor_id)
@@ -100,10 +115,10 @@ public static class Ledger
         foreach (var l in lines)
             await c.ExecuteAsync(
                 """
-                insert into journal_line (workspace_id, entry_id, line_no, account_id, debit, credit, party_id, description)
-                values (@ws, @entryId, @n, @acc, @debit, @credit, @party, @desc)
+                insert into journal_line (workspace_id, entry_id, line_no, account_id, debit, credit, party_id, description, cost_centre_id)
+                values (@ws, @entryId, @n, @acc, @debit, @credit, @party, @desc, @cc)
                 """,
-                new { ws = ctx.WorkspaceId, entryId, n = n++, acc = l.AccountId, debit = l.Debit, credit = l.Credit, party = l.PartyId, desc = l.Description }, tx);
+                new { ws = ctx.WorkspaceId, entryId, n = n++, acc = l.AccountId, debit = l.Debit, credit = l.Credit, party = l.PartyId, desc = l.Description, cc = l.CostCentreId }, tx);
         await ctx.Audit(c, tx, "journal.posted", "journal_entry", entryId, new { sourceType = cmd.SourceType, sourceId = cmd.SourceId, eventKey = cmd.EventKey, total = Money.Str(d) });
         return (entryId, false);
     }
@@ -190,8 +205,9 @@ public static class Ledger
             ?? throw AppError.NotFound("Boeking niet gevonden");
         var lines = await c.QueryAsync(
             """
-            select l.line_no, a.code, a.name, l.debit, l.credit, l.description from journal_line l
+            select l.line_no, a.code, a.name, l.debit, l.credit, l.description, cc.code as cost_centre from journal_line l
             join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
+            left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
             where l.workspace_id=@ws and l.entry_id=@entryId order by l.line_no
             """, new { ws = ctx.WorkspaceId, entryId });
         var d = Rows.One(e);
