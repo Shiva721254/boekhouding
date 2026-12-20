@@ -32,7 +32,7 @@ public class OperationsTests
             await c.ExecuteAsync("insert into party (workspace_id, kind, name, address_line, city) values (@ws,'customer','Oude Klant','Weg 1','Delft')", new { ws }, tx);
             await tx.CommitAsync();
         }
-        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_cost_centres.sql"], await db.MigrateAsync());
+        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql", "006_refund.sql", "007_opening_items.sql", "008_year_end_close.sql", "009_mfa.sql", "010_login_throttle.sql", "011_row_level_security.sql", "012_background_jobs.sql", "013_retention.sql", "014_invitations.sql", "015_password_reset.sql", "016_cost_centres.sql"], await db.MigrateAsync());
         Assert.Empty(await db.MigrateAsync()); // idempotent
         await using (var c = await db.OpenAsync())
             Assert.Equal(30, await c.ExecuteScalarAsync<int>("select payment_terms_days from party where workspace_id=@ws", new { ws }));
@@ -41,7 +41,7 @@ public class OperationsTests
         var cust = (await client.Get("/customers")).S("0.id");
         var inv = await client.IssuedInvoice(cust);
         Assert.Equal("2026-04-01", (await client.Get($"/sales-invoices/{inv.Id}")).S("due_date"));
-        // 004 gave the existing workspace a default kostenplaats ALG, used by the first invoice after the upgrade.
+        // 016 gave the existing workspace a default kostenplaats ALG, used by the first invoice after the upgrade.
         Assert.Equal(("ALG", true), ((await client.Get("/cost-centres")).S("0.code"), (await client.Get("/cost-centres")).Path("0.is_default")!.GetValue<bool>()));
         var revenueLine = (await client.Get($"/journal-entries/{inv.EntryId}")).Body!["lines"]!.AsArray().First(l => l!["code"]!.GetValue<string>() == "8000")!;
         Assert.Equal("ALG", revenueLine["cost_centre"]!.GetValue<string>());

@@ -6,6 +6,9 @@ using System.Text.Json.Nodes;
 using Boekhouding.Api.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using System.Collections.Concurrent;
 using Npgsql;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]
@@ -30,15 +33,38 @@ public static class TestDb
 }
 
 /// <summary>The real ASP.NET Core app against the test database; migrations run at startup.</summary>
-public sealed class AppFactory(string? connString = null) : WebApplicationFactory<Program>
+public sealed class AppFactory(string? connString = null, Dictionary<string, string>? settings = null) : WebApplicationFactory<Program>
 {
     public string ConnString { get; } = connString ?? TestDb.ConnString;
+    /// <summary>E-mails the app sent (it never sends real mail in tests).</summary>
+    public CapturingMailer Mail { get; } = new();
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.ConfigureTestServices(s => s.AddSingleton<IMailer>(Mail));
         builder.UseSetting("ConnectionStrings:Default", ConnString);
         builder.UseSetting("Session:SecureCookie", "false");
         builder.UseSetting("WebDist", "/nonexistent");
+        builder.UseSetting("Jobs:Enabled", "false"); // tests run jobs directly with Jobs.RunOnce
+        // Two-step login is mandatory in the product (D-SEC-1). Most tests exercise bookkeeping with password-only users;
+        // MandatoryMfaTests switches it on.
+        builder.UseSetting("Auth:MfaRequired", "false");
+        // The product is invitation-only (Auth:OpenSignup off). Tests create owners through sign-up; InvitationTests switches it off.
+        builder.UseSetting("Auth:OpenSignup", "true");
         builder.UseEnvironment("Testing");
+        foreach (var (k, v) in settings ?? []) builder.UseSetting(k, v);
+    }
+}
+
+public sealed class CapturingMailer : IMailer
+{
+    public ConcurrentQueue<MailMessage> Sent { get; } = new();
+    public Task SendAsync(MailMessage m, CancellationToken ct) { Sent.Enqueue(m); return Task.CompletedTask; }
+
+    /// <summary>Mail goes out in the background: wait until at least n messages arrived (or the timeout passed).</summary>
+    public async Task<List<MailMessage>> WaitFor(int n, int ms = 5000)
+    {
+        for (var waited = 0; Sent.Count < n && waited < ms; waited += 50) await Task.Delay(50);
+        return [.. Sent];
     }
 }
 
@@ -173,14 +199,30 @@ public sealed class Client(HttpClient http, string workspaceId = "")
 
 public static class Fixture
 {
-    public static readonly JsonNode Slice = JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "slice.expected.json")))!;
+    public static readonly JsonNode Slice = Load("slice.expected.json");
+    public static readonly JsonNode BillPayment = Load("bill-payment.expected.json");
+    public static readonly JsonNode PartialCredit = Load("partial-credit.expected.json");
+    public static readonly JsonNode Refund = Load("refund.expected.json");
+    public static readonly JsonNode OpeningItems = Load("opening-items.expected.json");
+    public static readonly JsonNode InvoiceDeadline = Load("invoice-deadline.expected.json");
+    public static readonly JsonNode YearEnd = Load("year-end-close.expected.json");
+    public static readonly JsonNode Security = Load("security.expected.json");
+    public static readonly JsonNode Invitations = Load("invitations.expected.json");
+    public static readonly JsonNode PasswordReset = Load("password-reset.expected.json");
+    public static readonly JsonNode Totp = Load("mfa-totp.expected.json");
+    public static readonly JsonNode Throttle = Load("login-throttle.expected.json");
+    public static readonly JsonNode Rls = Load("row-level-security.expected.json");
+    public static readonly JsonNode Retention = Load("retention.expected.json");
+    public static readonly JsonNode MandatoryMfa = Load("mandatory-mfa.expected.json");
 
-    public static List<string[]> Lines(string name) => Slice["journals"]![name]!.AsArray()
+    static JsonNode Load(string file) => JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", file)))!;
+
+    public static List<string[]> Lines(string name, JsonNode? doc = null) => (doc ?? Slice)["journals"]![name]!.AsArray()
         .Select(l => l!.AsArray().Select(x => x!.GetValue<string>()).ToArray()).OrderBy(x => x[0], StringComparer.Ordinal).ToList();
 
-    public static string S(string path)
+    public static string S(string path, JsonNode? doc = null)
     {
-        JsonNode? n = Slice;
+        JsonNode? n = doc ?? Slice;
         foreach (var p in path.Split('|')) n = n?[p];
         return n!.GetValue<string>();
     }

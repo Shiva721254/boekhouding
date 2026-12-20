@@ -18,6 +18,7 @@ public static class Ledger
         ("0500", "Eigen vermogen", "equity", "equity"),
         ("0510", "Privéstortingen en -opnamen", "equity", null),
         ("0900", "Resultaat lopend boekjaar (afsluiting)", "equity", "retained_earnings"),
+        ("0990", "Tussenrekening beginbalans", "equity", "opening_suspense"),
         ("1000", "Bank", "asset", "bank"),
         ("1090", "Kruisposten bank (te verwerken)", "asset", "bank_clearing"),
         ("1300", "Debiteuren", "asset", "receivables"),
@@ -136,7 +137,7 @@ public static class Ledger
     {
         ctx.Require(Permission.Read);
         await using var c = await ctx.Db.OpenAsync();
-        return Rows.Many(await c.QueryAsync("select id, code, name, type, system_role, is_active from account where workspace_id=@ws order by code", new { ws = ctx.WorkspaceId }));
+        return Rows.Many(await c.QueryAsync("select id, code, name, type, system_role, is_active, retention_years from account where workspace_id=@ws order by code", new { ws = ctx.WorkspaceId }));
     }
 
     public static async Task<object> ListPeriods(Ctx ctx)
@@ -155,6 +156,7 @@ public static class Ledger
         {
             var from = await c.QuerySingleOrDefaultAsync<string>("select status from fiscal_period where workspace_id=@ws and id=@periodId for update",
                 new { ws = ctx.WorkspaceId, periodId }, tx) ?? throw AppError.NotFound("Periode niet gevonden");
+            if (status == "open") await YearEnd.EnsureNotInClosedYear(c, tx, ctx.WorkspaceId, periodId);
             await c.ExecuteAsync("update fiscal_period set status=@status where workspace_id=@ws and id=@periodId", new { ws = ctx.WorkspaceId, periodId, status }, tx);
             await ctx.Audit(c, tx, $"period.{status}", "fiscal_period", periodId, new { from, to = status, reason });
             return (object)new { id = periodId, status };
@@ -177,7 +179,7 @@ public static class Ledger
     public sealed record OpeningLine(string AccountCode, string? Debit, string? Credit);
     public sealed record OpeningInput(string Date, List<OpeningLine> Lines);
 
-    /// <summary>Opening balances as one balanced entry. Open items for debtors/creditors follow later.</summary>
+    /// <summary>Opening balances as one balanced entry. Debtors/creditors open per item (OpeningItems) against 0990.</summary>
     public static async Task<object> PostOpeningBalance(Ctx ctx, OpeningInput input, string idemKey)
     {
         ctx.Require(Permission.Post);
@@ -189,7 +191,7 @@ public static class Ledger
                 var a = await AccountByCode(c, tx, ctx.WorkspaceId, l.AccountCode);
                 if (a.Type is "revenue" or "expense") throw AppError.Invalid("Beginbalans bevat alleen balansrekeningen.");
                 if (a.SystemRole is "receivables" or "payables" or "bank_clearing")
-                    throw AppError.Invalid("Debiteuren, crediteuren en kruisposten openen via openstaande posten (nog niet beschikbaar in deze versie).");
+                    throw AppError.Invalid("Debiteuren en crediteuren open je per openstaande post (Beginbalans → Openstaande posten); kruisposten hebben geen beginbalans.");
                 lines.Add(new PostingLine(a.Id, Money.Parse(l.Debit ?? "0"), Money.Parse(l.Credit ?? "0"), null, "Beginbalans"));
             }
             var r = await Post(c, tx, ctx, new PostingCommand(input.Date, "Beginbalans", "opening_balance", null, $"opening:{idemKey}", lines));

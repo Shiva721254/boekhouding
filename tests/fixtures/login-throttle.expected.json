@@ -1,0 +1,20 @@
+{
+  "_source": "Login rate limiting (D-SEC-1 follow-up), derived by hand before implementation. Defaults; all three are configurable (Auth:AccountFailureLimit, Auth:IpFailureLimit, Auth:LockMinutes).",
+  "limits": { "accountFailures": 10, "ipFailures": 100, "mfaFailures": 10, "windowAndLockMinutes": 15 },
+  "rules": [
+    "failures are counted per e-mail address (also for unknown addresses, so the answer does not reveal whether an account exists), per client IP, and per user for wrong MFA codes",
+    "a counter starts at the first failure and resets after 15 minutes without reaching the limit",
+    "reaching the limit locks that key for 15 minutes: every attempt then gets 429 TOO_MANY_ATTEMPTS, even with the right password, and the lock is not extended by attempts during it",
+    "a successful login resets the counter for that e-mail address (not for the IP)",
+    "the check happens before the password is verified, so a locked attempt costs no password hashing"
+  ],
+  "scenarios": [
+    { "case": "10 wrong passwords, then the right one", "attempts": ["wrong x10", "right"], "statuses": [401, 401, 401, 401, 401, 401, 401, 401, 401, 401, 429] },
+    { "case": "9 wrong, right, 9 wrong: the success resets the counter", "lastStatus": 401 },
+    { "case": "unknown address behaves the same", "attempts": ["wrong x10", "any"], "eleventhStatus": 429 },
+    { "case": "another account from the same IP is not locked by the first one", "status": 200 },
+    { "case": "after the lock ends (simulated by moving it into the past), the right password works", "status": 200 },
+    { "case": "IP limit (test sets it to 3): 3 failures on different addresses lock the IP, also for a valid account", "status": 429 },
+    { "case": "MFA: 10 wrong codes over several challenges lock further MFA attempts for that user", "status": 429 }
+  ]
+}

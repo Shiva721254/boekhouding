@@ -72,7 +72,7 @@ public static class Reporting
             select a.code, a.name, a.type, sum(l.debit - l.credit) as dmc
               from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
               join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
-             where l.workspace_id=@ws and a.type in ('revenue','expense') and e.posting_date between @from::date and @to::date
+             where l.workspace_id=@ws and a.type in ('revenue','expense') and e.posting_date between @from::date and @to::date and e.source_type <> 'year_end_close'
                and (@ccId::uuid is null or l.cost_centre_id = @ccId::uuid)
              group by a.code, a.name, a.type order by a.code
             """, new { ws = ctx.WorkspaceId, from, to, ccId }))
@@ -103,7 +103,7 @@ public static class Reporting
               from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
               join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
               left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
-             where l.workspace_id=@ws and a.type in ('revenue','expense') and e.posting_date between @from::date and @to::date
+             where l.workspace_id=@ws and a.type in ('revenue','expense') and e.posting_date between @from::date and @to::date and e.source_type <> 'year_end_close'
              group by cc.code, cc.name order by cc.code nulls last
             """, new { ws = ctx.WorkspaceId, from, to }))
             .Select(r => new { code = (string?)r.code, name = (string?)r.name ?? "Zonder kostenplaats", revenue = (decimal)r.revenue, expenses = (decimal)r.expenses }).ToList();
@@ -158,7 +158,7 @@ public static class Reporting
                    + coalesce((select sum(a.amount) from allocation a join journal_entry e on e.workspace_id=a.workspace_id and e.id=a.reversal_entry_id
                                 where a.workspace_id=i.workspace_id and a.invoice_id=i.id and e.posting_date <= @asOf::date),0))::numeric(19,2) as outstanding
                   from sales_invoice i join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
-                 where i.workspace_id=@ws and i.status='issued' and i.kind='invoice' and i.invoice_date <= @asOf::date
+                 where i.workspace_id=@ws and i.status='issued' and i.kind in ('invoice','opening_item') and i.invoice_date <= @asOf::date
                  order by i.due_date
                 """, new { ws = ctx.WorkspaceId, asOf }, tx)).Where(r => (decimal)r["outstanding"]! != 0).ToList();
             var asOfDate = DateOnly.ParseExact(asOf, "yyyy-MM-dd");

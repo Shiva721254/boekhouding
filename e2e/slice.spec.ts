@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { fromBase32, totp } from './totp';
 
 // The A–D slice through the Dutch UI, against a fresh seeded database (scripts/e2e-server.sh).
 // Dates follow "today" so the invoice is not overdue; amounts match tests/fixtures/slice.expected.json.
@@ -94,6 +95,402 @@ test('unsupported VAT treatments are visible but cannot be chosen', async ({ pag
   await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
   await expect(page.locator('#vat0 option', { hasText: 'nog niet beschikbaar' }).first()).toBeDisabled();
   await expect(page.locator('#vat0 option:not([disabled])')).toHaveCount(2);
+});
+
+test('supplier bill → outgoing bank payment → allocation → reversal', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+
+  // 1. Book a supplier bill of € 100 + 21% btw.
+  await page.getByRole('link', { name: 'Inkoop' }).click();
+  await page.getByLabel('Leverancier', { exact: true }).selectOption({ label: 'Kantoorartikelen Test' });
+  await page.getByLabel('Factuurnummer leverancier').fill('KA-2026-17');
+  await page.getByLabel('Omschrijving', { exact: true }).fill('Printerpapier');
+  await page.getByLabel('Bedrag excl. btw').fill('100,00');
+  await page.getByRole('button', { name: 'Boeken' }).click();
+  await expect(page.getByRole('status')).toContainText('Inkoopfactuur geboekt');
+  await expect(page.getByTestId('bill-outstanding-KA-2026-17')).toContainText('121,00');
+
+  // 2. Import the outgoing payment and link it via the suggestion.
+  await page.getByRole('link', { name: 'Bank' }).click();
+  const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
+    `${todayNl()};-121,00;NL00TEST0444444444;Kantoorartikelen Test;Betaling factuur KA-2026-17;REF-E2E-3`].join('\r\n');
+  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'afschrift-2.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
+  const row = page.getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' });
+  await row.getByRole('button', { name: 'Koppelen' }).click();
+  await expect(page.getByText('Inkoopfactuur KA-2026-17 – Kantoorartikelen Test')).toBeVisible();
+  await page.getByRole('button', { name: 'Bevestig koppeling' }).click();
+  await expect(page.getByRole('status')).toContainText('Betaling gekoppeld aan inkoopfactuur KA-2026-17');
+
+  await page.getByRole('link', { name: 'Inkoop' }).click();
+  await expect(page.getByTestId('bill-status-KA-2026-17')).toHaveText('betaald');
+  await expect(page.getByTestId('bill-outstanding-KA-2026-17')).toContainText('0,00');
+
+  // 3. Reverse with a reason: open again, the bank row stays.
+  await page.getByRole('row').filter({ hasText: 'KA-2026-17' }).getByRole('button', { name: 'Betalingen' }).click();
+  await page.getByLabel('Reden voor terugdraaien').fill('Verkeerde inkoopfactuur');
+  await page.getByRole('button', { name: 'Terugdraaien' }).click();
+  await expect(page.getByRole('status')).toContainText('Betaling teruggedraaid');
+  await expect(page.getByTestId('bill-outstanding-KA-2026-17')).toContainText('121,00');
+  await expect(page.getByText('teruggedraaid: Verkeerde inkoopfactuur')).toBeVisible();
+  await page.screenshot({ path: 'docs/evidence/4-inkoopbetaling-teruggedraaid.png', fullPage: true });
+  await page.getByRole('link', { name: 'Bank' }).click();
+  await expect(page.getByRole('heading', { name: 'Bank', exact: true })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' })).toContainText('niet gekoppeld');
+});
+
+test('partial credit note: credit 2 of 10 hours, then the rest', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Facturen' }).click();
+  await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
+  await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
+  await page.getByLabel('Omschrijving').fill('Training');
+  await page.getByLabel('Aantal').fill('10');
+  await page.getByLabel('Prijs per stuk (excl. btw)').fill('100,00');
+  await page.getByRole('button', { name: 'Concept opslaan' }).click();
+  await page.getByRole('button', { name: 'Factuur uitreiken' }).click();
+  await expect(page.getByTestId('invoice-outstanding')).toContainText('1.210,00');
+
+  // Without a reason nothing happens.
+  await page.getByLabel('Aantal crediteren regel 1').fill('2');
+  await page.getByRole('button', { name: 'Creditnota voor deze aantallen' }).click();
+  await expect(page.getByRole('status')).toContainText('Vul eerst een reden in');
+
+  await page.getByLabel('Reden (voor terugdraaien of creditnota)').fill('2 uur niet geleverd');
+  await page.getByRole('button', { name: 'Creditnota voor deze aantallen' }).click();
+  await expect(page.getByRole('status')).toContainText(/Creditnota \d{4}-\d{4} gemaakt/);
+  await expect(page.getByTestId('invoice-outstanding')).toContainText('968,00');
+  await expect(page.getByTestId('invoice-status')).toHaveText('openstaand');
+  await expect(page.getByRole('row').filter({ hasText: 'Training' }).last()).toContainText('8');
+  await page.screenshot({ path: 'docs/evidence/5-gedeeltelijke-creditnota.png', fullPage: true });
+
+  await page.getByLabel('Reden (voor terugdraaien of creditnota)').fill('Opdracht geannuleerd');
+  await page.getByRole('button', { name: 'Alles crediteren' }).click();
+  await expect(page.getByTestId('invoice-outstanding')).toContainText('0,00');
+  await expect(page.getByTestId('invoice-status')).toHaveText('gecrediteerd');
+  await expect(page.getByRole('heading', { name: "Creditnota's" })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Alles crediteren' })).toHaveCount(0);
+});
+
+test('refund: credit part of a paid invoice and pay the customer back', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Facturen' }).click();
+  await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
+  await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
+  await page.getByLabel('Omschrijving').fill('Workshop');
+  await page.getByLabel('Aantal').fill('10');
+  await page.getByLabel('Prijs per stuk (excl. btw)').fill('100,00');
+  await page.getByRole('button', { name: 'Concept opslaan' }).click();
+  await page.getByRole('button', { name: 'Factuur uitreiken' }).click();
+  const number = (await page.getByRole('status').textContent())!.match(/Factuur (\S+) is/)![1];
+  const invoiceUrl = page.url();
+
+  // The customer pays in full.
+  await page.getByRole('link', { name: 'Bank' }).click();
+  const csv = (rows: string[]) => ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie', ...rows].join('\r\n');
+  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'in.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};1210,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling ${number};REF-E2E-R1`])) });
+  await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
+  await page.getByRole('row').filter({ hasText: `Betaling ${number}` }).getByRole('button', { name: 'Koppelen' }).click();
+  // Several open invoices may match 1.210: pick the card of this invoice.
+  await page.locator('td .card').filter({ hasText: `Factuur ${number} – ` }).getByRole('button', { name: 'Bevestig koppeling' }).click();
+  await expect(page.getByRole('status')).toContainText('Betaling gekoppeld');
+
+  // Credit 2 hours: refused until the refund is confirmed.
+  await page.goto(invoiceUrl);
+  await expect(page.getByTestId('invoice-status')).toHaveText('betaald');
+  await page.getByLabel('Reden (voor terugdraaien of creditnota)').fill('2 uur niet geleverd');
+  await page.getByLabel('Aantal crediteren regel 1').fill('2');
+  await page.getByRole('button', { name: 'Creditnota voor deze aantallen' }).click();
+  await expect(page.getByRole('status')).toContainText('meer betaald');
+  await page.getByLabel('De klant heeft al betaald: ik betaal het verschil terug').check();
+  await page.getByRole('button', { name: 'Creditnota voor deze aantallen' }).click();
+  await expect(page.getByTestId('invoice-status')).toHaveText('te restitueren');
+  await expect(page.getByTestId('to-refund')).toContainText('242,00');
+
+  // Pay it back and link the outgoing payment.
+  await page.getByRole('link', { name: 'Bank' }).click();
+  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'out.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};-242,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Terugbetaling ${number};REF-E2E-R2`])) });
+  await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
+  await page.getByRole('row').filter({ hasText: `Terugbetaling ${number}` }).getByRole('button', { name: 'Koppelen' }).click();
+  const card = page.locator('td .card').filter({ hasText: `Terugbetaling factuur ${number} – Klant Testbedrijf B.V.` });
+  await expect(card).toBeVisible();
+  await card.getByRole('button', { name: 'Bevestig koppeling' }).click();
+  await expect(page.getByRole('status')).toContainText(`Terugbetaling gekoppeld aan factuur ${number}`);
+
+  await page.goto(invoiceUrl);
+  await expect(page.getByTestId('invoice-outstanding')).toContainText('0,00');
+  await expect(page.getByTestId('invoice-status')).toHaveText('betaald');
+  await expect(page.getByRole('heading', { name: 'Terugbetalingen' })).toBeVisible();
+  await page.screenshot({ path: 'docs/evidence/6-terugbetaling.png', fullPage: true });
+});
+
+test('opening balance: open items from the old system, then the opening balance clears 0990', async ({ page }) => {
+  const year = new Date().getFullYear();
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Beginbalans' }).click();
+  await expect(page.getByRole('heading', { name: 'Beginbalans', exact: true })).toBeVisible();
+
+  // Customer item F-OUD-117 (€605) and supplier item INK-OUD-9931 (€242), both from December of last year.
+  await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
+  await page.getByLabel('Factuurnummer oude pakket').fill('F-OUD-117');
+  await page.locator('#oc-date').fill(`${year - 1}-12-15`);
+  await page.locator('#oc-due').fill(`${year - 1}-12-29`);
+  await page.locator('#oc-amt').fill('605,00');
+  await page.getByRole('button', { name: 'Openstaande post boeken' }).first().click();
+  await expect(page.getByRole('status')).toContainText(`Openstaande post F-OUD-117 geboekt (beginbalansdatum 01-01-${year})`);
+  await expect(page.getByTestId('suspense-balance')).toContainText('605,00');
+
+  await page.getByLabel('Leverancier', { exact: true }).selectOption({ index: 1 });
+  await page.getByLabel('Factuurnummer leverancier').fill('INK-OUD-9931');
+  await page.locator('#os-date').fill(`${year - 1}-12-20`);
+  await page.locator('#os-due').fill(`${year - 1}-12-31`);
+  await page.locator('#os-amt').fill('242,00');
+  await page.getByRole('button', { name: 'Openstaande post boeken' }).nth(1).click();
+  await expect(page.getByRole('status')).toContainText('Openstaande post INK-OUD-9931 geboekt');
+  await expect(page.getByTestId('suspense-balance')).toContainText('363,00');
+  await expect(page.getByTestId('opening-complete')).toHaveText('nog niet sluitend');
+
+  // Debtors cannot go into the opening balance itself.
+  await page.getByLabel('Beginbalansdatum').fill(`${year}-01-01`);
+  await page.getByLabel('Rekening regel 1').fill('1300');
+  await page.getByLabel('Debet regel 1').fill('1,00');
+  await page.getByRole('button', { name: 'Regel toevoegen' }).click();
+  await page.getByLabel('Rekening regel 2').fill('0500');
+  await page.getByLabel('Credit regel 2').fill('1,00');
+  await page.getByRole('button', { name: 'Beginbalans boeken' }).click();
+  await expect(page.getByRole('status')).toContainText('per openstaande post');
+
+  // Bank 1.500 D, 0990 363 D, equity 1.863 C: the suspense account closes.
+  await page.getByLabel('Rekening regel 1').fill('1000');
+  await page.getByLabel('Debet regel 1').fill('1500,00');
+  await page.getByLabel('Rekening regel 2').fill('0990');
+  await page.getByLabel('Debet regel 2').fill('363,00');
+  await page.getByLabel('Credit regel 2').fill('');
+  await page.getByRole('button', { name: 'Regel toevoegen' }).click();
+  await page.getByLabel('Rekening regel 3').fill('0500');
+  await page.getByLabel('Credit regel 3').fill('1863,00');
+  await page.getByRole('button', { name: 'Beginbalans boeken' }).click();
+  await expect(page.getByRole('status')).toContainText('Beginbalans geboekt');
+  await expect(page.getByTestId('suspense-balance')).toContainText('0,00');
+  await expect(page.getByTestId('opening-complete')).toHaveText('sluit');
+
+  // The old invoice is paid through the bank like any other.
+  await page.getByRole('link', { name: 'Bank' }).click();
+  const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
+    `${todayNl()};605,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling factuur F-OUD-117;REF-E2E-O1`].join('\r\n');
+  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'oud.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
+  const receipt = page.getByRole('row').filter({ hasText: 'Betaling factuur F-OUD-117' });
+  await receipt.getByRole('button', { name: 'Koppelen' }).click();
+  const oldCard = page.locator('td .card').filter({ hasText: 'F-OUD-117' });
+  await expect(page.locator('td .card').first()).toContainText('F-OUD-117'); // best match first
+  await oldCard.getByRole('button', { name: 'Bevestig koppeling' }).click();
+  await expect(page.getByRole('status')).toContainText('Betaling gekoppeld aan factuur F-OUD-117');
+
+  await page.getByRole('link', { name: 'Beginbalans' }).click();
+  await expect(page.getByTestId('opening-outstanding-F-OUD-117')).toContainText('0,00');
+  await expect(page.getByTestId('opening-outstanding-INK-OUD-9931')).toContainText('242,00');
+  await page.screenshot({ path: 'docs/evidence/7-beginbalans.png', fullPage: true });
+});
+
+test('deadline warning (R-INV-3): a draft past the 15th of the month after supply is flagged, and issuing it warns', async ({ page }) => {
+  // Supply on the 1st of two months ago: the deadline (15th of last month) has always passed.
+  const now = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' }).format(new Date()));
+  const supply = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1));
+  const deadline = new Date(Date.UTC(supply.getUTCFullYear(), supply.getUTCMonth() + 1, 15));
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const nl = (d: Date) => iso(d).split('-').reverse().join('-');
+
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Facturen' }).click();
+  await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
+  await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
+  await page.getByLabel('Factuurdatum').fill(iso(supply));
+  await page.getByLabel('Leverdatum').fill(iso(supply));
+  await page.getByLabel('Omschrijving').fill('Vergeten te factureren');
+  await page.getByLabel('Aantal').fill('1');
+  await page.getByLabel('Prijs per stuk (excl. btw)').fill('100,00');
+  await page.getByRole('button', { name: 'Concept opslaan' }).click();
+  await expect(page.getByTestId('invoice-status')).toHaveText('concept');
+  const id = page.url().split('/').pop()!;
+
+  const warning = page.getByTestId('deadline-warning');
+  await expect(warning).toContainText(`uiterlijk ${nl(deadline)} verstuurd moeten zijn`);
+  await expect(warning).toContainText('te laat');
+
+  await page.goto('/#facturen');
+  await expect(page.getByTestId(`deadline-badge-${id}`)).toHaveText('termijn verstreken');
+
+  // A late invoice is still issued (the obligation remains), with a warning.
+  await page.goto(`/#facturen/${id}`);
+  await page.getByRole('button', { name: 'Factuur uitreiken' }).click();
+  const issued = page.getByRole('status').filter({ hasText: 'is uitgereikt en geboekt' });
+  await expect(issued).toContainText(`had uiterlijk ${nl(deadline)} verstuurd moeten zijn`);
+  await expect(page.getByTestId('deadline-warning')).toContainText(`na de termijn van ${nl(deadline)} uitgereikt`);
+  await page.screenshot({ path: 'docs/evidence/8-factuurtermijn.png', fullPage: true });
+});
+
+test('year-end close: last year is closed, locked and reopened; the current year is blocked', async ({ page }) => {
+  const year = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam', year: 'numeric' }).format(new Date()));
+  const prev = year - 1;
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Periodes en logboek' }).click();
+  const card = page.getByTestId('year-end');
+  await expect(card.getByRole('heading', { name: 'Jaarafsluiting' })).toBeVisible();
+
+  // The current year is still running.
+  await card.getByLabel('Boekjaar', { exact: true }).selectOption(String(year));
+  await expect(card.getByTestId('year-blocker-YEAR_NOT_ENDED')).toContainText(`loopt nog tot en met 31-12-${year}`);
+  await expect(card.getByRole('button', { name: `Boekjaar ${year} afsluiten` })).toBeDisabled();
+
+  // Add last year (no bookings in it) and close it.
+  await card.getByLabel('Nieuw boekjaar').fill(String(prev));
+  await card.getByRole('button', { name: 'Boekjaar toevoegen' }).click();
+  await expect(page.getByRole('status')).toContainText(`Boekjaar ${prev} is aangemaakt`);
+  await expect(card.getByLabel('Boekjaar', { exact: true })).toHaveValue(String(prev));
+  await expect(card.getByTestId('year-result')).toContainText('0,00');
+  await card.getByRole('button', { name: `Boekjaar ${prev} afsluiten` }).click();
+  await expect(page.getByRole('status')).toContainText(`Boekjaar ${prev} is afgesloten`);
+  await expect(card.getByTestId('year-status')).toHaveText('afgesloten');
+  await expect(page.getByRole('row').filter({ hasText: `01-12-${prev} t/m 31-12-${prev}` })).toContainText('afgesloten');
+
+  // Only the owner reopens, with a reason.
+  await card.getByLabel('Reden voor heropenen').fill('Correctie test');
+  await card.getByRole('button', { name: 'Boekjaar heropenen' }).click();
+  await expect(page.getByRole('status')).toContainText(`Boekjaar ${prev} is heropend`);
+  await expect(card.getByTestId('year-status')).toHaveText('open');
+  await card.screenshot({ path: 'docs/evidence/9-jaarafsluiting.png' });
+});
+
+
+test('two-step login (MFA): enable, log in with a code and with a recovery code, then disable', async ({ page }) => {
+  const login = async () => {
+    await page.getByLabel('E-mailadres').fill('boekhouder@voorbeeld.test');
+    await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+    await page.getByRole('button', { name: 'Inloggen' }).click();
+  };
+  await page.goto('/');
+  await login();
+  await page.getByRole('link', { name: 'Beveiliging' }).click();
+  await expect(page.getByTestId('mfa-status')).toHaveText('uit');
+  await page.getByRole('button', { name: 'Instellen' }).click();
+  const secret = fromBase32((await page.getByTestId('mfa-secret').textContent())!);
+  await page.getByLabel('Code uit de app').fill(totp(secret));
+  await page.getByRole('button', { name: 'Inschakelen' }).click();
+  await expect(page.getByRole('status')).toContainText('Inloggen in twee stappen staat aan');
+  await expect(page.getByTestId('mfa-status')).toHaveText('aan');
+  const codes = await page.getByTestId('recovery-codes').locator('code').allTextContents();
+  expect(codes).toHaveLength(10);
+  // Evidence screenshot with the codes masked: secrets do not belong in the repository, even synthetic ones.
+  await page.locator('main').screenshot({ path: 'docs/evidence/10-tweestaps-inloggen.png', mask: [page.getByTestId('recovery-codes').locator('ul')] });
+
+  // Password alone is not enough; a wrong code counts down the attempts.
+  await page.getByRole('button', { name: 'Uitloggen' }).click();
+  await login();
+  await expect(page.getByRole('heading', { name: 'Inloggen: stap 2' })).toBeVisible();
+  await page.getByLabel('Code uit je authenticator-app').fill('000000');
+  await page.getByRole('button', { name: 'Bevestigen' }).click();
+  await expect(page.getByRole('alert')).toContainText('nog 4 poging(en)');
+  await page.getByLabel('Code uit je authenticator-app').fill(totp(secret, 1)); // the enable code's step is used up
+  await page.getByRole('button', { name: 'Bevestigen' }).click();
+  await expect(page.getByRole('navigation', { name: 'Hoofdmenu' })).toBeVisible();
+
+  // A recovery code works too.
+  await page.getByRole('button', { name: 'Uitloggen' }).click();
+  await login();
+  await page.getByRole('button', { name: 'Herstelcode gebruiken' }).click();
+  await page.getByLabel('Herstelcode').fill(codes[0]);
+  await page.getByRole('button', { name: 'Bevestigen' }).click();
+  await expect(page.getByRole('navigation', { name: 'Hoofdmenu' })).toBeVisible();
+
+  // Turn it off again: password plus a second factor.
+  await page.getByRole('link', { name: 'Beveiliging' }).click();
+  await expect(page.getByText('nog 9 herstelcode(s) over')).toBeVisible();
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByLabel('Of een herstelcode').fill(codes[1]);
+  await page.getByRole('button', { name: 'Uitschakelen' }).click();
+  await expect(page.getByRole('status')).toContainText('staat uit');
+  await expect(page.getByTestId('mfa-status')).toHaveText('uit');
+});
+
+test('login rate limiting: after 10 wrong passwords the address is locked for 15 minutes', async ({ page }) => {
+  await page.goto('/');
+  // An address that does not exist behaves exactly like a real one.
+  for (let i = 0; i < 10; i++) {
+    await page.getByLabel('E-mailadres').fill('raden@voorbeeld.test');
+    await page.getByLabel('Wachtwoord').fill(`fout-wachtwoord-${i}`);
+    await page.getByRole('button', { name: 'Inloggen' }).click();
+    await expect(page.getByRole('alert')).toHaveText('E-mailadres of wachtwoord is onjuist.');
+  }
+  await page.getByLabel('Wachtwoord').fill('nog-een-poging');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Te veel mislukte pogingen. Probeer het over 15 minuten opnieuw.');
+});
+
+test('bank import: a file picked before the bank account list has loaded still gets a preview', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await expect(page.getByRole('link', { name: 'Bank', exact: true })).toBeVisible();
+  // Slow down the bank account list so the file is picked while it is still loading.
+  await page.route('**/bank-accounts', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+  await page.getByRole('link', { name: 'Bank', exact: true }).click();
+  const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie', `${todayNl()};-1,00;NL00TEST0555555555;Bank Test;Race-test;REF-E2E-RACE`].join('\r\n');
+  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'race.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await expect(page.getByRole('button', { name: '1 regel(s) verwerken' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('retention: the owner sees the 7/10-year overview, sets and lifts a legal hold, and marks a real-estate account', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Periodes en logboek' }).click();
+  const card = page.getByTestId('retention');
+  await expect(card.getByRole('heading', { name: 'Bewaartermijn' })).toBeVisible();
+  await expect(card).toContainText('7 jaar bewaard, gegevens over onroerende zaken 10 jaar');
+  await expect(page.getByTestId('retention-hold')).toHaveText('automatisch verwijderen actief');
+
+  // A hold needs a reason.
+  await card.getByLabel(/Reden voor bewaarstop/).fill('ja');
+  await card.getByRole('button', { name: 'Bewaarstop instellen' }).click();
+  await expect(page.getByRole('status')).toContainText('minstens 5 tekens');
+  await card.getByLabel(/Reden voor bewaarstop/).fill('boekenonderzoek Belastingdienst');
+  await card.getByRole('button', { name: 'Bewaarstop instellen' }).click();
+  await expect(page.getByRole('status')).toContainText('Bewaarstop staat aan');
+  await expect(page.getByTestId('retention-hold')).toHaveText('bewaarstop actief');
+  await expect(card).toContainText('Reden: boekenonderzoek Belastingdienst');
+
+  // Mark 4100 as real estate (10 years), then back.
+  await card.getByText('Rekeningen met gegevens over onroerende zaken (10 jaar)').click();
+  await card.getByLabel('4100 Huisvestingskosten').check();
+  await expect(page.getByRole('status')).toContainText('4100 Huisvestingskosten: bewaartermijn 10 jaar.');
+  await card.screenshot({ path: 'docs/evidence/11-bewaartermijn.png' });
+  await card.getByLabel('4100 Huisvestingskosten').uncheck();
+  await expect(page.getByRole('status')).toContainText('bewaartermijn 7 jaar');
+
+  await card.getByRole('button', { name: 'Bewaarstop opheffen' }).click();
+  await expect(page.getByTestId('retention-hold')).toHaveText('automatisch verwijderen actief');
 });
 
 test('kostenplaats: add one, use it on an invoice, see the result per kostenplaats', async ({ page }) => {

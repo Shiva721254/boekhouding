@@ -13,7 +13,7 @@ const showNew = ref(false);
 const newCustomer = reactive({ name: '', addressLine: '', postalCode: '', city: '', vatNumber: '' });
 const draft = reactive({ customerId: '', invoiceDate: today(), supplyDate: today(), lines: [{ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21', costCentre: '' }] });
 
-const statusClass = (s: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels betaald': 'warn', openstaand: 'warn' } as any)[s] ?? '';
+const statusClass = (s: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels betaald': 'warn', openstaand: 'warn', 'te restitueren': 'bad' } as any)[s] ?? '';
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message + (e.detail?.problems ? ' ' + e.detail.problems.join(' ') : '') : 'Er ging iets mis.' }; };
 
 async function load() {
@@ -51,7 +51,9 @@ async function saveDraft() {
 async function issue() {
   try {
     const r = await api('POST', `/sales-invoices/${detail.value.id}/issue`, {}, { idempotent: true });
-    msg.value = { kind: 'ok', text: `Factuur ${r.number} is uitgereikt en geboekt.` }; await load();
+    const late = (r.warnings ?? []).map((w: any) => w.message).join(' ');
+    msg.value = late ? { kind: 'warn', text: `Factuur ${r.number} is uitgereikt en geboekt. ${late}` } : { kind: 'ok', text: `Factuur ${r.number} is uitgereikt en geboekt.` };
+    await load();
   } catch (e) { fail(e); }
 }
 const reverseReason = ref('');
@@ -60,10 +62,24 @@ async function reverse(a: any) {
   if (reason.length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
   try { await api('POST', `/bank-allocations/${a.id}/reverse`, { reason }, { idempotent: true }); msg.value = { kind: 'ok', text: 'Toewijzing teruggedraaid.' }; await load(); } catch (e) { fail(e); }
 }
-async function credit() {
+const creditQty = ref<Record<number, string>>({});
+const refundConfirmed = ref(false);
+async function reverseRefund(r: any) {
   const reason = reverseReason.value.trim();
   if (reason.length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
-  try { const r = await api('POST', `/sales-invoices/${detail.value.id}/credit`, { date: today(), reason }, { idempotent: true }); msg.value = { kind: 'ok', text: `Creditnota ${r.number} gemaakt.` }; await load(); } catch (e) { fail(e); }
+  try { await api('POST', `/refunds/${r.id}/reverse`, { reason }, { idempotent: true }); msg.value = { kind: 'ok', text: 'Terugbetaling teruggedraaid.' }; await load(); } catch (e) { fail(e); }
+}
+const creditable = computed(() => (detail.value?.creditable_lines ?? []).filter((l: any) => Number(l.remaining) > 0));
+async function credit(all: boolean) {
+  const reason = reverseReason.value.trim();
+  if (reason.length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
+  const lines = all ? undefined : Object.entries(creditQty.value).filter(([, q]) => q && q.trim() !== '' && Number(toDecimal(q)) > 0)
+    .map(([lineNo, q]) => ({ lineNo: Number(lineNo), quantity: toDecimal(q) }));
+  if (!all && !lines!.length) { msg.value = { kind: 'error', text: 'Vul bij minstens één regel een aantal in.' }; return; }
+  try {
+    const r = await api('POST', `/sales-invoices/${detail.value.id}/credit`, { date: today(), reason, lines, refund: refundConfirmed.value }, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Creditnota ${r.number} gemaakt.` }; creditQty.value = {}; reverseReason.value = ''; refundConfirmed.value = false; await load();
+  } catch (e) { fail(e); }
 }
 </script>
 
@@ -74,8 +90,18 @@ async function credit() {
   <div v-if="detail" class="card" data-testid="invoice-detail">
     <p><a href="#facturen">← Alle facturen</a></p>
     <h2>{{ detail.kind === 'credit_note' ? 'Creditnota' : 'Factuur' }} {{ detail.number ?? '(concept)' }} – {{ detail.customer_name }}</h2>
+    <div v-if="detail.erased_at" class="alert warn" data-testid="invoice-erased">De bewaartermijn van deze factuur is verstreken. De inhoud, de klantgegevens en de PDF zijn verwijderd; de bedragen staan nog in de boekhouding.</div>
     <p><span :class="['badge', statusClass(detail.display_status)]" data-testid="invoice-status">{{ detail.display_status }}</span>
-      Factuurdatum {{ datum(detail.invoice_date) }} · vervaldatum {{ datum(detail.due_date) }}</p>
+      Factuurdatum {{ datum(detail.invoice_date) }} · leverdatum {{ datum(detail.supply_date) }} · vervaldatum {{ datum(detail.due_date) }}</p>
+    <div v-if="detail.deadline && detail.deadline.state !== 'ok' && detail.deadline.state !== 'on_time'"
+      :class="['alert', detail.deadline.state === 'soon' ? 'warn' : 'error']" data-testid="deadline-warning">
+      <template v-if="detail.status === 'draft' && detail.deadline.state === 'soon'">
+        Verstuur deze factuur uiterlijk {{ datum(detail.deadline.deadline) }} ({{ detail.deadline.daysLeft === 0 ? 'vandaag' : `nog ${detail.deadline.daysLeft} dag(en)` }}). De wet vraagt een factuur uiterlijk op de 15e van de maand na levering.</template>
+      <template v-else-if="detail.status === 'draft'">
+        De termijn is verstreken: deze factuur had uiterlijk {{ datum(detail.deadline.deadline) }} verstuurd moeten zijn ({{ detail.deadline.daysLate }} dag(en) te laat). Reik hem zo snel mogelijk uit.</template>
+      <template v-else>
+        Deze factuur is {{ detail.deadline.daysLate }} dag(en) na de termijn van {{ datum(detail.deadline.deadline) }} uitgereikt.</template>
+    </div>
     <div class="table-wrap"><table>
       <thead><tr><th>Omschrijving</th><th class="num">Aantal</th><th class="num">Prijs</th><th>Btw</th><th>Kostenplaats</th><th class="num">Bedrag</th></tr></thead>
       <tbody><tr v-for="l in detail.lines" :key="l.line_no"><td>{{ l.description }}</td><td class="num">{{ Number(l.quantity) }}</td><td class="num">{{ euro(l.unit_price) }}</td><td>{{ l.vat_code }}</td><td>{{ l.cost_centre }}</td><td class="num">{{ euro(l.net) }}</td></tr></tbody>
@@ -90,9 +116,38 @@ async function credit() {
       <input id="reason" v-model="reverseReason" /><div class="hint">Wordt vastgelegd in het logboek.</div></div>
     <div class="row" style="margin-top: 12px">
       <button v-if="detail.status === 'draft'" class="shrink" @click="issue">Factuur uitreiken</button>
-      <a v-if="detail.status === 'issued'" class="btn secondary shrink" :href="`/api/v1/workspaces/${detail.workspace_id}/sales-invoices/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
-      <button v-if="detail.status === 'issued' && detail.kind === 'invoice' && !detail.credited" class="secondary shrink" @click="credit">Creditnota maken</button>
+      <a v-if="detail.status === 'issued' && !detail.erased_at" class="btn secondary shrink" :href="`/api/v1/workspaces/${detail.workspace_id}/sales-invoices/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
+      <button v-if="detail.status === 'issued' && detail.kind === 'invoice' && creditable.length" class="secondary shrink" @click="credit(true)">Alles crediteren</button>
     </div>
+    <template v-if="detail.kind === 'invoice' && creditable.length && detail.status === 'issued'">
+      <h2>Gedeeltelijk crediteren</h2>
+      <p class="muted">Vul per regel het aantal in dat je wilt crediteren. Prijs, btw-tarief en afronding komen van de oorspronkelijke factuur.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Regel</th><th>Omschrijving</th><th class="num">Nog te crediteren</th><th class="num">Aantal crediteren</th></tr></thead>
+        <tbody><tr v-for="l in creditable" :key="l.line_no"><td>{{ l.line_no }}</td><td>{{ l.description }}</td><td class="num">{{ Number(l.remaining) }}</td>
+          <td class="num"><label class="sr-only" :for="`cq-${l.line_no}`">Aantal crediteren regel {{ l.line_no }}</label>
+            <input :id="`cq-${l.line_no}`" v-model="creditQty[l.line_no]" inputmode="decimal" style="max-width: 8em" /></td></tr></tbody>
+      </table></div>
+      <div class="row"><button class="secondary shrink" @click="credit(false)">Creditnota voor deze aantallen</button></div>
+    </template>
+    <div v-if="detail.kind === 'invoice' && creditable.length && detail.status === 'issued' && detail.allocations.some((a: any) => !a.reversed_at)" class="field">
+      <label class="check"><input v-model="refundConfirmed" type="checkbox" /> De klant heeft al betaald: ik betaal het verschil terug</label>
+      <div class="hint">Nodig als de creditnota hoger is dan wat nog openstaat. De terugbetaling koppel je daarna aan de uitgaande banktransactie.</div>
+    </div>
+    <p v-if="Number(detail.outstanding) < 0" class="alert error" data-testid="to-refund">Je moet de klant nog {{ euro(detail.outstanding.replace('-', '')) }} terugbetalen. Koppel de uitgaande betaling via Bank.</p>
+    <template v-if="detail.refunds?.length">
+      <h2>Terugbetalingen</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Bankdatum</th><th>Omschrijving</th><th class="num">Bedrag</th><th>Status</th><th></th></tr></thead>
+        <tbody><tr v-for="r in detail.refunds" :key="r.id"><td>{{ datum(r.booking_date) }}</td><td>{{ r.bank_description }}</td><td class="num">{{ euro(r.amount) }}</td>
+          <td>{{ r.reversed_at ? `teruggedraaid: ${r.reversal_reason}` : 'terugbetaald' }}</td>
+          <td><button v-if="!r.reversed_at" class="danger" @click="reverseRefund(r)">Terugbetaling terugdraaien</button></td></tr></tbody>
+      </table></div>
+    </template>
+    <template v-if="detail.credit_notes?.length">
+      <h2>Creditnota's</h2>
+      <ul><li v-for="cn in detail.credit_notes" :key="cn.id"><a :href="`#facturen/${cn.id}`">{{ cn.number }}</a> · {{ datum(cn.invoice_date) }} · {{ euro(cn.gross_total) }}</li></ul>
+    </template>
     <template v-if="detail.allocations.length">
       <h2>Betalingen</h2>
       <div class="table-wrap"><table>
@@ -138,7 +193,9 @@ async function credit() {
         <tbody><tr v-for="i in list" :key="i.id">
           <td><a :href="`#facturen/${i.id}`">{{ i.number ?? 'concept' }}</a></td><td>{{ i.customer_name }}</td><td>{{ datum(i.invoice_date) }}</td><td>{{ datum(i.due_date) }}</td>
           <td class="num">{{ euro(i.gross_total) }}</td><td class="num">{{ i.status === 'issued' && i.kind === 'invoice' ? euro(i.outstanding) : '' }}</td>
-          <td><span :class="['badge', statusClass(i.display_status)]">{{ i.display_status }}</span></td></tr>
+          <td><span :class="['badge', statusClass(i.display_status)]">{{ i.display_status }}</span>
+            <span v-if="i.status === 'draft' && i.deadline?.state === 'late'" class="badge bad" :data-testid="`deadline-badge-${i.id}`"> termijn verstreken</span>
+            <span v-else-if="i.status === 'draft' && i.deadline?.state === 'soon'" class="badge warn" :data-testid="`deadline-badge-${i.id}`"> uiterlijk {{ datum(i.deadline.deadline) }}</span></td></tr>
           <tr v-if="!list.length"><td colspan="7" class="muted">Nog geen facturen.</td></tr></tbody>
       </table>
     </div>

@@ -1,3 +1,4 @@
+using Npgsql;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -9,7 +10,7 @@ namespace Boekhouding.Api.Modules;
 public sealed record BusinessInput(string? Name, string? LegalName, string? AddressLine, string? PostalCode, string? City, string? KvkNumber, string? VatNumber,
     string? Iban, int FiscalYear, string? VatRounding);
 public sealed record SignupInput(string? Email, string? Password, string? DisplayName, BusinessInput? Business);
-public sealed record SessionInfo(Guid UserId, string CsrfToken, string Email, string DisplayName);
+public sealed record SessionInfo(Guid UserId, string CsrfToken, string Email, string DisplayName, bool MfaEnabled);
 
 /// <summary>
 /// Sessions are server-side: the cookie holds a random token; the database holds only its SHA-256 hash.
@@ -38,11 +39,13 @@ public static partial class Identity
     static string Sha(string s) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
 
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")] private static partial Regex EmailRe();
+    public static bool IsEmail(string email) => EmailRe().IsMatch(email);
     [GeneratedRegex(@"^(\d{8})?$")] private static partial Regex KvkRe();
     [GeneratedRegex(@"^(NL\d{9}B\d{2})?$")] private static partial Regex VatRe();
 
     /// <summary>Onboarding: user, workspace, owner membership, chart, fiscal year, number series and bank account.</summary>
-    public static async Task<object> Signup(Db db, SignupInput input, string correlationId)
+    /// <param name="inTx">Runs inside the same transaction right after the user row exists (used to mark an invitation accepted).</param>
+    public static async Task<object> Signup(Db db, SignupInput input, string correlationId, Func<NpgsqlConnection, NpgsqlTransaction, Guid, Task>? inTx = null)
     {
         var email = (input.Email ?? "").Trim().ToLowerInvariant();
         var errors = new List<object>();
@@ -63,6 +66,7 @@ public static partial class Identity
                 throw AppError.Conflict("EMAIL_TAKEN", "Er bestaat al een account met dit e-mailadres.");
             var userId = await c.QuerySingleAsync<Guid>("insert into app_user (email, display_name, password_hash) values (@email,@dn,@pw) returning id",
                 new { email, dn = input.DisplayName!.Trim(), pw = pwHash }, tx);
+            if (inTx is not null) await inTx(c, tx, userId);
             var ws = await c.QuerySingleAsync<Guid>(
                 """
                 insert into workspace (name, legal_name, address_line, postal_code, city, kvk_number, vat_number, iban, vat_rounding)
@@ -86,18 +90,41 @@ public static partial class Identity
 
     static readonly string DummyHash = HashPassword("dummy-password-for-timing");
 
-    public static async Task<(string Token, string Csrf, Guid UserId)> Login(Db db, string? email, string? password)
+    /// <summary>Password step. With MFA on, returns a challenge token and no session (Token is null).</summary>
+    public static async Task<(string? Token, string? Csrf, Guid UserId, string? MfaChallenge)> Login(Db db, string? email, string? password, string? ip, ThrottleOptions limits)
     {
         await using var c = await db.OpenAsync();
+        var (acct, ipKey) = (LoginThrottle.Account(email), LoginThrottle.Ip(ip));
+        await LoginThrottle.EnsureAllowed(c, acct, ipKey);
         var u = await c.QuerySingleOrDefaultAsync("select id, password_hash from app_user where email=@e", new { e = (email ?? "").Trim().ToLowerInvariant() });
         // Verify against a dummy hash for unknown users to keep timing similar.
         var ok = VerifyPassword(password ?? "", u is null ? DummyHash : (string)u.password_hash);
-        if (u is null || !ok) throw new AppError(401, "INVALID_LOGIN", "E-mailadres of wachtwoord is onjuist.");
+        if (u is null || !ok)
+        {
+            await LoginThrottle.RecordFailure(c, limits, acct, limits.AccountFailureLimit);
+            await LoginThrottle.RecordFailure(c, limits, ipKey, limits.IpFailureLimit);
+            throw new AppError(401, "INVALID_LOGIN", "E-mailadres of wachtwoord is onjuist.");
+        }
+        await LoginThrottle.Reset(c, acct);
+        Guid userId = u.id;
+        if (await Mfa.IsEnabled(c, userId)) return (null, null, userId, await Mfa.NewChallenge(c, userId));
+        var (token, csrf) = await NewSession(c, userId);
+        return (token, csrf, userId, null);
+    }
+
+    public static async Task<(string Token, string Csrf)> NewSession(Db db, Guid userId)
+    {
+        await using var c = await db.OpenAsync();
+        return await NewSession(c, userId);
+    }
+
+    static async Task<(string Token, string Csrf)> NewSession(NpgsqlConnection c, Guid userId)
+    {
         var token = Base64Url(RandomNumberGenerator.GetBytes(32));
         var csrf = Base64Url(RandomNumberGenerator.GetBytes(24));
         await c.ExecuteAsync("insert into user_session (token_hash, user_id, csrf_token, expires_at) values (@h,@u,@csrf,@exp)",
-            new { h = Sha(token), u = (Guid)u.id, csrf, exp = DateTime.UtcNow.Add(SessionTtl) });
-        return (token, csrf, (Guid)u.id);
+            new { h = Sha(token), u = userId, csrf, exp = DateTime.UtcNow.Add(SessionTtl) });
+        return (token, csrf);
     }
 
     static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -107,9 +134,20 @@ public static partial class Identity
         if (string.IsNullOrEmpty(token)) return null;
         await using var c = await db.OpenAsync();
         var s = await c.QuerySingleOrDefaultAsync(
-            "select s.user_id, s.csrf_token, u.email, u.display_name from user_session s join app_user u on u.id=s.user_id where s.token_hash=@h and s.expires_at > now()",
+            """
+            select s.user_id, s.csrf_token, u.email, u.display_name,
+                   exists (select 1 from user_mfa m where m.user_id = u.id and m.enabled_at is not null) as mfa_enabled
+              from user_session s join app_user u on u.id=s.user_id where s.token_hash=@h and s.expires_at > now()
+            """,
             new { h = Sha(token) });
-        return s is null ? null : new SessionInfo((Guid)s.user_id, (string)s.csrf_token, (string)s.email, (string)s.display_name);
+        return s is null ? null : new SessionInfo((Guid)s.user_id, (string)s.csrf_token, (string)s.email, (string)s.display_name, (bool)s.mfa_enabled);
+    }
+
+    /// <summary>Deletes every session of the user except the one with keepToken. Returns how many were ended.</summary>
+    public static async Task<int> EndOtherSessions(Db db, Guid userId, string? keepToken)
+    {
+        await using var c = await db.OpenAsync();
+        return await c.ExecuteAsync("delete from user_session where user_id=@userId and token_hash <> @keep", new { userId, keep = Sha(keepToken ?? "") });
     }
 
     public static async Task Logout(Db db, string? token)

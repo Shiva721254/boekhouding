@@ -42,8 +42,13 @@ tfoot td { font-weight: 700; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 13px; background: #eaeef2; }
 .badge.ok { background: #dafbe1; color: var(--ok); } .badge.warn { background: #fff8c5; color: var(--warn); } .badge.bad { background: #ffebe9; color: var(--bad); }
 .alert { padding: 12px; border-radius: 6px; margin-bottom: 12px; border: 1px solid; }
-.alert.error { background: #ffebe9; border-color: #ff8182; } .alert.ok { background: #dafbe1; border-color: #4ac26b; } .alert.info { background: #ddf4ff; border-color: #54aeff; }
+.alert.warn { background: #fff8c5; border-color: #d4a72c; } .alert.error { background: #ffebe9; border-color: #ff8182; } .alert.ok { background: #dafbe1; border-color: #4ac26b; } .alert.info { background: #ddf4ff; border-color: #54aeff; }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
 .tabs button[aria-selected="false"] { background: #fff; color: var(--brand); }
 .muted { color: var(--muted); }
 @media (max-width: 640px) { main { padding: 8px; } .card { padding: 12px; } th, td { padding: 6px; } }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.check { display: flex; gap: 8px; align-items: center; }
+.check input[type='checkbox'] { width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0; flex: none; }
+.codes { columns: 2; list-style: none; padding: 0; margin: 8px 0 0; } .codes li { margin: 2px 0; }
+button.link { background: none; border: none; padding: 0; color: #0969da; text-decoration: underline; cursor: pointer; width: auto; font: inherit; }

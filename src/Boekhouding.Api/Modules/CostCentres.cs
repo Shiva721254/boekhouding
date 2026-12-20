@@ -10,7 +10,7 @@ public sealed record CostCentrePatch(string? Name, bool? IsActive, bool? MakeDef
 
 /// <summary>
 /// Kostenplaatsen: management labels on revenue and expense lines (one ledger, one VAT return, results
-/// per project). The database requires one on every result line (migration 004); documents that name
+/// per project). The database requires one on every result line (migration 016); documents that name
 /// none get the workspace default.
 /// </summary>
 public static partial class CostCentres

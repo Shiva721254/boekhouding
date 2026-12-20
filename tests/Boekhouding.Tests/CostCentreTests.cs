@@ -4,7 +4,7 @@ using Npgsql;
 namespace Boekhouding.Tests;
 
 /// <summary>
-/// Kostenplaatsen (migration 004): one ledger, results per project. Expected figures are derived by hand:
+/// Kostenplaatsen (migration 016): one ledger, results per project. Expected figures are derived by hand:
 ///  invoice  10 x 100.00 @21% on ASSIST + 2 x 250.00 @21% on WEB  -> net 1,500.00, VAT 315.00, gross 1,815.00
 ///           8000 C 1,000.00 [ASSIST], 8000 C 500.00 [WEB], 1810 C 315.00, 1300 D 1,815.00
 ///  bill     net 40.00 @21% on ASSIST                              -> 4700 D 40.00 [ASSIST], 1820 D 8.40, 1600 C 48.40
@@ -176,5 +176,48 @@ public class CostCentreTests : IAsyncLifetime
         var ex2 = await Assert.ThrowsAsync<PostgresException>(() => Dapper.SqlMapper.ExecuteAsync(conn,
             "delete from cost_centre where workspace_id=@ws::uuid", new { ws = c.WorkspaceId }));
         Assert.Contains("append-only", ex2.MessageText);
+    }
+
+    /// <summary>
+    /// Kostenplaatsen together with partial credit notes (005) and the year-end close (008), which were built on separate branches.
+    ///  invoice  10 x 100.00 [ASSIST] + 2 x 250.00 [WEB], credit 1 x 250.00 of line 2 -> credit line on WEB
+    ///  revenue 2025: ASSIST 1,000.00, WEB 250.00 -> close: 8000 D 1,000.00 [ASSIST], 8000 D 250.00 [WEB], 0900 C 1,250.00
+    ///  reopen mirrors the close, kostenplaatsen included.
+    /// </summary>
+    [Fact]
+    public async Task Partial_credit_and_year_end_close_keep_the_cost_centre()
+    {
+        var c = await Client.NewOwner(f, "kpye");
+        Assert.True((await c.Post("/fiscal-years", new { year = 2025 }, false)).Code is 200 or 201);
+        await NewCostCentre(c, "ASSIST", "Shiva Assist");
+        await NewCostCentre(c, "WEB", "Websites");
+        var d = await c.Post("/sales-invoices", new
+        {
+            customerId = await c.Customer(), invoiceDate = "2025-11-03", supplyDate = "2025-11-01",
+            lines = new object[]
+            {
+                new { description = "Assist-licentie", quantity = "10", unitPrice = "100.00", vatCode = "NL_HIGH_21", costCentre = "ASSIST" },
+                new { description = "Website-onderhoud", quantity = "2", unitPrice = "250.00", vatCode = "NL_HIGH_21", costCentre = "WEB" },
+            },
+        }, false);
+        Assert.True(d.Code == 201, d.Body?.ToJsonString());
+        Assert.Equal(200, (await c.Post($"/sales-invoices/{d.S("id")}/issue")).Code);
+
+        var cn = await c.Post($"/sales-invoices/{d.S("id")}/credit", new { date = "2025-11-20", reason = "1 maand niet geleverd", lines = new[] { new { lineNo = 2, quantity = "1" } } });
+        Assert.True(cn.Code == 200, cn.Body?.ToJsonString());
+        Assert.Equal("WEB", (await c.Get($"/sales-invoices/{cn.S("id")}")).S("lines.0.cost_centre"));
+        Assert.Equal(new List<string> { "1300 D0.00 C302.50 -", "1810 D52.50 C0.00 -", "8000 D250.00 C0.00 WEB" }, await Lines(c, cn.S("journalEntryId")));
+
+        var closed = await c.Post("/fiscal-years/2025/close");
+        Assert.True(closed.Code == 201, closed.Body?.ToJsonString());
+        Assert.Equal(new List<string> { "0900 D0.00 C1250.00 -", "8000 D1000.00 C0.00 ASSIST", "8000 D250.00 C0.00 WEB" }, await Lines(c, closed.S("journalEntryId")));
+        // The closing entry is not a result: the report per kostenplaats still shows the year's figures.
+        var byCc = (await c.Get("/reports/profit-and-loss-by-cost-centre?from=2025-01-01&to=2025-12-31")).Body!.ToJsonString();
+        Assert.Contains("1000.00", byCc);
+        Assert.Contains("250.00", byCc);
+
+        var reopened = await c.Post("/fiscal-years/2025/reopen", new { reason = "Correctie kostenplaats" }, false);
+        Assert.True(reopened.Code == 200, reopened.Body?.ToJsonString());
+        Assert.Equal(new List<string> { "0900 D1250.00 C0.00 -", "8000 D0.00 C1000.00 ASSIST", "8000 D0.00 C250.00 WEB" }, await Lines(c, reopened.S("reversalEntryId")));
     }
 }

@@ -41,4 +41,5 @@ export function toDecimal(s: string): string {
   return t;
 }
 
-export const today = () => new Date().toISOString().slice(0, 10);
+// The Dutch calendar date (yyyy-mm-dd). toISOString() would give the UTC date, which is still "yesterday" between 00:00 and 01:00/02:00 in the Netherlands.
+export const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());

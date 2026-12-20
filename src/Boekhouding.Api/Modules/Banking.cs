@@ -169,13 +169,19 @@ public static class Banking
         var item = await c.QuerySingleOrDefaultAsync("select * from bank_item where workspace_id=@ws and id=@itemId", new { ws = ctx.WorkspaceId, itemId })
             ?? throw AppError.NotFound("Banktransactie niet gevonden");
         decimal amount = item.amount;
-        if (amount <= 0 || (string)item.review_status != "posted") return Array.Empty<object>();
+        if ((string)item.review_status != "posted") return Array.Empty<object>();
+        if (amount < 0)
+        {
+            List<object> bills = await Payables.Suggest(ctx, item);
+            List<object> refunds = await Refunds.Suggest(ctx, item);
+            return bills.Concat(refunds).OrderByDescending(x => (int)x.GetType().GetProperty("score")!.GetValue(x)!).Take(5).ToList();
+        }
         var open = await c.QueryAsync(
             $"""
             select i.id, i.number, i.gross_total, p.name as customer_name, o.outstanding
               from sales_invoice i join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
               join ({Sales.OutstandingSql}) o on o.id=i.id
-             where i.status='issued' and i.kind='invoice' and o.outstanding > 0
+             where i.status='issued' and i.kind in ('invoice','opening_item') and o.outstanding > 0
             """, new { ws = ctx.WorkspaceId });
         var unallocated = amount - (decimal)item.allocated_total;
         var text = $"{(string)item.description} {(string)item.bank_reference}".ToLowerInvariant();
@@ -192,7 +198,7 @@ public static class Banking
             if (score == 0) continue;
             list.Add((score, new
             {
-                invoiceId = (Guid)inv.id, number, customerName = (string)inv.customer_name, outstanding = Money.Str(outst), score,
+                kind = "invoice", invoiceId = (Guid)inv.id, number, customerName = (string)inv.customer_name, outstanding = Money.Str(outst), score,
                 confidence = score >= 70 ? "hoog" : score >= 30 ? "middel" : "laag", reasons, proposedAmount = Money.Str(Math.Min(outst, unallocated)),
             }));
         }
@@ -236,7 +242,7 @@ public static class Banking
             foreach (var (invoiceId, amt) in parts)
             {
                 var inv = invs[invoiceId];
-                if ((string)inv.status != "issued" || (string)inv.kind != "invoice") throw AppError.Conflict("NOT_ALLOCATABLE", "Alleen uitgereikte facturen kunnen worden betaald.");
+                if ((string)inv.status != "issued" || (string)inv.kind is not ("invoice" or "opening_item")) throw AppError.Conflict("NOT_ALLOCATABLE", "Alleen uitgereikte facturen kunnen worden betaald.");
                 if (amt > outstanding[invoiceId])
                     throw AppError.Conflict("EXCEEDS_OUTSTANDING", $"Factuur {(string)inv.number} heeft nog {Money.Str(outstanding[invoiceId])} open; het restant blijft op kruisposten staan.",
                         new { invoiceId, outstanding = Money.Str(outstanding[invoiceId]) });

@@ -1,0 +1,32 @@
+{
+  "_source": "R-INV-3. Belastingdienst, 'Facturen maken': 'U verstuurt de factuur uiterlijk op de 15e dag van de maand die volgt op de maand waarin u hebt geleverd.' Derived by hand before implementation.",
+  "_rules": [
+    "deadline = the 15th of the month after the month of the supply date",
+    "the moment that counts is the later of the invoice date and the day the invoice is issued (Europe/Amsterdam): a back-dated invoice is still sent late",
+    "draft: 'late' if that moment is after the deadline; 'soon' if 0-5 days are left; otherwise 'ok'",
+    "issued: 'late' if issued after the deadline, otherwise 'on_time'",
+    "a late invoice is still issued (the obligation to invoice remains); the API returns a warning and the audit log records the days late",
+    "credit notes and opening items get no deadline"
+  ],
+  "deadlines": [
+    ["2026-03-10", "2026-04-15"],
+    ["2026-03-31", "2026-04-15"],
+    ["2026-01-31", "2026-02-15"],
+    ["2026-12-05", "2027-01-15"],
+    ["2026-04-15", "2026-05-15"]
+  ],
+  "states": [
+    { "case": "draft, 6 days left", "status": "draft", "supplyDate": "2026-03-10", "invoiceDate": "2026-03-12", "asOf": "2026-04-09", "state": "ok", "deadline": "2026-04-15", "daysLeft": 6, "daysLate": 0 },
+    { "case": "draft, 5 days left", "status": "draft", "supplyDate": "2026-03-10", "invoiceDate": "2026-03-12", "asOf": "2026-04-10", "state": "soon", "deadline": "2026-04-15", "daysLeft": 5, "daysLate": 0 },
+    { "case": "draft, last day", "status": "draft", "supplyDate": "2026-03-10", "invoiceDate": "2026-03-12", "asOf": "2026-04-15", "state": "soon", "deadline": "2026-04-15", "daysLeft": 0, "daysLate": 0 },
+    { "case": "draft, one day late", "status": "draft", "supplyDate": "2026-03-10", "invoiceDate": "2026-03-12", "asOf": "2026-04-16", "state": "late", "deadline": "2026-04-15", "daysLeft": 0, "daysLate": 1 },
+    { "case": "draft, invoice date after the deadline", "status": "draft", "supplyDate": "2026-03-10", "invoiceDate": "2026-04-20", "asOf": "2026-04-01", "state": "late", "deadline": "2026-04-15", "daysLeft": 0, "daysLate": 5 },
+    { "case": "issued on the last day", "status": "issued", "supplyDate": "2026-03-10", "invoiceDate": "2026-03-12", "issuedOn": "2026-04-15", "state": "on_time", "deadline": "2026-04-15", "daysLeft": 0, "daysLate": 0 },
+    { "case": "issued late, back-dated", "status": "issued", "supplyDate": "2026-03-10", "invoiceDate": "2026-03-12", "issuedOn": "2026-04-20", "state": "late", "deadline": "2026-04-15", "daysLeft": 0, "daysLate": 5 }
+  ],
+  "apiScenario": {
+    "_note": "Dates relative to today (Europe/Amsterdam), so the test stays valid over time. supply = first day of the month two months back => deadline = the 15th of last month, which is always before today.",
+    "lateIssue": { "warningCode": "LATE_INVOICE", "auditAction": "invoice.issued", "auditField": "daysLate" },
+    "onTimeIssue": { "supplyDate": "today", "warnings": 0 }
+  }
+}

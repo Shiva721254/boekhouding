@@ -43,10 +43,10 @@ All sources were checked on **2026-12-09**. "Product status" says what the code 
 |---|---|---|---|
 | R-INV-1 | An invoice must state: full name and address of both parties; the seller's VAT ID; the KVK number (if registered); the issue date; an invoice number; the type and quantity of goods or the type and scope of services; the supply date (or prepayment date); the amount excluding VAT; the VAT rate; the VAT amount. | [Belastingdienst – Factuureisen](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken/factuureisen/factuureisen) | **Enforced.** Issuing runs a checklist of particulars and returns 422 with Dutch problems. Tested in `Issue_requires_mandatory_particulars`. |
 | R-INV-2 | Invoice numbers are unique and sequential (a series per prefix is allowed). | Same source (invoice number). The sequential rule is general Belastingdienst guidance. | **Enforced.** A gapless series with a row lock assigns the number only when the invoice is issued. A posting that fails does not use up a number. Tested in `Parallel_issuance_…` and `Closed_periods_…`. |
-| R-INV-3 | Send the invoice no later than the 15th day of the month after the supply. | [Belastingdienst – Facturen maken](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken) | **Not enforced.** Planned as a warning in milestone E. |
+| R-INV-3 | Send the invoice no later than the 15th day of the month after the supply. | [Belastingdienst – Facturen maken](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken) | **Warning, not a block** (a late invoice must still be sent). Deadline = 15th of the month after the supply date, compared with the later of the invoice date and the Dutch issue date. Drafts show *ok / soon (≤ 5 days) / late*; issuing late returns `LATE_INVOICE` and the audit event records `daysLate`. Not covered: advance-payment invoices (no supply date yet), credit notes, opening items. |
 | R-INV-4 | Round the VAT amount arithmetically to 2 decimals (0.005 rounds up). Round either per item/line or on the total. Do not mix the two methods. Apply the chosen method consistently. | [Belastingdienst – Btw-bedrag afronden](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken/btw-bedrag_afronden) | **Enforced.** `MidpointRounding.AwayFromZero`. The method is set once per workspace (`per_invoice` or `per_line`) and cannot be changed through the API. It is frozen on each issued invoice. A credit note reuses the original's method. |
-| R-INV-5 | An issued invoice is not changed. Corrections go through a credit note. | Belastingdienst invoice rules and bookkeeping practice | **Enforced in the DB.** A trigger blocks updates to issued invoices and their lines. A full credit note is supported. A partial credit note is not yet supported. |
-| R-REC-1 | Keep the basic records (general ledger, debtors, creditors, purchases, sales) for 7 years. Keep real estate and OSS/IOSS records for 10 years. The period starts when a record stops being current. | [Belastingdienst – Administratie bewaren](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/administratie_bewaren) | **Partly met.** Records are append-only and nothing is ever deleted. Retention and erasure jobs are not built, so this is open decision D-REC-1. |
+| R-INV-5 | An issued invoice is not changed. Corrections go through a credit note. A document that amends an invoice must refer specifically and unambiguously to the original invoice, and is treated as an invoice itself. | [EU VAT Directive 2006/112/EC art. 219](https://www.legislation.gov.uk/eudr/2006/112/article/219/adopted/data.html) (checked 2026-12-09); Belastingdienst invoice rules | **Enforced.** A DB trigger freezes issued invoices. Credit notes are whole or partial (per line and quantity). Each one has its own number in the series, a reference to the original number (snapshot and PDF), and a link from each credit line to the original line. A credit above what is still owed needs an explicit refund confirmation. The invoice then shows *te restitueren* until an outgoing bank payment is linked as a refund. The closing credit takes the VAT rounding remainder, so the VAT nets to zero. |
+| R-REC-1 | Keep the basic records (general ledger, debtors, creditors, purchases, sales) for 7 years. Keep real estate and OSS/IOSS records for 10 years. The period starts when a record stops being current. | [Belastingdienst – Administratie bewaren](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/administratie_bewaren) | **Met (D-REC-1, decided 2026-12-11).** The daily `retention` job erases a case from 1 January of (last posting year + 7, or + 10 when an owner-marked real-estate account is involved) + 1, only when it is settled and its year is closed. Erasure removes personal data and content (snapshot, PDF, descriptions, bank counterparty, raw bank file, audit details, party details); amounts, accounts, dates and VAT facts stay. A legal hold stops it. Fixture `retention.expected.json`. |
 
 ### 3.2 VAT return
 
@@ -94,10 +94,19 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Import bank row (payment) | 1090 Kruisposten | 1000 Bank |
 | Allocate receipt to invoice | 1090 Kruisposten | 1300 Debiteuren |
 | Reverse allocation | 1300 Debiteuren | 1090 Kruisposten (`reverses_entry_id` links back) |
+| Pay purchase bill (outgoing bank row) | 1600 Crediteuren | 1090 Kruisposten |
+| Reverse bill payment | 1090 Kruisposten | 1600 Crediteuren (`reverses_entry_id` links back) |
+| Refund to customer (outgoing bank row, after a credit note on a paid invoice) | 1300 Debiteuren | 1090 Kruisposten |
+| Reverse refund | 1090 Kruisposten | 1300 Debiteuren (`reverses_entry_id` links back) |
 | Post purchase bill | expense (4xxx), 1820 Voorbelasting | 1600 Crediteuren |
-| Credit note | mirror of the invoice (negative quantities) | |
+| Opening open item, customer (from the old system, no VAT) | 1300 Debiteuren | 0990 Tussenrekening beginbalans |
+| Opening open item, supplier (no VAT) | 0990 Tussenrekening beginbalans | 1600 Crediteuren |
+| Opening balance (other balance accounts; 1300/1600/1090 refused) | assets, 0990 if it has a credit balance | equity, liabilities; 0990 if it has a debit balance |
+| Year-end close (last day of the year; ignored by the P&L report) | each revenue account; 0900 if a loss | each expense account; 0900 Resultaat lopend boekjaar if a profit |
+| Reopen a closed year (owner, with reason) | mirror of the closing entry (`reverses_entry_id`) | |
+| Credit note (whole or partial) | mirror of the credited lines (negative quantities, original price, VAT code and rounding) | |
 
-**Kostenplaatsen (migration 004).** One workspace is one ledger and one VAT return. Projects are kostenplaatsen: a label on revenue (8xxx) and expense (4xxx) lines only. An invoice posts revenue per VAT group *and* kostenplaats (the group base is the sum of line nets, so the split is exact and the VAT is unchanged). A bill posts its expense line on the chosen kostenplaats. A document line without one gets the workspace default (`ALG Algemeen` on signup and on upgrade). A credit note copies the kostenplaatsen of the original lines. Lines posted before 004 have none and show as "zonder kostenplaats" in `GET /reports/profit-and-loss-by-cost-centre`.
+**Kostenplaatsen (migration 016).** One workspace is one ledger and one VAT return. Projects are kostenplaatsen: a label on revenue (8xxx) and expense (4xxx) lines only. An invoice posts revenue per VAT group *and* kostenplaats (the group base is the sum of line nets, so the split is exact and the VAT is unchanged). A bill posts its expense line on the chosen kostenplaats. A document line without one gets the workspace default (`ALG Algemeen` on signup and on upgrade). A credit note copies the kostenplaatsen of the original lines. Lines posted before 016 have none and show as "zonder kostenplaats" in `GET /reports/profit-and-loss-by-cost-centre`.
 
 **Why a clearing account?** The bank row is booked the moment it is imported, so the bank ledger always equals the statement, whether the row has been matched yet or not. Matching only moves money from 1090 to 1300. Reversing a match moves it back. The statement row itself is never touched, which is how the slice requirement "statement row and audit preserved" is met.
 
@@ -107,7 +116,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 |---|---|---|
 | D01 | .NET 10 + PostgreSQL + Vue 3 (**confirmed** by the owner on 2026-12-09 after a brief switch to TypeScript) | Matches v1.0. The `decimal` type and strong typing suit accounting code. .NET 10 is an LTS release. |
 | D02 | SQL-first migrations (embedded `Migrations/NNN_*.sql`, recorded in `schema_migration`) + Dapper. **EF Core is not used.** | The key guarantees (append-only, balanced entries, closed periods, issued-invoice immutability) must hold for *any* writer: a bug, a script or an admin console. Triggers give that. With SQL-first migrations, the migration file *is* the reviewed contract. Dapper keeps each query visible and reviewable. **Cost:** more SQL to write by hand, and no change tracking. |
-| D03 | Cookie session (`bk_sid`, HttpOnly, SameSite=Strict, Secure outside dev) + CSRF header. Only the SHA-256 hash of the token is stored. Passwords use PBKDF2-SHA256 with 210k iterations. | Simple and safe for a first-party SPA. Moving to ASP.NET Core Identity with MFA is open decision D-SEC-1. |
+| D03 | Cookie session (`bk_sid`, HttpOnly, SameSite=Strict, Secure outside dev) + CSRF header. Only the SHA-256 hash of the token is stored. Passwords use PBKDF2-SHA256 with 210k iterations. | Simple and safe for a first-party SPA. Two-step login (TOTP, RFC 6238) is **required for everyone** (D-SEC-1, `Auth:MfaRequired`, default on): a user without it who gives the right password gets a session that can only reach `/me`, the set-up endpoints and logout (403 `MFA_SETUP_REQUIRED` for everything else, checked per request); turning it off becomes a reset for a new phone that limits the session again. With it set up: the password step gives a 5-minute challenge with 5 attempts instead of a session; codes are accepted once (replay protection, ±1 step drift); 10 single-use recovery codes stored as SHA-256 hashes; the secret is encrypted with ASP.NET Core Data Protection (`DataProtection:KeysPath`). Login rate limiting: 10 failed passwords per e-mail address (also unknown addresses), 100 per client IP and 10 wrong MFA codes per user within 15 minutes lock that key for 15 minutes (429); counters live in PostgreSQL with hashed keys, and are checked before the password is hashed. Not built: an owner reset for a member who lost phone and recovery codes, and forwarded-header configuration for a reverse proxy (needed so the IP limit sees the real client). |
 | D04 | Idempotency-Key is required on every financial command. The key is stored in the same transaction as the work, with an advisory lock per key. A replay returns the **byte-identical** response. | A network retry must never post twice. Tested with 8 parallel retries. |
 | D05 | Invoice PDF is rendered once at issue time, from the frozen snapshot, and stored with its hash. | The document the customer received can be reproduced exactly. |
 
@@ -120,9 +129,11 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Issued invoices are frozen | Trigger on sales_invoice and its lines | same, plus `Issued_invoices_are_frozen_…` |
 | No posting into a closed or locked period | Period trigger, and `FOR SHARE` on the period row during posting | `Closed_periods_block_…` |
 | Periods do not overlap | `btree_gist` exclusion constraint | schema |
+| Allocations and bill payments cannot be edited or deleted (only reversed once) | `allocation_guard` / `bill_payment_guard` triggers (migration 004) | `Database_refuses_changes_to_payments_and_allocations` |
 | Allocations ≤ bank amount, ≤ invoice outstanding | `check allocated_total ≤ |amount|`, and row locks (bank item first, then invoices by id) | both `Competing_allocations_…` tests |
 | Gapless invoice numbers | `number_series … FOR UPDATE`, number assigned inside the posting transaction | `Parallel_issuance_…` (15 concurrent) |
 | Tenant isolation | `workspace_id` in every query, and the route filter returns 404 | `Another_workspace_cannot_…` |
+| Tenant isolation, second layer | Row-level security (migration 011): workspace requests run as role `boekhouding_app` with `app.workspace_id` set (`Db.ForWorkspace`); the `workspace_isolation` policy on all tenant tables (23 since migration 016) hides and refuses other workspaces' rows | `RowLevelSecurityTests` (queries without a workspace filter; a schema guard that fails when a new tenant table lacks RLS; a check that API requests really run as the role) |
 | Every revenue/expense line has a kostenplaats; balance-sheet lines never have one | `check_line_cost_centre` trigger (P0004), composite FK to `cost_centre`; the default kostenplaats cannot be deactivated (P0005); cost centres are never deleted | `Database_requires_a_cost_centre_…`, `Cost_centre_rules_…` |
 
 ## 6. Operations
@@ -130,6 +141,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 - **Startup:** the API applies pending migrations at start (`Database:MigrateOnStartup`). It can also be run once with `--migrate-only`.
 - **Migrations are forward-only.** Each migration must keep existing data valid. This is tested by applying `001` alone, inserting data, then upgrading.
 - **Backup:** `pg_dump -Fc`. **Restore:** `pg_restore` into an empty database. The test restores a dump and compares every report, the invoice state, the PDF hash and every document's SHA-256, and checks that the triggers still refuse edits after the restore.
+- **Background jobs** (migration 012, `Modules/Jobs.cs`): a hosted service in the web process runs idempotent jobs, each under a PostgreSQL advisory lock so only one instance runs a job at a time. `pdf_retry` (every 5 min) creates invoice PDFs that failed at issue time, as the issuing user under RLS, with exponential backoff (2^n minutes, max a day) and at most 10 attempts; the last error stays in `pdf_retry`. `cleanup` (hourly) removes expired sessions, MFA challenges, old login counters, unfinished MFA set-ups and job runs older than 30 days; financial records are never deleted by it. `retention` (daily, migration 013, `Modules/Retention.cs`) erases personal data and content after the retention period (see R-REC-1); the append-only triggers allow exactly those columns, and only when `boekhouding.retention_erase` is on and the role is not `boekhouding_app`, so no API request can use this path. Every run is logged in `job_run`. Settings: `Jobs:*`.
 - **Accountant export:** CSV files (grootboek, proefbalans, openstaande posten, btw) and `manifest.json` with SHA-256 hashes. All files are read in one REPEATABLE READ snapshot, and a guard prevents formula injection.
 
 ## 7. Milestones
@@ -137,23 +149,24 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | | Scope | Status |
 |---|---|---|
 | A | Foundation: workspaces, auth, roles, chart of accounts, fiscal year and periods, ledger posting path, audit | **Done** |
-| B | Sales: customers, drafts, issuing with particulars check, PDF, credit note, VAT treatments gate | **Done** (full credit notes only) |
-| C | Purchases: receipt upload (sniffed type, 10 MB limit), bills with VAT check, duplicate detection | **Done** (bill *payment* allocation not yet built) |
+| B | Sales: customers, drafts, issuing with particulars check, PDF, full and partial credit notes, VAT treatments gate | **Done** |
+| C | Purchases: receipt upload (sniffed type, 10 MB limit), bills with VAT check, duplicate detection, supplier payments | **Done** |
 | D | Bank: CSV import with duplicate handling, explainable suggestions, allocation and reversal, reconciliation, reports, export | **Done and verified end to end** |
-| E | Reliability and compliance: partial credit notes, supplier payments, opening open items, R-INV-3 warning, year-end close, job runner, retention (D-REC-1), RLS as a second layer, MFA | Planned |
+| E | Reliability and compliance: ~~supplier payments~~ (done), ~~partial credit notes~~ (done), ~~refunds~~ (done), ~~opening open items~~ (done), ~~R-INV-3 warning~~ (done), ~~year-end close~~ (done), ~~MFA~~ (done, required for everyone), ~~login rate limiting~~ (done), ~~RLS as a second layer~~ (done), ~~job runner~~ (done), ~~retention (D-REC-1)~~ (done) | Done |
 | F | Launch readiness: bookkeeper review of the fixtures, external security review, hosting and subprocessors (DPA), pricing, real bank feed (PSD2), and authorization before any real data | Planned. **Needs owner authorization.** |
 
 ## 8. Verification
 
 The expected results are **derived by hand** from the posting rules in `tests/fixtures/slice.expected.json` *before* any code is run, and the code is then tested against them. A second reviewer should receive only §3, §4.1 and the scenario, derive the numbers independently, and compare them with the fixture.
 
-| Suite | Count | Result (2026-12-09) |
+| Suite | Count | Result (2026-12-10) |
 |---|---|---|
 | Domain (money, VAT, CSV, export, PDF, file sniffing) | 27 | pass |
 | Slice scenario (€1,210 → €484 → €726 → reversal → €1,210, reports) | 1 | pass |
 | Safety (idempotency, concurrency, duplicates, isolation, roles, periods, immutability, VAT gates, uploads) | 20 | pass |
 | Operations (migration on existing data, backup and restore) | 2 | pass |
-| Browser (Playwright, Chrome, Dutch UI) | 2 | pass |
+| Supplier payments, credit notes, refunds, opening items, invoice deadline, year-end close, MFA, login rate limiting, row-level security, background jobs, retention, mandatory MFA | 41 | pass |
+| Browser (Playwright, Chrome, Dutch UI) | 10 | pass |
 
 **Defect found by the new tests:** an idempotent replay returned the same JSON with a *different key order*, because `jsonb` normalizes keys. Fixed in migration `003_idempotency_exact_replay.sql` (column changed to `json`).
 
@@ -169,8 +182,8 @@ The expected results are **derived by hand** from the posting rules in `tests/fi
 |---|---|---|---|
 | D-COA-1 | Map the chart of accounts to RGS (Referentie Grootboekschema) now, or at milestone E? | Owner + bookkeeper | Map at E. Keep the current codes stable. |
 | D-VAT-3 | Whole-euro rounding on the return: confirm the official rule and direction | Bookkeeper | Confirm before anything is filed |
-| D-REC-1 | Retention and erasure policy (7 and 10 years, GDPR) | Owner | Never delete within the retention period. Pseudonymize afterwards. |
-| D-SEC-1 | ASP.NET Identity with MFA before any real users | Owner | Yes, before F |
+| D-REC-1 | Retention and erasure policy (7 and 10 years, GDPR) | Owner | **Decided 2026-12-11:** 7 years, 10 for real estate, then automatic erasure of personal data and content; amounts stay. |
+| D-SEC-1 | Make two-step login mandatory (for owners, or for every member of a workspace) before any real users | Owner | **Decided 2026-12-12:** required for everyone, set up at first login. |
 | D-HOST-1 | Hosting region and subprocessors | Owner | EU region, with a DPA in place |
 | D-BIZ-1 | Pricing and whether prices are shown including VAT | Owner | Show prices including VAT to sole traders |
 | D-BANK-1 | Bank connectivity: CSV only, or a PSD2 provider | Owner | CSV until F. Live connections need authorization. |

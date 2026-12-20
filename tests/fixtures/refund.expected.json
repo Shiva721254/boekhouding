@@ -1,0 +1,22 @@
+{
+  "_comment": "Refunds. Derived by hand BEFORE implementation. A credit note on an invoice that is already paid makes the customer's balance negative (we owe them); an outgoing bank payment linked as a refund brings it back to zero. Do not regenerate from code output.",
+  "invoice": { "quantity": "10", "unitPrice": "100.00", "vatCode": "NL_HIGH_21", "number": "2026-0001", "gross": "1210.00" },
+  "receipt": { "row": "16-03-2026;1210,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling factuur 2026-0001;REF-R-1", "statusAfter": "betaald" },
+  "creditWithoutRefundFlag": { "lines": [{ "lineNo": 1, "quantity": "2" }], "code": "CREDIT_EXCEEDS_OUTSTANDING" },
+  "credit": { "date": "2026-03-18", "lines": [{ "lineNo": 1, "quantity": "2" }], "refund": true, "number": "2026-0002", "gross": "-242.00",
+              "outstandingAfter": "-242.00", "statusAfter": "te restitueren", "receivables": "-242.00" },
+  "outgoing": { "row": "20-03-2026;-242,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Terugbetaling creditnota 2026-0002;REF-R-2" },
+  "suggestion": { "kind": "refund", "number": "2026-0001", "proposedAmount": "242.00" },
+  "tooMuch": { "amount": "250.00", "code": "ALLOCATION_EXCEEDS" },
+  "notOwed": { "code": "NOTHING_TO_REFUND" },
+  "journals": {
+    "outgoingImport": [["1000", "0.00", "242.00"], ["1090", "242.00", "0.00"]],
+    "refund":         [["1090", "0.00", "242.00"], ["1300", "242.00", "0.00"]],
+    "refundReversal": [["1090", "242.00", "0.00"], ["1300", "0.00", "242.00"]]
+  },
+  "afterRefund":   { "outstanding": "0.00", "status": "betaald", "receivables": "0.00", "clearing": "0.00", "bank": "968.00", "itemState": "matched" },
+  "afterReversal": { "outstanding": "-242.00", "status": "te restitueren", "receivables": "-242.00", "clearing": "242.00", "bank": "968.00", "itemState": "unmatched" },
+  "trialBalanceMarch": { "debit": "4598.00", "credit": "4598.00" },
+  "vatMarch1a": { "base": "800.00", "vat": "168.00" },
+  "balanceSheet20260331": { "assets": "968.00", "liabilities": "168.00", "equityIncludingResult": "800.00" }
+}

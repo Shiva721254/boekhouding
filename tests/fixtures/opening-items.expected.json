@@ -1,0 +1,23 @@
+{
+  "_comment": "Opening open items when switching from another system. Derived by hand BEFORE implementation. Open items post against 0990 Tussenrekening beginbalans (opening suspense); the regular opening balance clears it. No VAT: it was declared in the old system. Do not regenerate from code output.",
+  "openingDate": "2026-01-01",
+  "customerItem": { "number": "F-2025-117", "invoiceDate": "2025-12-15", "dueDate": "2026-01-14", "amount": "605.00",
+                    "journal": [["0990", "0.00", "605.00"], ["1300", "605.00", "0.00"]] },
+  "supplierItem": { "reference": "INK-9931", "billDate": "2025-12-20", "dueDate": "2026-01-19", "amount": "242.00",
+                    "journal": [["0990", "242.00", "0.00"], ["1600", "0.00", "242.00"]] },
+  "duplicateCode": "DUPLICATE_OPENING_ITEM",
+  "suspenseAfterItems": "-363.00",
+  "openingBalance": { "lines": [["1000", "1500.00", "0.00"], ["0990", "363.00", "0.00"], ["0500", "0.00", "1863.00"]], "suspenseAfter": "0.00" },
+  "blockedInOpeningBalance": { "account": "1300", "status": 422 },
+  "ageing20260105": { "total": "605.00", "bucket": "niet vervallen" },
+  "ageing20260120": { "total": "605.00", "bucket": "1-30 dagen" },
+  "status20260105": "openstaand",
+  "receipt": { "row": "10-01-2026;605,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling F-2025-117;REF-O-1",
+               "suggestion": { "kind": "invoice", "number": "F-2025-117", "confidence": "hoog" }, "statusAfter": "betaald" },
+  "payment": { "row": "12-01-2026;-242,00;NL00TEST0444444444;Kantoorartikelen Test;Betaling INK-9931;REF-O-2", "statusAfter": "betaald" },
+  "notCreditable": "NOT_CREDITABLE",
+  "noPdf": 409,
+  "trialBalanceJanuary": { "debit": "4404.00", "credit": "4404.00" },
+  "balanceSheet20260131": { "assets": "1863.00", "liabilities": "0.00", "equityIncludingResult": "1863.00" },
+  "vatJanuaryOutput": "0.00"
+}

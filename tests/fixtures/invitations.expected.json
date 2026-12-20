@@ -1,0 +1,35 @@
+{
+  "_comment": "Invitation-only accounts (owner decision 2026-12-12, security review S-7). Written by hand BEFORE implementation. Do not regenerate from code output.",
+  "rules": [
+    "Auth:OpenSignup defaults to false: POST /auth/signup without an invitation is refused",
+    "an operator invites a new business owner from the command line (--invite-owner <email>); accepting creates the user and a new workspace (the sign-up form, e-mail fixed by the invitation)",
+    "a workspace owner invites a bookkeeper or viewer by e-mail; a user that already exists is added at once, otherwise a link is returned once (the token is stored only as a SHA-256 hash)",
+    "a link works once, for 7 days, and only for the invited e-mail address; the owner can withdraw it",
+    "the link carries the token after '#', so it never reaches server logs",
+    "invitations of one workspace are protected by row-level security like other workspace data"
+  ],
+  "openSignupRefused": { "status": 403, "code": "SIGNUP_BY_INVITATION" },
+  "meta": { "openSignup": false },
+  "memberInvite": {
+    "input": { "email": "nieuwe-boekhouder@voorbeeld.test", "role": "bookkeeper" },
+    "status": 201, "added": false, "pathPrefix": "/#uitnodiging/", "expiresInDays": 7,
+    "lookup": { "kind": "member", "email": "nieuwe-boekhouder@voorbeeld.test", "role": "bookkeeper" },
+    "accept": { "displayName": "Noor Bakker", "password": "nieuw-wachtwoord-2026", "status": 201 },
+    "afterAccept": { "loginStatus": 200, "role": "bookkeeper" },
+    "secondAccept": { "status": 410, "code": "INVITATION_USED" }
+  },
+  "existingUserInvite": { "status": 201, "added": true, "role": "viewer" },
+  "roleOwnerRefused": { "status": 422 },
+  "bookkeeperMayNotInvite": { "status": 403 },
+  "withdrawn": { "lookup": { "status": 410, "code": "INVITATION_WITHDRAWN" } },
+  "expired": { "lookup": { "status": 410, "code": "INVITATION_EXPIRED" } },
+  "unknown": { "lookup": { "status": 404 } },
+  "ownerInvite": {
+    "email": "nieuwe-ondernemer@voorbeeld.test",
+    "lookup": { "kind": "owner" },
+    "acceptWithBusiness": { "status": 201, "role": "owner" },
+    "otherEmailIgnored": "the invited address is used, whatever e-mail the form sends"
+  },
+  "openInvitationsListed": 1,
+  "rlsTable": "invitation"
+}

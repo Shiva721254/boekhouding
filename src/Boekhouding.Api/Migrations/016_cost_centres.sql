@@ -1,4 +1,5 @@
--- 004: kostenplaatsen (cost centres). Expand-only: every existing row stays valid.
+-- 016: kostenplaatsen (cost centres). Expand-only: every existing row stays valid.
+-- (Written as 004 on main; renumbered to 016 when main and develop were reunited, so it runs after 004..015.)
 --
 -- A kostenplaats is a management label on result lines (revenue and expense). It never changes a
 -- VAT or balance-sheet figure; it answers "what does project X cost and earn?".
@@ -65,3 +66,12 @@ alter table sales_invoice_line add constraint sales_invoice_line_cost_centre_fk
 alter table purchase_bill add column cost_centre_id uuid;
 alter table purchase_bill add constraint purchase_bill_cost_centre_fk
   foreign key (workspace_id, cost_centre_id) references cost_centre (workspace_id, id);
+
+-- Row-level security, as for every tenant table since 011: workspace requests (role boekhouding_app) see and
+-- write only the cost centres of their own workspace.
+alter table cost_centre enable row level security;
+alter table cost_centre force row level security;
+create policy workspace_isolation on cost_centre
+  using (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid)
+  with check (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid);
+grant select, insert, update, delete on cost_centre to boekhouding_app;

@@ -1,0 +1,38 @@
+{
+  "_source": "Retention and erasure (owner decision D-REC-1, 2026-12-11), derived by hand before implementation. Workspace created with fiscalYear 2025; fiscal year 2025 is closed in the scenario, 2026 stays open.",
+  "_rules": [
+    "Belastingdienst (Administratie bewaren): keep the records 7 years; data on real estate (onroerende zaken) 10 years; the period starts when the data is no longer current (actualiteitswaarde vervalt).",
+    "A case is an issued sales invoice with its credit notes, receipt allocations and refunds; or a purchase bill with its payments. It is current while anything is still open, and its last date is the latest posting date of any of its journal entries.",
+    "Conservative counting: the period starts at the end of the fiscal year of that last date. A case with last year Y and retention N is erased from 1 January of Y + N + 1. Keeping longer than required is allowed, erasing earlier is not.",
+    "N is 10 when any journal line of the case is on an account the owner marked as real estate, otherwise 7.",
+    "Never erased: an open case (outstanding not 0), a case whose last year is not closed, any case while the workspace has a legal hold.",
+    "A bank item is erased when its own booking year and every case it is linked to are past retention; an unlinked bank item uses its booking year.",
+    "A customer or supplier is anonymised once every invoice or bill of that party is erased.",
+    "Erasing removes personal data and document content: invoice snapshot and PDF, line and entry descriptions, bank counterparty, IBAN, description and reference, the raw bank file, reversal reasons, audit details, and the party's name, address, email, KVK and VAT numbers. Amounts, accounts, dates and VAT facts stay, so every report and balance remains the same.",
+    "Erasing is idempotent: a second run on the same day erases nothing."
+  ],
+  "scenario": {
+    "caseA": { "customer": "Klant A Test B.V.", "invoiceDate": "2025-03-02", "net": "1000.00", "gross": "1210.00", "receipt": "20-03-2025;1210,00;NL00TEST0000000001;Klant A Test B.V.;Betaling factuur 2025-0001;REF-RET-A", "lastYear": 2025, "years": 7, "eraseFrom": "2033-01-01" },
+    "caseB": { "customer": "Klant B Test B.V.", "invoiceDate": "2025-11-03", "net": "500.00", "gross": "605.00", "receipt": "15-01-2026;605,00;NL00TEST0000000002;Klant B Test B.V.;Betaling factuur 2025-0002;REF-RET-B", "lastYear": 2026, "note": "paid in 2026, which is not closed: never erased in this scenario" },
+    "caseC": { "supplier": "Verhuurder Pand Test", "reference": "HUUR-2025-04", "billDate": "2025-04-10", "account": "4100", "net": "800.00", "gross": "968.00", "payment": "15-04-2025;-968,00;NL00TEST0000000003;Verhuurder Pand Test;Huur april;REF-RET-C", "realEstate": true, "lastYear": 2025, "years": 10, "eraseFrom": "2036-01-01" }
+  },
+  "runs": [
+    { "today": "2032-12-31", "hold": false, "erased": { "invoices": 0, "bills": 0, "bankItems": 0, "parties": 0 } },
+    { "today": "2033-01-01", "hold": false, "erased": { "invoices": 1, "bills": 0, "bankItems": 1, "parties": 1 }, "erasedCases": ["A"] },
+    { "today": "2033-01-01", "hold": false, "erased": { "invoices": 0, "bills": 0, "bankItems": 0, "parties": 0 }, "note": "second run the same day" },
+    { "today": "2036-01-01", "hold": true, "erased": { "invoices": 0, "bills": 0, "bankItems": 0, "parties": 0 }, "note": "legal hold stops everything" },
+    { "today": "2036-01-01", "hold": false, "erased": { "invoices": 0, "bills": 1, "bankItems": 1, "parties": 1 }, "erasedCases": ["C"] }
+  ],
+  "afterErasure": {
+    "placeholder": "Verwijderd: bewaartermijn verstreken",
+    "partyName": "Verwijderd (bewaartermijn verstreken)",
+    "trialBalance2025Unchanged": true,
+    "pdf": { "status": 410, "code": "ERASED" }
+  },
+  "settings": {
+    "holdNeedsReason": { "status": 422 },
+    "bookkeeperCannotChange": { "status": 403 },
+    "realEstateYears": 10,
+    "defaultYears": 7
+  }
+}

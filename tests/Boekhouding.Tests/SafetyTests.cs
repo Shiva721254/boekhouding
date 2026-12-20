@@ -290,7 +290,7 @@ public class SafetyTests : IAsyncLifetime
         var vat = await c.Get("/reports/vat?from=2026-03-01&to=2026-03-31");
         Assert.Equal("0.00", vat.S("outputVat"));
         Assert.True(vat.Path("reconciled")!.GetValue<bool>());
-        Assert.Equal("ALREADY_CREDITED", (await c.Post($"/sales-invoices/{inv.Id}/credit", new { date = "2026-03-10", reason = "nogmaals" })).S("code"));
+        Assert.Equal("NOTHING_TO_CREDIT", (await c.Post($"/sales-invoices/{inv.Id}/credit", new { date = "2026-03-10", reason = "nogmaals" })).S("code"));
     }
 
     // ------------------------------------------------------------ VAT gates, particulars, uploads, bills

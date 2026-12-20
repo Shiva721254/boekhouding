@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Boekhouding.Api.Domain;
@@ -39,8 +40,25 @@ public static class Api
         return Results.Json(r.Body, JsonOptions, statusCode: r.Status);
     }
 
+    /// <summary>What a session without two-step login may still do when it is required (D-SEC-1): set it up, or log out.</summary>
+    static readonly HashSet<string> MfaSetupPaths = ["/api/v1/me", "/api/v1/auth/mfa", "/api/v1/auth/mfa/setup", "/api/v1/auth/mfa/enable", "/api/v1/auth/logout", "/api/v1/health"];
+
+    /// <summary>
+    /// Scripts, data and frames only from this origin. Inline styles stay allowed because Vue may render static template
+    /// parts (with style attributes) as HTML; inline scripts are not allowed.
+    /// </summary>
+    public const string ContentSecurityPolicy =
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
+        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+
+    /// <summary>Constant-time comparison, so the CSRF token cannot be guessed byte by byte from response times.</summary>
+    static bool SameToken(string? given, string expected) =>
+        given is not null && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+            System.Text.Encoding.UTF8.GetBytes(given), System.Text.Encoding.UTF8.GetBytes(expected));
+
     public static void UseApiMiddleware(this WebApplication app, Db db, bool secureCookies)
     {
+        var mfaRequired = app.Configuration.GetValue("Auth:MfaRequired", true);
         app.Use(async (h, next) =>
         {
             var incoming = h.Request.Headers["X-Correlation-Id"].FirstOrDefault();
@@ -50,6 +68,11 @@ public static class Api
             h.Response.Headers["X-Content-Type-Options"] = "nosniff";
             h.Response.Headers["Referrer-Policy"] = "same-origin";
             h.Response.Headers["X-Frame-Options"] = "DENY";
+            h.Response.Headers["Content-Security-Policy"] = ContentSecurityPolicy;
+            h.Response.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()";
+            h.Response.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
+            // Only over HTTPS (secure cookies): tells browsers to never use plain HTTP for this host again.
+            if (secureCookies) h.Response.Headers["Strict-Transport-Security"] = "max-age=31536000";
             try
             {
                 if (h.Request.Path.StartsWithSegments("/api"))
@@ -58,12 +81,16 @@ public static class Api
                     var session = await Identity.SessionFor(db, h.Request.Cookies[SessionCookie]);
                     h.Items[SessionKey] = session;
                     var unsafeMethod = !HttpMethods.IsGet(h.Request.Method) && !HttpMethods.IsHead(h.Request.Method) && !HttpMethods.IsOptions(h.Request.Method);
-                    var open = h.Request.Path == "/api/v1/auth/login" || h.Request.Path == "/api/v1/auth/signup";
+                    var open = h.Request.Path == "/api/v1/auth/login" || h.Request.Path == "/api/v1/auth/signup" || h.Request.Path == "/api/v1/auth/mfa/verify"
+                        || h.Request.Path == "/api/v1/invitations/accept" || h.Request.Path == "/api/v1/auth/password/forgot"
+                        || h.Request.Path == "/api/v1/auth/password/reset";
                     if (unsafeMethod && !open)
                     {
                         if (session is null) throw new AppError(401, "UNAUTHENTICATED", "Log opnieuw in.");
-                        if (h.Request.Headers["X-CSRF-Token"].FirstOrDefault() != session.CsrfToken) throw new AppError(403, "CSRF", "Ongeldige sessie-token. Vernieuw de pagina.");
+                        if (!SameToken(h.Request.Headers["X-CSRF-Token"].FirstOrDefault(), session.CsrfToken)) throw new AppError(403, "CSRF", "Ongeldige sessie-token. Vernieuw de pagina.");
                     }
+                    if (mfaRequired && session is { MfaEnabled: false } && !open && !MfaSetupPaths.Contains(h.Request.Path.Value ?? ""))
+                        throw new AppError(403, "MFA_SETUP_REQUIRED", "Stel eerst inloggen in twee stappen in. Dat is verplicht voor iedereen.");
                 }
                 await next();
             }
@@ -97,16 +124,69 @@ public static class Api
     public static void MapApi(this WebApplication app, Db db, bool secureCookies)
     {
         var api = app.MapGroup("/api/v1");
+        var mfaRequired = app.Configuration.GetValue("Auth:MfaRequired", true);
 
-        api.MapPost("/auth/signup", async (HttpContext h, SignupInput body) => J(await Identity.Signup(db, body, Corr(h)), 201));
+        var limits = ThrottleOptions.From(app.Configuration);
+        // Invitation-only (owner decision 2026-12-12): open sign-up only where Auth:OpenSignup is set (local experiments, tests).
+        var openSignup = app.Configuration.GetValue("Auth:OpenSignup", false);
+        api.MapPost("/auth/signup", async (HttpContext h, SignupInput body) =>
+        {
+            if (!openSignup) throw new AppError(403, "SIGNUP_BY_INVITATION", "Een account maken kan alleen met een uitnodiging.");
+            return J(await Identity.Signup(db, body, Corr(h)), 201);
+        });
+        var mailQueue = app.Services.GetRequiredService<MailQueue>();
+        // The link in the e-mail uses App:BaseUrl; only in Development may it fall back to the request's own address,
+        // because a Host header is chosen by the client (a forged one would send the reset link to an attacker's site).
+        var baseUrl = app.Configuration["App:BaseUrl"];
+        api.MapPost("/auth/password/forgot", async (HttpContext h, ForgotPasswordInput body) =>
+        {
+            var link = baseUrl is { Length: > 0 } ? baseUrl : app.Environment.IsDevelopment() ? $"{h.Request.Scheme}://{h.Request.Host}" : null;
+            if (link is null) app.Logger.LogWarning("Password reset requested but App:BaseUrl is not set; no e-mail sent.");
+            else await PasswordReset.Request(db, mailQueue, limits, body.Email, Ip(h), link);
+            return J(PasswordReset.Accepted, 202);
+        });
+        api.MapPost("/auth/password/reset", async (ResetPasswordInput body) => J(await PasswordReset.Reset(db, body)));
+        api.MapGet("/invitations/{token}", async (string token) => J(await Invitations.Lookup(db, token)));
+        api.MapPost("/invitations/accept", async (HttpContext h, AcceptInvitationInput body) => J(await Invitations.Accept(db, body, Corr(h)), 201));
+        static string? Ip(HttpContext h) => h.Connection.RemoteIpAddress?.ToString();
+        var mfaProtector = app.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("Boekhouding.Mfa.v1");
+        void SetSession(HttpContext h, string token) => h.Response.Cookies.Append(SessionCookie, token, new CookieOptions
+        {
+            HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = secureCookies, Path = "/", MaxAge = Identity.SessionTtl,
+        });
         api.MapPost("/auth/login", async (HttpContext h, LoginInput body) =>
         {
-            var s = await Identity.Login(db, body.Email, body.Password);
-            h.Response.Cookies.Append(SessionCookie, s.Token, new CookieOptions
-            {
-                HttpOnly = true, SameSite = SameSiteMode.Strict, Secure = secureCookies, Path = "/", MaxAge = Identity.SessionTtl,
-            });
-            return J(new { userId = s.UserId, csrfToken = s.Csrf });
+            var s = await Identity.Login(db, body.Email, body.Password, Ip(h), limits);
+            if (s.MfaChallenge is not null) return J(new { mfaRequired = true, challengeToken = s.MfaChallenge });
+            SetSession(h, s.Token!);
+            // Required but not set up yet: this session can only set it up (see UseApiMiddleware).
+            return J(new { userId = s.UserId, csrfToken = s.Csrf, mfaSetupRequired = mfaRequired });
+        });
+        api.MapPost("/auth/mfa/verify", async (HttpContext h, MfaVerifyInput body) =>
+        {
+            var userId = await Mfa.VerifyChallenge(db, mfaProtector, body, Ip(h), limits);
+            var (token, csrf) = await Identity.NewSession(db, userId);
+            SetSession(h, token);
+            return J(new { userId, csrfToken = csrf });
+        });
+        SessionInfo Me(HttpContext h) => Session(h) ?? throw new AppError(401, "UNAUTHENTICATED", "Niet ingelogd.");
+        api.MapGet("/auth/mfa", H(async (HttpContext h) => J(await Mfa.Status(db, Me(h).UserId, mfaRequired))));
+        api.MapPost("/auth/mfa/setup", H(async (HttpContext h) => { var me = Me(h); return J(await Mfa.Setup(db, mfaProtector, me.UserId, me.Email)); }));
+        // Enabling or resetting two-step login ends the user's other sessions: a session opened with the password alone
+        // (before MFA was set up) must not become a full session, and a lost phone must not keep old sessions alive.
+        api.MapPost("/auth/mfa/enable", async (HttpContext h, MfaCodeInput body) =>
+        {
+            var me = Me(h);
+            var result = await Mfa.Enable(db, mfaProtector, me.UserId, body.Code);
+            await Identity.EndOtherSessions(db, me.UserId, h.Request.Cookies[SessionCookie]);
+            return J(result);
+        });
+        api.MapPost("/auth/mfa/disable", async (HttpContext h, MfaDisableInput body) =>
+        {
+            var me = Me(h);
+            var result = await Mfa.Disable(db, mfaProtector, me.UserId, body, mfaRequired, limits);
+            await Identity.EndOtherSessions(db, me.UserId, h.Request.Cookies[SessionCookie]);
+            return J(result);
         });
         api.MapPost("/auth/logout", H(async (HttpContext h) =>
         {
@@ -117,9 +197,10 @@ public static class Api
         api.MapGet("/me", H(async (HttpContext h) =>
         {
             var s = Session(h) ?? throw new AppError(401, "UNAUTHENTICATED", "Niet ingelogd.");
-            return J(new { userId = s.UserId, email = s.Email, displayName = s.DisplayName, csrfToken = s.CsrfToken, workspaces = await Identity.MyWorkspaces(db, s.UserId) });
+            return J(new { userId = s.UserId, email = s.Email, displayName = s.DisplayName, csrfToken = s.CsrfToken, mfaRequired, mfaEnabled = s.MfaEnabled,
+                mfaSetupRequired = mfaRequired && !s.MfaEnabled, workspaces = await Identity.MyWorkspaces(db, s.UserId) });
         }));
-        api.MapGet("/meta", () => J(new { vatTreatments = Vat.Treatments.Values, bankCsvHeader = string.Join(';', BankCsv.Header) }));
+        api.MapGet("/meta", () => J(new { openSignup, vatTreatments = Vat.Treatments.Values, bankCsvHeader = string.Join(';', BankCsv.Header) }));
         api.MapGet("/health", async () => { await using var c = await db.OpenAsync(); return J(new { ok = true }); });
 
         var ws = api.MapGroup("/workspaces/{workspaceId:guid}").AddEndpointFilter(async (fc, next) =>
@@ -129,7 +210,7 @@ public static class Api
             var wsId = Guid.Parse((string)h.Request.RouteValues["workspaceId"]!);
             // Not a member: answer 404 so workspace ids cannot be probed.
             var role = await Identity.MembershipRole(db, wsId, s.UserId) ?? throw AppError.NotFound("Administratie niet gevonden");
-            h.Items[CtxKey] = new Ctx(db, s.UserId, wsId, role, Corr(h));
+            h.Items[CtxKey] = new Ctx(db.ForWorkspace(wsId), s.UserId, wsId, role, Corr(h));
             return await next(fc);
         });
 
@@ -137,6 +218,9 @@ public static class Api
         ws.MapGet("/members", H(async (HttpContext h) => J(await Identity.ListMembers(C(h)))));
         ws.MapPost("/members", async (HttpContext h, MemberInput b) => J(await Identity.Grant(C(h), b.Email, b.Role)));
         ws.MapDelete("/members/{userId:guid}", async (HttpContext h, Guid userId) => J(await Identity.Revoke(C(h), userId)));
+        ws.MapGet("/invitations", H(async (HttpContext h) => J(await Invitations.List(C(h)))));
+        ws.MapPost("/invitations", async (HttpContext h, InvitationInput b) => J(await Invitations.InviteMember(C(h), b), 201));
+        ws.MapDelete("/invitations/{id:guid}", async (HttpContext h, Guid id) => J(await Invitations.Withdraw(C(h), id)));
 
         ws.MapGet("/accounts", H(async (HttpContext h) => J(await Ledger.ListAccounts(C(h)))));
         ws.MapGet("/cost-centres", H(async (HttpContext h) => J(await CostCentres.List(C(h)))));
@@ -144,6 +228,13 @@ public static class Api
         ws.MapPatch("/cost-centres/{id:guid}", async (HttpContext h, Guid id, CostCentrePatch b) => J(await CostCentres.Update(C(h), id, b)));
         ws.MapGet("/periods", H(async (HttpContext h) => J(await Ledger.ListPeriods(C(h)))));
         ws.MapPost("/fiscal-years", async (HttpContext h, YearInput b) => J(await Ledger.CreateYear(C(h), b.Year)));
+        ws.MapGet("/fiscal-years", H(async (HttpContext h) => J(await YearEnd.List(C(h)))));
+        ws.MapGet("/fiscal-years/{year:int}/close", async (HttpContext h, int year) => J(await YearEnd.Preview(C(h), year)));
+        ws.MapPost("/fiscal-years/{year:int}/close", async (HttpContext h, int year) => R(h, await YearEnd.Close(C(h), year, Idem(h))));
+        ws.MapPost("/fiscal-years/{year:int}/reopen", async (HttpContext h, int year, YearReopenInput b) => J(await YearEnd.Reopen(C(h), year, b.Reason)));
+        ws.MapGet("/retention", H(async (HttpContext h) => J(await Retention.Overview(C(h)))));
+        ws.MapPost("/retention/hold", async (HttpContext h, RetentionHoldInput b) => J(await Retention.SetHold(C(h), b)));
+        ws.MapPost("/accounts/{code}/retention", async (HttpContext h, string code, AccountRetentionInput b) => J(await Retention.SetAccountYears(C(h), code, b)));
         ws.MapPost("/periods/{periodId:guid}/status", async (HttpContext h, Guid periodId, PeriodStatusInput b) => J(await Ledger.SetPeriodStatus(C(h), periodId, b.Status ?? "", b.Reason ?? "")));
         ws.MapPost("/opening-balance", async (HttpContext h, Ledger.OpeningInput b) =>
             J(await Ledger.PostOpeningBalance(C(h), b, Idem(h) ?? throw AppError.Invalid("Header Idempotency-Key ontbreekt."))));
@@ -181,7 +272,15 @@ public static class Api
             h.Response.Headers.ContentDisposition = $"attachment; filename=\"{d.FileName}\"";
             return Results.Bytes(d.Content, d.Mime);
         });
-        ws.MapGet("/purchase-bills", H(async (HttpContext h) => J(await Purchases.ListBills(C(h)))));
+        ws.MapGet("/purchase-bills", H(async (HttpContext h) => J(await Payables.ListBills(C(h), Q(h, "asOf")))));
+        ws.MapGet("/purchase-bills/{id:guid}", async (HttpContext h, Guid id) => J(await Payables.GetBill(C(h), id, Q(h, "asOf"))));
+        ws.MapGet("/opening-items", H(async (HttpContext h) => J(await OpeningItems.Overview(C(h)))));
+        ws.MapPost("/opening-items/customers", async (HttpContext h, OpeningCustomerItemInput b) => R(h, await OpeningItems.CreateCustomerItem(C(h), b, Idem(h))));
+        ws.MapPost("/opening-items/suppliers", async (HttpContext h, OpeningSupplierItemInput b) => R(h, await OpeningItems.CreateSupplierItem(C(h), b, Idem(h))));
+        ws.MapPost("/refunds", async (HttpContext h, RefundInput b) => R(h, await Refunds.Refund(C(h), b, Idem(h))));
+        ws.MapPost("/refunds/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Refunds.Reverse(C(h), id, b, Idem(h))));
+        ws.MapPost("/bill-payments", async (HttpContext h, PayBillsInput b) => R(h, await Payables.Pay(C(h), b, Idem(h))));
+        ws.MapPost("/bill-payments/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Payables.Reverse(C(h), id, b, Idem(h))));
         ws.MapPost("/purchase-bills", async (HttpContext h, BillInput b) => R(h, await Purchases.PostBill(C(h), b, Idem(h))));
 
         ws.MapGet("/bank-accounts", H(async (HttpContext h) => J(await Banking.ListAccounts(C(h)))));

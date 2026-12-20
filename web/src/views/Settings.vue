@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { api, ApiError, datum, session } from '../api';
+import { api, ApiError, datum, euro, session } from '../api';
 
 const periods = ref<any[]>([]);
 const audit = ref<any[]>([]);
@@ -11,15 +11,79 @@ const reason = ref('');
 const msg = ref<{ kind: string; text: string } | null>(null);
 const statusNl: Record<string, string> = { open: 'open', reviewed: 'gecontroleerd', locked: 'afgesloten' };
 
+const years = ref<any[]>([]);
+const year = ref<number | null>(null);
+const preview = ref<any>(null);
+const newYear = ref('');
+const reopenReason = ref('');
+const retention = ref<any>(null);
+const accounts = ref<any[]>([]);
+const holdReason = ref('');
+const invitations = ref<any[]>([]);
+const inv = ref({ email: '', role: 'bookkeeper' });
+const inviteLink = ref('');
+const roleNl: Record<string, string> = { owner: 'eigenaar', bookkeeper: 'boekhouder', viewer: 'meekijker' };
+async function loadInvitations() { if (session.role === 'owner') invitations.value = await api('GET', '/invitations'); }
+async function invite() {
+  inviteLink.value = '';
+  try {
+    const r = await api('POST', '/invitations', inv.value);
+    if (r.added) msg.value = { kind: 'ok', text: `${r.email} had al een account en heeft nu toegang als ${roleNl[r.role]}.` };
+    else { inviteLink.value = location.origin + r.path; msg.value = { kind: 'ok', text: `Uitnodiging voor ${r.email} gemaakt. Stuur de link zelf door; hij werkt één keer, 7 dagen lang.` }; }
+    inv.value.email = '';
+    members.value = await api('GET', '/members');
+    await loadInvitations();
+  } catch (e) { fail(e); }
+}
+async function withdraw(id: string) {
+  try { await api('DELETE', `/invitations/${id}`); inviteLink.value = ''; msg.value = { kind: 'ok', text: 'Uitnodiging ingetrokken.' }; await loadInvitations(); }
+  catch (e) { fail(e); }
+}
+const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
+
 async function load() {
-  [periods.value, audit.value, members.value, costCentres.value] = await Promise.all([api('GET', '/periods'), api('GET', '/audit-events?limit=100'), api('GET', '/members'), api('GET', '/cost-centres')]);
+  [periods.value, audit.value, members.value, years.value, costCentres.value] = await Promise.all([api('GET', '/periods'), api('GET', '/audit-events?limit=100'), api('GET', '/members'), api('GET', '/fiscal-years'), api('GET', '/cost-centres')]);
+  if (year.value === null || !years.value.some((y) => y.year === year.value)) year.value = years.value.find((y) => !y.closed_at)?.year ?? years.value.at(-1)?.year ?? null;
+  await loadPreview();
+  [retention.value, accounts.value] = await Promise.all([api('GET', '/retention'), api('GET', '/accounts')]);
+  await loadInvitations();
+}
+async function loadPreview() { preview.value = year.value === null ? null : await api('GET', `/fiscal-years/${year.value}/close`); }
+async function addYear() {
+  try { await api('POST', '/fiscal-years', { year: Number(newYear.value) }); msg.value = { kind: 'ok', text: `Boekjaar ${newYear.value} is aangemaakt.` }; year.value = Number(newYear.value); newYear.value = ''; await load(); }
+  catch (e) { fail(e); }
+}
+async function closeYear() {
+  try {
+    const r = await api('POST', `/fiscal-years/${year.value}/close`, {}, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Boekjaar ${r.year} is afgesloten. Resultaat ${euro(r.result)} staat op 0900.${r.nextYearCreated ? ` Boekjaar ${r.year + 1} is aangemaakt.` : ''}` };
+    await load();
+  } catch (e) { fail(e); }
+}
+async function reopenYear() {
+  try {
+    await api('POST', `/fiscal-years/${year.value}/reopen`, { reason: reopenReason.value });
+    msg.value = { kind: 'ok', text: `Boekjaar ${year.value} is heropend. De afsluitboeking is tegengeboekt.` }; reopenReason.value = ''; await load();
+  } catch (e) { fail(e); }
 }
 onMounted(load);
+async function setHold(hold: boolean) {
+  try {
+    await api('POST', '/retention/hold', { hold, reason: hold ? holdReason.value : null });
+    msg.value = { kind: 'ok', text: hold ? 'Bewaarstop staat aan: er wordt niets verwijderd tot je hem opheft.' : 'Bewaarstop is opgeheven.' }; holdReason.value = ''; await load();
+  } catch (e) { fail(e); }
+}
+async function setYears(a: any, realEstate: boolean) {
+  try {
+    await api('POST', `/accounts/${a.code}/retention`, { years: realEstate ? 10 : 7 });
+    msg.value = { kind: 'ok', text: `${a.code} ${a.name}: bewaartermijn ${realEstate ? 10 : 7} jaar.` }; await load();
+  } catch (e) { fail(e); }
+}
+const caseLine = (c: any) => `${c.total} in totaal: ${c.open} nog open, ${c.yearNotClosed} in een boekjaar dat nog niet is afgesloten, ${c.running} binnen de bewaartermijn, ${c.due} te verwijderen`;
 async function setStatus(p: any, status: string) {
   try { await api('POST', `/periods/${p.id}/status`, { status, reason: reason.value }); msg.value = { kind: 'ok', text: `Periode ${datum(p.start_date)} is nu ${statusNl[status]}.` }; await load(); }
   catch (e) { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; }
 }
-const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 async function addCostCentre() {
   try { await api('POST', '/cost-centres', cc.value); msg.value = { kind: 'ok', text: `Kostenplaats ${cc.value.code.toUpperCase()} toegevoegd.` }; cc.value = { code: '', name: '' }; await load(); }
   catch (e) { fail(e); }
@@ -40,6 +104,63 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
         <td><button v-if="p.status !== 'locked'" class="secondary" @click="setStatus(p, 'locked')">Afsluiten</button>
           <button v-if="p.status !== 'open' && session.role === 'owner'" class="secondary" @click="setStatus(p, 'open')">Heropenen</button></td></tr></tbody></table>
   </div>
+  <div class="card" data-testid="year-end">
+    <h2>Jaarafsluiting</h2>
+    <p class="hint">Bij het afsluiten gaan alle opbrengst- en kostenrekeningen van het jaar naar 0900 Resultaat lopend boekjaar, gedateerd op de laatste dag.
+      Daarna zijn alle periodes van dat jaar afgesloten. De balansrekeningen lopen gewoon door naar het volgende jaar.</p>
+    <div class="row">
+      <div class="field"><label for="ye-year">Boekjaar</label>
+        <select id="ye-year" v-model="year" @change="loadPreview"><option v-for="y in years" :key="y.year" :value="y.year">{{ y.year }}{{ y.closed_at ? ' (afgesloten)' : '' }}</option></select></div>
+      <div class="field"><label for="ye-new">Nieuw boekjaar</label><input id="ye-new" v-model="newYear" inputmode="numeric" placeholder="bijv. 2027" /></div>
+      <button type="button" class="secondary shrink" @click="addYear">Boekjaar toevoegen</button>
+    </div>
+    <template v-if="preview">
+      <p><span :class="['badge', preview.closed ? 'ok' : 'warn']" data-testid="year-status">{{ preview.closed ? 'afgesloten' : 'open' }}</span>
+        Resultaat {{ preview.from && datum(preview.from) }} t/m {{ datum(preview.to) }}: <strong data-testid="year-result">{{ euro(preview.result) }}</strong></p>
+      <div v-for="b in preview.blockers.filter((x: any) => x.code !== 'ALREADY_CLOSED')" :key="b.code" class="alert error" :data-testid="`year-blocker-${b.code}`">{{ b.message }}</div>
+      <div v-for="w in preview.warnings" :key="w.code" class="alert warn" :data-testid="`year-warning-${w.code}`">{{ w.message }}</div>
+      <table v-if="preview.lines.length"><caption class="sr-only">Afsluitboeking</caption>
+        <thead><tr><th>Rekening</th><th>Kostenplaats</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>
+        <tbody><tr v-for="l in preview.lines" :key="`${l.code}-${l.costCentre ?? ''}`"><td>{{ l.code }}</td><td>{{ l.costCentre }}</td><td class="num">{{ Number(l.debit) ? euro(l.debit) : '' }}</td><td class="num">{{ Number(l.credit) ? euro(l.credit) : '' }}</td></tr></tbody></table>
+      <p v-else-if="!preview.closed" class="muted">Geen opbrengsten of kosten in dit jaar: er komt geen afsluitboeking, alleen de periodes worden afgesloten.</p>
+      <div class="row" style="margin-top: 12px">
+        <button v-if="!preview.closed" class="shrink" :disabled="!preview.canClose" @click="closeYear">Boekjaar {{ year }} afsluiten</button>
+        <template v-if="preview.closed && session.role === 'owner'">
+          <div class="field"><label for="ye-reason">Reden voor heropenen</label><input id="ye-reason" v-model="reopenReason" /></div>
+          <button class="danger shrink" @click="reopenYear">Boekjaar heropenen</button>
+        </template>
+      </div>
+    </template>
+  </div>
+  <div v-if="retention" class="card" data-testid="retention">
+    <h2>Bewaartermijn</h2>
+    <p class="hint">De administratie wordt {{ retention.defaultYears }} jaar bewaard, gegevens over onroerende zaken {{ retention.realEstateYears }} jaar.
+      De termijn telt vanaf het einde van het boekjaar waarin een factuur of rekening helemaal is afgehandeld. Daarna verwijdert het systeem automatisch
+      de persoonsgegevens en de inhoud (namen, adressen, IBAN, omschrijvingen, PDF's en bankbestanden). De bedragen blijven staan, zodat alle saldi en rapporten gelijk blijven.</p>
+    <p><span :class="['badge', retention.hold ? 'warn' : 'ok']" data-testid="retention-hold">{{ retention.hold ? 'bewaarstop actief' : 'automatisch verwijderen actief' }}</span>
+      <template v-if="retention.hold"> Reden: {{ retention.holdReason }}</template></p>
+    <ul>
+      <li>Verkoopfacturen: {{ caseLine(retention.invoices) }}</li>
+      <li>Inkoopfacturen: {{ caseLine(retention.bills) }}</li>
+      <li data-testid="retention-next">Eerstvolgende verwijderdatum: {{ retention.nextEraseFrom ? datum(retention.nextEraseFrom) : 'nog geen' }}</li>
+      <li>Al verwijderd: {{ retention.erased.invoices }} verkoopfacturen, {{ retention.erased.bills }} inkoopfacturen, {{ retention.erased.bankItems }} bankregels, {{ retention.erased.parties }} relaties</li>
+    </ul>
+    <template v-if="session.role === 'owner'">
+      <div class="row" v-if="!retention.hold">
+        <div class="field"><label for="hold-reason">Reden voor bewaarstop (bijv. boekenonderzoek, bezwaar of beroep)</label><input id="hold-reason" v-model="holdReason" /></div>
+        <button class="secondary shrink" @click="setHold(true)">Bewaarstop instellen</button>
+      </div>
+      <button v-else class="secondary" @click="setHold(false)">Bewaarstop opheffen</button>
+      <details style="margin-top: 12px">
+        <summary>Rekeningen met gegevens over onroerende zaken (10 jaar)</summary>
+        <p class="hint">Vink een rekening aan als de boekingen erop over onroerende zaken gaan. Twijfel je, vraag het je boekhouder: langer bewaren mag altijd.</p>
+        <table><caption class="sr-only">Bewaartermijn per rekening</caption><tbody>
+          <tr v-for="a in accounts" :key="a.id"><td><label :for="`re-${a.code}`">{{ a.code }} {{ a.name }}</label></td>
+            <td><input :id="`re-${a.code}`" type="checkbox" :checked="a.retention_years === 10" @change="setYears(a, ($event.target as HTMLInputElement).checked)" /></td></tr>
+        </tbody></table>
+      </details>
+    </template>
+  </div>
   <div class="card table-wrap">
     <h2>Kostenplaatsen</h2>
     <p class="hint">Elke omzet- en kostenregel hoort bij een kostenplaats (bijvoorbeeld een project). Kies je niets, dan geldt de standaard. Btw en balans veranderen er niet door.</p>
@@ -55,7 +176,19 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
     </form>
   </div>
   <div class="card table-wrap"><h2>Toegang</h2>
-    <table><tbody><tr v-for="m in members" :key="m.id"><td>{{ m.display_name }}</td><td>{{ m.email }}</td><td>{{ m.role }}</td></tr></tbody></table></div>
+    <table><tbody><tr v-for="m in members" :key="m.id"><td>{{ m.display_name }}</td><td>{{ m.email }}</td><td>{{ roleNl[m.role] ?? m.role }}</td></tr></tbody></table>
+    <template v-if="session.role === 'owner'">
+      <h3>Iemand uitnodigen</h3>
+      <form class="row" @submit.prevent="invite">
+        <div class="field"><label for="inv-email">E-mailadres</label><input id="inv-email" v-model="inv.email" type="email" required /></div>
+        <div class="field"><label for="inv-role">Rol</label><select id="inv-role" v-model="inv.role"><option value="bookkeeper">Boekhouder</option><option value="viewer">Meekijker</option></select></div>
+        <div class="field"><button type="submit" class="shrink">Uitnodigen</button></div>
+      </form>
+      <div v-if="inviteLink" class="field"><label for="inv-link">Uitnodigingslink (eenmalig, 7 dagen geldig)</label><input id="inv-link" :value="inviteLink" readonly @focus="($event.target as HTMLInputElement).select()" /></div>
+      <table v-if="invitations.length"><caption>Openstaande uitnodigingen</caption>
+        <tbody><tr v-for="i in invitations" :key="i.id"><td>{{ i.email }}</td><td>{{ roleNl[i.role] }}</td><td>geldig tot {{ datum(i.expires_at) }}</td>
+          <td><button class="secondary" @click="withdraw(i.id)">Intrekken</button></td></tr></tbody></table>
+    </template></div>
   <div class="card table-wrap"><h2>Logboek (laatste 100)</h2>
     <table><thead><tr><th>Tijd</th><th>Wie</th><th>Actie</th><th>Details</th></tr></thead>
       <tbody><tr v-for="a in audit" :key="a.id"><td>{{ new Date(a.created_at).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam' }) }}</td><td>{{ a.actor }}</td><td>{{ a.action }}</td><td><code>{{ JSON.stringify(a.data) }}</code></td></tr></tbody></table></div>

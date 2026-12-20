@@ -5,11 +5,30 @@ using Npgsql;
 namespace Boekhouding.Api.Infrastructure;
 
 /// <summary>Database access: one NpgsqlDataSource, explicit transactions, SQL-first migrations.</summary>
-public sealed class Db(NpgsqlDataSource source)
+public sealed class Db(NpgsqlDataSource source, Guid? workspaceId = null)
 {
     public NpgsqlDataSource Source { get; } = source;
 
-    public async Task<NpgsqlConnection> OpenAsync() => await Source.OpenConnectionAsync();
+    /// <summary>The workspace whose rows this Db may see (row-level security), or null for the unrestricted root.</summary>
+    public Guid? WorkspaceId { get; } = workspaceId;
+
+    public const string AppRole = "boekhouding_app";
+
+    /// <summary>A Db whose connections run as the restricted role with app.workspace_id set: RLS hides other workspaces.</summary>
+    public Db ForWorkspace(Guid workspaceId) => new(Source, workspaceId);
+
+    public async Task<NpgsqlConnection> OpenAsync()
+    {
+        var conn = await Source.OpenConnectionAsync();
+        if (WorkspaceId is { } ws)
+        {
+            // Session-level settings; Npgsql resets the session (DISCARD ALL) when the connection goes back to the pool.
+            await using var cmd = new NpgsqlCommand($"set role {AppRole}; select set_config('app.workspace_id', @ws, false)", conn);
+            cmd.Parameters.AddWithValue("ws", ws.ToString());
+            await cmd.ExecuteNonQueryAsync();
+        }
+        return conn;
+    }
 
     static readonly HashSet<string> Retryable = ["40001", "40P01"];
 

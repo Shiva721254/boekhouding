@@ -1,0 +1,37 @@
+{
+  "_comment": "Partial credit notes. Derived by hand BEFORE implementation from the posting rules (Architecture v2.0 §4.1) and Belastingdienst rounding (rekenkundig, method per workspace, here per_invoice). A credit note refers to the original invoice (EU VAT Directive art. 219). Do not regenerate from code output.",
+  "invoice": {
+    "lines": [
+      { "description": "Advieswerk", "quantity": "10", "unitPrice": "100.00", "vatCode": "NL_HIGH_21" },
+      { "description": "Handboek", "quantity": "2", "unitPrice": "25.00", "vatCode": "NL_LOW_9" }
+    ],
+    "number": "2026-0001", "net": "1050.00", "vat": "214.50", "gross": "1264.50"
+  },
+  "steps": {
+    "cn1": { "lines": [{ "lineNo": 1, "quantity": "2" }], "number": "2026-0002", "gross": "-242.00", "outstandingAfter": "1022.50", "statusAfter": "openstaand" },
+    "overCredit": { "lines": [{ "lineNo": 1, "quantity": "9" }], "code": "CREDIT_EXCEEDS_REMAINING", "remainingQuantity": "8.0000" },
+    "receipt": { "amount": "500.00", "outstandingAfter": "522.50", "statusAfter": "deels betaald" },
+    "creditAbovePaidPart": { "lines": [{ "lineNo": 1, "quantity": "8" }], "code": "CREDIT_EXCEEDS_OUTSTANDING", "nextNumberUnchanged": 3 },
+    "cn2": { "lines": [{ "lineNo": 2, "quantity": "2" }], "number": "2026-0003", "gross": "-54.50", "outstandingAfter": "468.00" },
+    "reverseReceipt": { "outstandingAfter": "968.00" },
+    "cn3": { "lines": null, "number": "2026-0004", "gross": "-968.00", "outstandingAfter": "0.00", "statusAfter": "gecrediteerd" },
+    "again": { "code": "NOTHING_TO_CREDIT" }
+  },
+  "journals": {
+    "issue": [["1300", "1264.50", "0.00"], ["1810", "0.00", "210.00"], ["1810", "0.00", "4.50"], ["8000", "0.00", "1000.00"], ["8000", "0.00", "50.00"]],
+    "cn1":   [["1300", "0.00", "242.00"], ["1810", "42.00", "0.00"], ["8000", "200.00", "0.00"]],
+    "cn2":   [["1300", "0.00", "54.50"], ["1810", "4.50", "0.00"], ["8000", "50.00", "0.00"]],
+    "cn3":   [["1300", "0.00", "968.00"], ["1810", "168.00", "0.00"], ["8000", "800.00", "0.00"]]
+  },
+  "vatMarchAfterAll": { "1a": { "base": "0.00", "vat": "0.00" }, "1b": { "base": "0.00", "vat": "0.00" }, "outputVat": "0.00" },
+  "rounding": {
+    "_comment": "3 x 3.35 at 21%, rounded per invoice: 10.05 x 21% = 2.1105 -> 2.11. Each single-unit credit: 3.35 x 21% = 0.7035 -> 0.70. The closing credit must take the rest (0.71) so the VAT nets to exactly zero.",
+    "invoice": { "quantity": "3", "unitPrice": "3.35", "net": "10.05", "vat": "2.11", "gross": "12.16" },
+    "credits": [
+      { "lines": [{ "lineNo": 1, "quantity": "1" }], "net": "-3.35", "vat": "-0.70", "gross": "-4.05" },
+      { "lines": [{ "lineNo": 1, "quantity": "1" }], "net": "-3.35", "vat": "-0.70", "gross": "-4.05" },
+      { "lines": null, "net": "-3.35", "vat": "-0.71", "gross": "-4.06" }
+    ],
+    "outstandingAfter": "0.00", "vat1aAfter": "0.00"
+  }
+}
