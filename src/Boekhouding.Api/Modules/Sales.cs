@@ -9,7 +9,7 @@ using Npgsql;
 namespace Boekhouding.Api.Modules;
 
 public sealed record PartyInput(string? Name, string? AddressLine, string? PostalCode, string? City, string? Country, string? KvkNumber, string? VatNumber, string? Email, int? PaymentTermsDays);
-public sealed record DraftLineInput(string? Description, string? Quantity, string? UnitPrice, string? VatCode);
+public sealed record DraftLineInput(string? Description, string? Quantity, string? UnitPrice, string? VatCode, string? CostCentre = null);
 public sealed record DraftInput(Guid CustomerId, string? InvoiceDate, string? SupplyDate, string? DueDate, List<DraftLineInput>? Lines);
 public sealed record CreditLineInput(int LineNo, string? Quantity);
 /// <summary>Lines null or empty: credit everything that is still creditable.</summary>
@@ -72,20 +72,29 @@ public static class Sales
         catch (Exception e) when (e is ArgumentException or MoneyException) { throw AppError.Invalid(e.Message); }
     }
 
-    static async Task WriteLines(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid invoiceId, InvoiceCalc k, IReadOnlyList<int>? creditsLineNos = null)
+    /// <summary>Kostenplaats per draft line: the chosen active one, or the workspace default.</summary>
+    static async Task<List<Guid?>> ResolveCostCentres(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, List<DraftLineInput> lines)
+    {
+        var def = await CostCentres.Default(c, tx, ctx.WorkspaceId);
+        var result = new List<Guid?>();
+        foreach (var l in lines) result.Add(await CostCentres.ResolveForNewLine(c, tx, ctx.WorkspaceId, l.CostCentre) ?? def);
+        return result;
+    }
+
+    static async Task WriteLines(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid invoiceId, InvoiceCalc k, IReadOnlyList<Guid?> costCentres, IReadOnlyList<int>? creditsLineNos = null)
     {
         await c.ExecuteAsync("delete from sales_invoice_line where workspace_id=@ws and invoice_id=@invoiceId", new { ws = ctx.WorkspaceId, invoiceId }, tx);
         var n = 1;
-        foreach (var l in k.Lines)
+        foreach (var (l, cc) in k.Lines.Zip(costCentres))
         {
             var lineNo = n++;
             await c.ExecuteAsync(
                 """
-                insert into sales_invoice_line (workspace_id, invoice_id, line_no, description, quantity, unit_price, vat_code, net, vat, credits_line_no)
-                values (@ws,@invoiceId,@n,@d,@q,@p,@v,@net,@vat,@cl)
+                insert into sales_invoice_line (workspace_id, invoice_id, line_no, description, quantity, unit_price, vat_code, net, vat, credits_line_no, cost_centre_id)
+                values (@ws,@invoiceId,@n,@d,@q,@p,@v,@net,@vat,@cl,@cc)
                 """,
                 new { ws = ctx.WorkspaceId, invoiceId, n = lineNo, d = l.Description, q = l.Quantity, p = l.UnitPrice, v = l.VatCode, net = l.Net, vat = l.Vat,
-                    cl = creditsLineNos?[lineNo - 1] }, tx);
+                    cl = creditsLineNos?[lineNo - 1], cc }, tx);
         }
     }
 
@@ -114,7 +123,7 @@ public static class Sales
                 """,
                 new { ws = ctx.WorkspaceId, cust = input.CustomerId, series, inv = input.InvoiceDate, sup = input.SupplyDate, due, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
             Guid id = row.id;
-            await WriteLines(c, tx, ctx, id, k);
+            await WriteLines(c, tx, ctx, id, k, await ResolveCostCentres(c, tx, ctx, input.Lines!));
             await ctx.Audit(c, tx, "invoice.draft_created", "sales_invoice", id, new { gross = Money.Str(k.Gross) });
             return (object)new { id, version = (int)row.version, totals = new { net = k.Net, vat = k.Vat, gross = k.Gross } };
         });
@@ -139,7 +148,7 @@ public static class Sales
                   net_total=@net, vat_total=@vat, gross_total=@gross, version=version+1 where workspace_id=@ws and id=@id
                 """,
                 new { ws = ctx.WorkspaceId, id, cust = input.CustomerId, inv = input.InvoiceDate, sup = input.SupplyDate, due = input.DueDate, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
-            await WriteLines(c, tx, ctx, id, k);
+            await WriteLines(c, tx, ctx, id, k, await ResolveCostCentres(c, tx, ctx, input.Lines!));
             await ctx.Audit(c, tx, "invoice.draft_updated", "sales_invoice", id, new { version = expectedVersion + 1 });
             return (object)new { id, version = expectedVersion + 1 };
         });
@@ -196,7 +205,14 @@ public static class Sales
         var label = isCredit ? "Creditnota" : "Factuur";
         Guid custId = cust.id;
         var postLines = new List<PostingLine> { Side(receivables, k.Gross, true, custId, $"{label} {number}") };
-        postLines.AddRange(k.Groups.Select(g => Side(revenue, g.Base, false, custId, $"Omzet {Vat.Treatments[g.VatCode].Label}")));
+        // Revenue per VAT group, split by kostenplaats. A group's base is the sum of its line nets, so the split adds up exactly.
+        var lineCc = lineRows.Select(l => (Guid?)l.cost_centre_id).ToList();
+        foreach (var g in k.Groups)
+            foreach (var part in k.Lines.Zip(lineCc).Where(x => x.First.VatCode == g.VatCode).GroupBy(x => x.Second).OrderBy(x => x.Key?.ToString(), StringComparer.Ordinal))
+            {
+                var amount = part.Sum(x => x.First.Net);
+                if (amount != 0) postLines.Add(Side(revenue, amount, false, custId, $"Omzet {Vat.Treatments[g.VatCode].Label}") with { CostCentreId = part.Key });
+            }
         postLines.AddRange(k.Groups.Where(g => g.Vat != 0).Select(g => Side(vatOut, g.Vat, false, null, $"Btw {Vat.Treatments[g.VatCode].Label}")));
         var invoiceDate = Rows.Date(inv.invoice_date);
         var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(invoiceDate, $"{label} {number} – {(string)cust.name}", "sales_invoice", id, $"sales_invoice.issue:{id}", postLines));
@@ -255,7 +271,7 @@ public static class Sales
 
     /// <summary>Remaining creditable quantity per line of an issued invoice (original minus issued credit notes).</summary>
     const string RemainingSql = """
-        select l.line_no, l.description, l.quantity, l.unit_price, l.vat_code,
+        select l.line_no, l.description, l.quantity, l.unit_price, l.vat_code, l.cost_centre_id,
                l.quantity + coalesce((select sum(cl.quantity) from sales_invoice_line cl
                    join sales_invoice cn on cn.workspace_id=cl.workspace_id and cn.id=cl.invoice_id
                   where cl.workspace_id=l.workspace_id and cn.credits_invoice_id=l.invoice_id and cn.status='issued' and cl.credits_line_no=l.line_no),0) as remaining
@@ -325,11 +341,12 @@ public static class Sales
                 new { ws = ctx.WorkspaceId, cust = (Guid)o.customer_id, series = (Guid)o.series_id, date = input.Date, supply = (string)Rows.Date(o.supply_date), id, method = (string)o.rounding_method }, tx);
             var ordered = pick.OrderBy(p => p.Item1).ToList();
             var lines = ordered.Select(p => new LineInput((string)remaining[p.Item1].description, -p.Item2, (decimal)remaining[p.Item1].unit_price, (string)remaining[p.Item1].vat_code)).ToList();
-            await WriteLines(c, tx, ctx, cnId, Calc(lines, Vat.ParseMethod((string)o.rounding_method)), ordered.Select(p => p.Item1).ToList());
+            // Each credit line keeps the kostenplaats of the line it credits, so the result per kostenplaats is corrected where it was earned.
+            var costCentres = ordered.Select(p => (Guid?)remaining[p.Item1].cost_centre_id).ToList();
+            await WriteLines(c, tx, ctx, cnId, Calc(lines, Vat.ParseMethod((string)o.rounding_method)), costCentres, ordered.Select(p => p.Item1).ToList());
             var issued = await IssueInTx(c, tx, ctx, cnId);
-            // A credit may not exceed what the customer still owes: refunds are not supported yet.
-            var after = await c.QuerySingleAsync<decimal>($"select outstanding from ({OutstandingSql}) o where o.id=@id", new { ws = ctx.WorkspaceId, id }, tx);
             // A credit above what is still owed means money must go back to the customer: only when explicitly confirmed.
+            var after = await c.QuerySingleAsync<decimal>($"select outstanding from ({OutstandingSql}) o where o.id=@id", new { ws = ctx.WorkspaceId, id }, tx);
             if (after < 0 && !input.Refund)
                 throw AppError.Conflict("CREDIT_EXCEEDS_OUTSTANDING",
                     $"De klant heeft al meer betaald dan na deze creditnota nog verschuldigd is. Bevestig dat je {Money.Str(-after)} terugbetaalt, of crediteer minder.",
@@ -485,7 +502,12 @@ public static class Sales
         var d = Rows.One(row);
         d["display_status"] = DisplayStatus(d, asOf ?? Today());
         d["deadline"] = Deadline(d, asOf);
-        d["lines"] = Rows.Many(await c.QueryAsync("select line_no, description, quantity, unit_price, vat_code, net, vat, credits_line_no from sales_invoice_line where workspace_id=@ws and invoice_id=@id order by line_no", new { ws = ctx.WorkspaceId, id }));
+        d["lines"] = Rows.Many(await c.QueryAsync(
+            """
+            select l.line_no, l.description, l.quantity, l.unit_price, l.vat_code, l.net, l.vat, l.credits_line_no, cc.code as cost_centre
+              from sales_invoice_line l left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
+             where l.workspace_id=@ws and l.invoice_id=@id order by l.line_no
+            """, new { ws = ctx.WorkspaceId, id }));
         if ((string)d["kind"]! == "invoice" && (string)d["status"]! == "issued")
         {
             d["creditable_lines"] = Rows.Many(await c.QueryAsync(RemainingSql, new { ws = ctx.WorkspaceId, id }));

@@ -223,6 +223,9 @@ public static class Api
         ws.MapDelete("/invitations/{id:guid}", async (HttpContext h, Guid id) => J(await Invitations.Withdraw(C(h), id)));
 
         ws.MapGet("/accounts", H(async (HttpContext h) => J(await Ledger.ListAccounts(C(h)))));
+        ws.MapGet("/cost-centres", H(async (HttpContext h) => J(await CostCentres.List(C(h)))));
+        ws.MapPost("/cost-centres", async (HttpContext h, CostCentreInput b) => J(await CostCentres.Create(C(h), b), 201));
+        ws.MapPatch("/cost-centres/{id:guid}", async (HttpContext h, Guid id, CostCentrePatch b) => J(await CostCentres.Update(C(h), id, b)));
         ws.MapGet("/periods", H(async (HttpContext h) => J(await Ledger.ListPeriods(C(h)))));
         ws.MapPost("/fiscal-years", async (HttpContext h, YearInput b) => J(await Ledger.CreateYear(C(h), b.Year)));
         ws.MapGet("/fiscal-years", H(async (HttpContext h) => J(await YearEnd.List(C(h)))));
@@ -291,7 +294,8 @@ public static class Api
         ws.MapPost("/bank-allocations/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Banking.Reverse(C(h), id, b, Idem(h))));
 
         ws.MapGet("/reports/trial-balance", H(async (HttpContext h) => J(await Reporting.TrialBalance(C(h), Q(h, "from") ?? "", Q(h, "to") ?? ""))));
-        ws.MapGet("/reports/profit-and-loss", H(async (HttpContext h) => J(await Reporting.ProfitAndLoss(C(h), Q(h, "from") ?? "", Q(h, "to") ?? ""))));
+        ws.MapGet("/reports/profit-and-loss", H(async (HttpContext h) => J(await Reporting.ProfitAndLoss(C(h), Q(h, "from") ?? "", Q(h, "to") ?? "", Q(h, "costCentre")))));
+        ws.MapGet("/reports/profit-and-loss-by-cost-centre", H(async (HttpContext h) => J(await Reporting.ProfitAndLossByCostCentre(C(h), Q(h, "from") ?? "", Q(h, "to") ?? ""))));
         ws.MapGet("/reports/balance-sheet", H(async (HttpContext h) => J(await Reporting.BalanceSheet(C(h), Q(h, "asOf") ?? ""))));
         ws.MapGet("/reports/receivables-ageing", H(async (HttpContext h) => J(await Reporting.ReceivablesAgeing(C(h), Q(h, "asOf") ?? ""))));
         ws.MapGet("/reports/vat", H(async (HttpContext h) => J(await Reporting.VatOverview(C(h), Q(h, "from") ?? "", Q(h, "to") ?? ""))));

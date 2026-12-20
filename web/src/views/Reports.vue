@@ -6,13 +6,14 @@ const tab = ref('proefbalans');
 const from = ref(`${today().slice(0, 4)}-01-01`);
 const to = ref(today());
 const data = ref<any>(null);
-const tabs = [['proefbalans', 'Proefbalans'], ['wv', 'Winst en verlies'], ['balans', 'Balans'], ['debiteuren', 'Debiteuren'], ['btw', 'Btw'], ['grootboek', 'Grootboek'], ['export', 'Export']];
+const tabs = [['proefbalans', 'Proefbalans'], ['wv', 'Winst en verlies'], ['kp', 'Per kostenplaats'], ['balans', 'Balans'], ['debiteuren', 'Debiteuren'], ['btw', 'Btw'], ['grootboek', 'Grootboek'], ['export', 'Export']];
 
 async function load() {
   const p = `from=${from.value}&to=${to.value}`;
   data.value = null;
   const loaders: Record<string, () => Promise<any>> = {
     proefbalans: () => api('GET', `/reports/trial-balance?${p}`), wv: () => api('GET', `/reports/profit-and-loss?${p}`),
+    kp: () => api('GET', `/reports/profit-and-loss-by-cost-centre?${p}`),
     balans: () => api('GET', `/reports/balance-sheet?asOf=${to.value}`), debiteuren: () => api('GET', `/reports/receivables-ageing?asOf=${to.value}`),
     btw: () => api('GET', `/reports/vat?${p}`), grootboek: () => api('GET', `/reports/general-ledger?${p}`), export: async () => ({}),
   };
@@ -52,6 +53,11 @@ const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
     <template v-else-if="tab === 'wv'">
       <table><tbody><tr v-for="r in data.rows" :key="r.code"><td>{{ r.code }} {{ r.name }}</td><td class="num">{{ euro(r.amount) }}</td></tr></tbody>
         <tfoot><tr><td>Opbrengsten</td><td class="num">{{ euro(data.revenue) }}</td></tr><tr><td>Kosten</td><td class="num">{{ euro(data.expenses) }}</td></tr><tr><td>Resultaat</td><td class="num">{{ euro(data.result) }}</td></tr></tfoot></table>
+    </template>
+    <template v-else-if="tab === 'kp'">
+      <table><thead><tr><th>Kostenplaats</th><th class="num">Opbrengsten</th><th class="num">Kosten</th><th class="num">Resultaat</th></tr></thead>
+        <tbody><tr v-for="r in data.rows" :key="r.code ?? '-'"><td>{{ r.code ? `${r.code} ${r.name}` : r.name }}</td><td class="num">{{ euro(r.revenue) }}</td><td class="num">{{ euro(r.expenses) }}</td><td class="num">{{ euro(r.result) }}</td></tr></tbody>
+        <tfoot><tr><td>Totaal</td><td class="num">{{ euro(data.revenue) }}</td><td class="num">{{ euro(data.expenses) }}</td><td class="num">{{ euro(data.result) }}</td></tr></tfoot></table>
     </template>
     <template v-else-if="tab === 'balans'">
       <div class="grid">

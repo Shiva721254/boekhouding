@@ -5,6 +5,8 @@ import { api, ApiError, datum, euro, session } from '../api';
 const periods = ref<any[]>([]);
 const audit = ref<any[]>([]);
 const members = ref<any[]>([]);
+const costCentres = ref<any[]>([]);
+const cc = ref({ code: '', name: '' });
 const reason = ref('');
 const msg = ref<{ kind: string; text: string } | null>(null);
 const statusNl: Record<string, string> = { open: 'open', reviewed: 'gecontroleerd', locked: 'afgesloten' };
@@ -40,7 +42,7 @@ async function withdraw(id: string) {
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
 async function load() {
-  [periods.value, audit.value, members.value, years.value] = await Promise.all([api('GET', '/periods'), api('GET', '/audit-events?limit=100'), api('GET', '/members'), api('GET', '/fiscal-years')]);
+  [periods.value, audit.value, members.value, years.value, costCentres.value] = await Promise.all([api('GET', '/periods'), api('GET', '/audit-events?limit=100'), api('GET', '/members'), api('GET', '/fiscal-years'), api('GET', '/cost-centres')]);
   if (year.value === null || !years.value.some((y) => y.year === year.value)) year.value = years.value.find((y) => !y.closed_at)?.year ?? years.value.at(-1)?.year ?? null;
   await loadPreview();
   [retention.value, accounts.value] = await Promise.all([api('GET', '/retention'), api('GET', '/accounts')]);
@@ -82,10 +84,17 @@ async function setStatus(p: any, status: string) {
   try { await api('POST', `/periods/${p.id}/status`, { status, reason: reason.value }); msg.value = { kind: 'ok', text: `Periode ${datum(p.start_date)} is nu ${statusNl[status]}.` }; await load(); }
   catch (e) { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; }
 }
+async function addCostCentre() {
+  try { await api('POST', '/cost-centres', cc.value); msg.value = { kind: 'ok', text: `Kostenplaats ${cc.value.code.toUpperCase()} toegevoegd.` }; cc.value = { code: '', name: '' }; await load(); }
+  catch (e) { fail(e); }
+}
+async function patchCostCentre(k: any, change: Record<string, unknown>) {
+  try { await api('PATCH', `/cost-centres/${k.id}`, change); await load(); } catch (e) { fail(e); }
+}
 </script>
 
 <template>
-  <h1>Periodes en logboek</h1>
+  <h1>Periodes, kostenplaatsen en logboek</h1>
   <div v-if="msg" :class="['alert', msg.kind]" role="status">{{ msg.text }}</div>
   <div class="card table-wrap">
     <h2>Boekperiodes</h2>
@@ -111,8 +120,8 @@ async function setStatus(p: any, status: string) {
       <div v-for="b in preview.blockers.filter((x: any) => x.code !== 'ALREADY_CLOSED')" :key="b.code" class="alert error" :data-testid="`year-blocker-${b.code}`">{{ b.message }}</div>
       <div v-for="w in preview.warnings" :key="w.code" class="alert warn" :data-testid="`year-warning-${w.code}`">{{ w.message }}</div>
       <table v-if="preview.lines.length"><caption class="sr-only">Afsluitboeking</caption>
-        <thead><tr><th>Rekening</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>
-        <tbody><tr v-for="l in preview.lines" :key="l.code"><td>{{ l.code }}</td><td class="num">{{ Number(l.debit) ? euro(l.debit) : '' }}</td><td class="num">{{ Number(l.credit) ? euro(l.credit) : '' }}</td></tr></tbody></table>
+        <thead><tr><th>Rekening</th><th>Kostenplaats</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>
+        <tbody><tr v-for="l in preview.lines" :key="`${l.code}-${l.costCentre ?? ''}`"><td>{{ l.code }}</td><td>{{ l.costCentre }}</td><td class="num">{{ Number(l.debit) ? euro(l.debit) : '' }}</td><td class="num">{{ Number(l.credit) ? euro(l.credit) : '' }}</td></tr></tbody></table>
       <p v-else-if="!preview.closed" class="muted">Geen opbrengsten of kosten in dit jaar: er komt geen afsluitboeking, alleen de periodes worden afgesloten.</p>
       <div class="row" style="margin-top: 12px">
         <button v-if="!preview.closed" class="shrink" :disabled="!preview.canClose" @click="closeYear">Boekjaar {{ year }} afsluiten</button>
@@ -151,6 +160,20 @@ async function setStatus(p: any, status: string) {
         </tbody></table>
       </details>
     </template>
+  </div>
+  <div class="card table-wrap">
+    <h2>Kostenplaatsen</h2>
+    <p class="hint">Elke omzet- en kostenregel hoort bij een kostenplaats (bijvoorbeeld een project). Kies je niets, dan geldt de standaard. Btw en balans veranderen er niet door.</p>
+    <table><thead><tr><th>Code</th><th>Naam</th><th>Status</th><th></th></tr></thead>
+      <tbody><tr v-for="k in costCentres" :key="k.id"><td>{{ k.code }}</td><td>{{ k.name }}</td><td>{{ k.is_default ? 'standaard' : k.is_active ? 'actief' : 'uit' }}</td>
+        <td><button v-if="k.is_active && !k.is_default" class="secondary" @click="patchCostCentre(k, { makeDefault: true })">Maak standaard</button>
+          <button v-if="k.is_active && !k.is_default" class="secondary" @click="patchCostCentre(k, { isActive: false })">Uitzetten</button>
+          <button v-if="!k.is_active" class="secondary" @click="patchCostCentre(k, { isActive: true })">Aanzetten</button></td></tr></tbody></table>
+    <form class="row" @submit.prevent="addCostCentre">
+      <div class="field"><label for="cccode">Code</label><input id="cccode" v-model="cc.code" maxlength="12" required /></div>
+      <div class="field"><label for="ccname">Naam</label><input id="ccname" v-model="cc.name" maxlength="100" required /></div>
+      <button type="submit" class="shrink">Kostenplaats toevoegen</button>
+    </form>
   </div>
   <div class="card table-wrap"><h2>Toegang</h2>
     <table><tbody><tr v-for="m in members" :key="m.id"><td>{{ m.display_name }}</td><td>{{ m.email }}</td><td>{{ roleNl[m.role] ?? m.role }}</td></tr></tbody></table>
