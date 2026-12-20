@@ -40,6 +40,10 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 8. A bank CSV picked before the bank account list had loaded gave "Er ging iets mis." and no preview (seen once in CI). The import now waits for the list; an e2e test slows the list down on purpose to cover it.
 9. The invoice PDF stopped at the bottom of page 1: on a long invoice the later lines **and the total** were silently left out, and long descriptions ran past the right edge. The PDF now continues on as many pages as needed (page numbers, "(vervolg)" header) and wraps long lines; checked with poppler and pypdf on a 200-line invoice.
 
+## Kostenplaatsen (14 December 2026)
+
+Migration `016_cost_centres.sql` (renumbered from 004 when main and develop were reunited; it adds row-level security to `cost_centre`), API `GET/POST /cost-centres`, `PATCH /cost-centres/{id}`, kostenplaats on invoice lines and bills, `GET /reports/profit-and-loss?costCentre=CODE` and `GET /reports/profit-and-loss-by-cost-centre`, UI in Instellingen, Facturen, Inkoop and Rapporten. Tests: 4 new xUnit tests + 1 Playwright test. Part of the plan to keep all Shiva Computers bookkeeping in this app (switch planned 1 April 2027). Not yet: kostenplaats column in the accountant export and the general ledger report.
+
 ## Known gaps (not built and not claimed)
 
 - Profit appropriation (moving 0900 into equity or reserves after the year), depreciation and accruals. Import of open items from a file (they are entered one by one).

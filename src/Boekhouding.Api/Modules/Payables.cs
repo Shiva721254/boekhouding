@@ -33,9 +33,10 @@ public static class Payables
         var rows = Rows.Many(await c.QueryAsync(
             $"""
             select b.id, b.supplier_reference, b.bill_date, b.due_date, b.description, b.vat_code, b.net, b.vat, b.gross, b.document_id,
-                   p.name as supplier_name, o.outstanding
+                   p.name as supplier_name, o.outstanding, cc.code as cost_centre
               from purchase_bill b join party p on p.workspace_id=b.workspace_id and p.id=b.supplier_id
               join ({OutstandingSql}) o on o.id=b.id
+              left join cost_centre cc on cc.workspace_id=b.workspace_id and cc.id=b.cost_centre_id
              where b.workspace_id=@ws order by b.bill_date desc, b.supplier_reference
             """, new { ws = ctx.WorkspaceId }));
         foreach (var r in rows)

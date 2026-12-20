@@ -6,17 +6,18 @@ const props = defineProps<{ route: string }>();
 const list = ref<any[]>([]);
 const customers = ref<any[]>([]);
 const treatments = ref<any[]>([]);
+const costCentres = ref<any[]>([]);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const detail = ref<any>(null);
 const showNew = ref(false);
 const newCustomer = reactive({ name: '', addressLine: '', postalCode: '', city: '', vatNumber: '' });
-const draft = reactive({ customerId: '', invoiceDate: today(), supplyDate: today(), lines: [{ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21' }] });
+const draft = reactive({ customerId: '', invoiceDate: today(), supplyDate: today(), lines: [{ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21', costCentre: '' }] });
 
 const statusClass = (s: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels betaald': 'warn', openstaand: 'warn', 'te restitueren': 'bad' } as any)[s] ?? '';
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message + (e.detail?.problems ? ' ' + e.detail.problems.join(' ') : '') : 'Er ging iets mis.' }; };
 
 async function load() {
-  [list.value, customers.value] = await Promise.all([api('GET', '/sales-invoices'), api('GET', '/customers')]);
+  [list.value, customers.value, costCentres.value] = await Promise.all([api('GET', '/sales-invoices'), api('GET', '/customers'), api('GET', '/cost-centres')]);
   treatments.value = (await api('GET', '/api/v1/meta')).vatTreatments;
   const id = props.route.split('/')[1];
   detail.value = id ? await api('GET', `/sales-invoices/${id}`) : null;
@@ -43,7 +44,7 @@ async function addCustomer() {
 async function saveDraft() {
   msg.value = null;
   try {
-    const r = await api('POST', '/sales-invoices', { ...draft, lines: draft.lines.map((l) => ({ ...l, quantity: toDecimal(l.quantity), unitPrice: toDecimal(l.unitPrice) })) });
+    const r = await api('POST', '/sales-invoices', { ...draft, lines: draft.lines.map((l) => ({ ...l, quantity: toDecimal(l.quantity), unitPrice: toDecimal(l.unitPrice), costCentre: l.costCentre || undefined })) });
     showNew.value = false; location.hash = `facturen/${r.id}`;
   } catch (e) { fail(e); }
 }
@@ -102,8 +103,8 @@ async function credit(all: boolean) {
         Deze factuur is {{ detail.deadline.daysLate }} dag(en) na de termijn van {{ datum(detail.deadline.deadline) }} uitgereikt.</template>
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th>Omschrijving</th><th class="num">Aantal</th><th class="num">Prijs</th><th>Btw</th><th class="num">Bedrag</th></tr></thead>
-      <tbody><tr v-for="l in detail.lines" :key="l.line_no"><td>{{ l.description }}</td><td class="num">{{ Number(l.quantity) }}</td><td class="num">{{ euro(l.unit_price) }}</td><td>{{ l.vat_code }}</td><td class="num">{{ euro(l.net) }}</td></tr></tbody>
+      <thead><tr><th>Omschrijving</th><th class="num">Aantal</th><th class="num">Prijs</th><th>Btw</th><th>Kostenplaats</th><th class="num">Bedrag</th></tr></thead>
+      <tbody><tr v-for="l in detail.lines" :key="l.line_no"><td>{{ l.description }}</td><td class="num">{{ Number(l.quantity) }}</td><td class="num">{{ euro(l.unit_price) }}</td><td>{{ l.vat_code }}</td><td>{{ l.cost_centre }}</td><td class="num">{{ euro(l.net) }}</td></tr></tbody>
       <tfoot>
         <tr><td colspan="4">Subtotaal</td><td class="num">{{ euro(detail.net_total) }}</td></tr>
         <tr><td colspan="4">Btw</td><td class="num">{{ euro(detail.vat_total) }}</td></tr>
@@ -178,9 +179,11 @@ async function credit(all: boolean) {
         <div class="row"><div><label :for="`qty${i}`">Aantal</label><input :id="`qty${i}`" v-model="l.quantity" inputmode="decimal" required /></div>
           <div><label :for="`price${i}`">Prijs per stuk (excl. btw)</label><input :id="`price${i}`" v-model="l.unitPrice" inputmode="decimal" required /></div>
           <div><label :for="`vat${i}`">Btw</label><select :id="`vat${i}`" v-model="l.vatCode">
-            <option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}{{ t.enabled ? '' : ' – nog niet beschikbaar' }}</option></select></div></div>
+            <option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}{{ t.enabled ? '' : ' – nog niet beschikbaar' }}</option></select></div>
+          <div><label :for="`cc${i}`">Kostenplaats</label><select :id="`cc${i}`" v-model="l.costCentre"><option value="">Standaard</option>
+            <option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.code" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div></div>
       </fieldset>
-      <div class="row"><button type="button" class="secondary shrink" @click="draft.lines.push({ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21' })">Regel toevoegen</button></div>
+      <div class="row"><button type="button" class="secondary shrink" @click="draft.lines.push({ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21', costCentre: '' })">Regel toevoegen</button></div>
       <p class="muted">Schatting: {{ euro(preview.net) }} + {{ euro(preview.vat) }} btw. Het definitieve bedrag wordt bij opslaan exact berekend.</p>
       <button type="submit">Concept opslaan</button>
     </form>

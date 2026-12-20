@@ -106,6 +106,8 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Reopen a closed year (owner, with reason) | mirror of the closing entry (`reverses_entry_id`) | |
 | Credit note (whole or partial) | mirror of the credited lines (negative quantities, original price, VAT code and rounding) | |
 
+**Kostenplaatsen (migration 016).** One workspace is one ledger and one VAT return. Projects are kostenplaatsen: a label on revenue (8xxx) and expense (4xxx) lines only. An invoice posts revenue per VAT group *and* kostenplaats (the group base is the sum of line nets, so the split is exact and the VAT is unchanged). A bill posts its expense line on the chosen kostenplaats. A document line without one gets the workspace default (`ALG Algemeen` on signup and on upgrade). A credit note copies the kostenplaatsen of the original lines. Lines posted before 016 have none and show as "zonder kostenplaats" in `GET /reports/profit-and-loss-by-cost-centre`.
+
 **Why a clearing account?** The bank row is booked the moment it is imported, so the bank ledger always equals the statement, whether the row has been matched yet or not. Matching only moves money from 1090 to 1300. Reversing a match moves it back. The statement row itself is never touched, which is how the slice requirement "statement row and audit preserved" is met.
 
 ## 5. Decisions
@@ -131,7 +133,8 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Allocations ≤ bank amount, ≤ invoice outstanding | `check allocated_total ≤ |amount|`, and row locks (bank item first, then invoices by id) | both `Competing_allocations_…` tests |
 | Gapless invoice numbers | `number_series … FOR UPDATE`, number assigned inside the posting transaction | `Parallel_issuance_…` (15 concurrent) |
 | Tenant isolation | `workspace_id` in every query, and the route filter returns 404 | `Another_workspace_cannot_…` |
-| Tenant isolation, second layer | Row-level security (migration 011): workspace requests run as role `boekhouding_app` with `app.workspace_id` set (`Db.ForWorkspace`); the `workspace_isolation` policy on all tenant tables (21 since migration 012) hides and refuses other workspaces' rows | `RowLevelSecurityTests` (queries without a workspace filter; a schema guard that fails when a new tenant table lacks RLS; a check that API requests really run as the role) |
+| Tenant isolation, second layer | Row-level security (migration 011): workspace requests run as role `boekhouding_app` with `app.workspace_id` set (`Db.ForWorkspace`); the `workspace_isolation` policy on all tenant tables (23 since migration 016) hides and refuses other workspaces' rows | `RowLevelSecurityTests` (queries without a workspace filter; a schema guard that fails when a new tenant table lacks RLS; a check that API requests really run as the role) |
+| Every revenue/expense line has a kostenplaats; balance-sheet lines never have one | `check_line_cost_centre` trigger (P0004), composite FK to `cost_centre`; the default kostenplaats cannot be deactivated (P0005); cost centres are never deleted | `Database_requires_a_cost_centre_…`, `Cost_centre_rules_…` |
 
 ## 6. Operations
 

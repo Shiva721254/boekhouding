@@ -15,12 +15,24 @@ public class OperationsTests
         await TestDb.ResetSchema();
         var db = TestDb.Open();
         Assert.Equal(["001_core.sql"], await db.MigrateAsync(upTo: "001_core.sql"));
-        dynamic r = await Identity.Signup(db, new SignupInput("oud@voorbeeld.test", Client.Password, "Oud",
-            new BusinessInput("Oud", null, "Weg 1", "1000 AA", "Delft", "11112222", "NL000011112B01", null, 2026, null)), "test");
-        Guid ws = r.workspaceId;
+        // The rows a signup wrote under schema 001, written as SQL so they do not depend on today's signup code.
+        Guid ws;
         await using (var c = await db.OpenAsync())
-            await c.ExecuteAsync("insert into party (workspace_id, kind, name, address_line, city) values (@ws,'customer','Oude Klant','Weg 1','Delft')", new { ws });
-        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql", "006_refund.sql", "007_opening_items.sql", "008_year_end_close.sql", "009_mfa.sql", "010_login_throttle.sql", "011_row_level_security.sql", "012_background_jobs.sql", "013_retention.sql", "014_invitations.sql", "015_password_reset.sql"], await db.MigrateAsync());
+        await using (var tx = await c.BeginTransactionAsync())
+        {
+            var user = await c.QuerySingleAsync<Guid>("insert into app_user (email, display_name, password_hash) values ('oud@voorbeeld.test','Oud',@pw) returning id",
+                new { pw = Identity.HashPassword(Client.Password) }, tx);
+            ws = await c.QuerySingleAsync<Guid>(
+                "insert into workspace (name, legal_name, address_line, postal_code, city, kvk_number, vat_number) values ('Oud','Oud','Weg 1','1000 AA','Delft','11112222','NL000011112B01') returning id", transaction: tx);
+            await c.ExecuteAsync("insert into membership (workspace_id, user_id, role) values (@ws,@user,'owner')", new { ws, user }, tx);
+            foreach (var a in Ledger.DefaultChart)
+                await c.ExecuteAsync("insert into account (workspace_id, code, name, type, system_role) values (@ws,@Code,@Name,@Type,@Role)", new { ws, a.Code, a.Name, a.Type, a.Role }, tx);
+            await Ledger.CreateFiscalYear(c, tx, ws, 2026);
+            await c.ExecuteAsync("insert into number_series (workspace_id, kind, prefix) values (@ws,'sales','2026-')", new { ws }, tx);
+            await c.ExecuteAsync("insert into party (workspace_id, kind, name, address_line, city) values (@ws,'customer','Oude Klant','Weg 1','Delft')", new { ws }, tx);
+            await tx.CommitAsync();
+        }
+        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql", "006_refund.sql", "007_opening_items.sql", "008_year_end_close.sql", "009_mfa.sql", "010_login_throttle.sql", "011_row_level_security.sql", "012_background_jobs.sql", "013_retention.sql", "014_invitations.sql", "015_password_reset.sql", "016_cost_centres.sql"], await db.MigrateAsync());
         Assert.Empty(await db.MigrateAsync()); // idempotent
         await using (var c = await db.OpenAsync())
             Assert.Equal(30, await c.ExecuteScalarAsync<int>("select payment_terms_days from party where workspace_id=@ws", new { ws }));
@@ -29,6 +41,10 @@ public class OperationsTests
         var cust = (await client.Get("/customers")).S("0.id");
         var inv = await client.IssuedInvoice(cust);
         Assert.Equal("2026-04-01", (await client.Get($"/sales-invoices/{inv.Id}")).S("due_date"));
+        // 016 gave the existing workspace a default kostenplaats ALG, used by the first invoice after the upgrade.
+        Assert.Equal(("ALG", true), ((await client.Get("/cost-centres")).S("0.code"), (await client.Get("/cost-centres")).Path("0.is_default")!.GetValue<bool>()));
+        var revenueLine = (await client.Get($"/journal-entries/{inv.EntryId}")).Body!["lines"]!.AsArray().First(l => l!["code"]!.GetValue<string>() == "8000")!;
+        Assert.Equal("ALG", revenueLine["cost_centre"]!.GetValue<string>());
     }
 
     [Fact]

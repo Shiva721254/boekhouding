@@ -16,7 +16,7 @@ public sealed record YearReopenInput(string? Reason);
 public static class YearEnd
 {
     public const string SourceType = "year_end_close";
-    sealed record Line(Guid AccountId, string Code, decimal Debit, decimal Credit);
+    sealed record Line(Guid AccountId, string Code, decimal Debit, decimal Credit, Guid? CostCentreId = null, string? CostCentre = null);
     sealed record Check(string Code, string Message, int? Count = null);
     sealed record State(DateOnly From, DateOnly To, List<Line> Lines, decimal Result, List<Check> Blockers, List<Check> Warnings, dynamic? ActiveClose);
 
@@ -46,20 +46,26 @@ public static class YearEnd
 
         var balances = (await c.QueryAsync(
             """
-            select a.id, a.code, sum(l.debit-l.credit) as dmc from journal_line l
+            select a.id, a.code, cc.id as cc_id, cc.code as cc_code, sum(l.debit-l.credit) as dmc from journal_line l
               join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
               join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
+              join workspace w on w.id=l.workspace_id
+              join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=coalesce(l.cost_centre_id, w.default_cost_centre_id)
              where l.workspace_id=@ws and a.type in ('revenue','expense') and e.posting_date between @from::date and @to::date
-             group by a.id, a.code having sum(l.debit-l.credit) <> 0 order by a.code
+             group by a.id, a.code, cc.id, cc.code having sum(l.debit-l.credit) <> 0 order by a.code, cc.code
             """, new { ws, from = Iso(from), to = Iso(to) }, tx)).ToList();
-        var lines = balances.Select(b => (decimal)b.dmc > 0 ? new Line((Guid)b.id, (string)b.code, 0, (decimal)b.dmc) : new Line((Guid)b.id, (string)b.code, -(decimal)b.dmc, 0)).ToList();
+        // Every result line carries a kostenplaats (016), so the close zeroes each account per kostenplaats.
+        // Lines from before 016 have none; their balance is closed on the workspace default.
+        var lines = balances.Select(b => (decimal)b.dmc > 0
+            ? new Line((Guid)b.id, (string)b.code, 0, (decimal)b.dmc, (Guid)b.cc_id, (string)b.cc_code)
+            : new Line((Guid)b.id, (string)b.code, -(decimal)b.dmc, 0, (Guid)b.cc_id, (string)b.cc_code)).ToList();
         var result = -balances.Sum(b => (decimal)b.dmc);
         if (result != 0)
         {
             var (retained, code) = await c.QuerySingleAsync<(Guid, string)>("select id, code from account where workspace_id=@ws and system_role='retained_earnings'", new { ws }, tx);
             lines.Add(result > 0 ? new Line(retained, code, 0, result) : new Line(retained, code, -result, 0));
         }
-        lines = lines.OrderBy(l => l.Code, StringComparer.Ordinal).ToList();
+        lines = lines.OrderBy(l => l.Code, StringComparer.Ordinal).ThenBy(l => l.CostCentre, StringComparer.Ordinal).ToList();
 
         var active = await ActiveClose(c, tx, ws, year);
         var blockers = new List<Check>();
@@ -91,7 +97,7 @@ public static class YearEnd
     {
         year, from = Iso(s.From), to = Iso(s.To), closed = s.ActiveClose is not null,
         closedAt = s.ActiveClose?.closed_at, result = Money.Str(s.ActiveClose is null ? s.Result : (decimal)s.ActiveClose.result),
-        lines = s.Lines.Select(l => new { code = l.Code, debit = Money.Str(l.Debit), credit = Money.Str(l.Credit) }),
+        lines = s.Lines.Select(l => new { code = l.Code, costCentre = l.CostCentre, debit = Money.Str(l.Debit), credit = Money.Str(l.Credit) }),
         blockers = s.Blockers.Select(b => new { code = b.Code, message = b.Message }),
         warnings = s.Warnings.Select(w => new { code = w.Code, message = w.Message, count = w.Count }),
         canClose = s.Blockers.Count == 0,
@@ -135,7 +141,7 @@ public static class YearEnd
             Guid? entryId = null;
             if (s.Lines.Count > 0)
                 entryId = (await Ledger.Post(c, tx, ctx, new PostingCommand(Iso(s.To), $"Afsluiting boekjaar {year}", SourceType, closeId, $"year_end_close:{closeId}",
-                    s.Lines.Select(l => new PostingLine(l.AccountId, l.Debit, l.Credit, null, $"Afsluiting {year}")).ToList()))).EntryId;
+                    s.Lines.Select(l => new PostingLine(l.AccountId, l.Debit, l.Credit, null, $"Afsluiting {year}", l.CostCentreId)).ToList()))).EntryId;
             await c.ExecuteAsync("insert into fiscal_year_close (workspace_id, id, year, result, journal_entry_id, closed_by) values (@ws,@closeId,@year,@result,@entryId,@actor)",
                 new { ws = ctx.WorkspaceId, closeId, year, result = s.Result, entryId, actor = ctx.UserId }, tx);
             await c.ExecuteAsync("update fiscal_period set status='locked' where workspace_id=@ws and extract(year from start_date)=@year", new { ws = ctx.WorkspaceId, year }, tx);
@@ -165,8 +171,8 @@ public static class YearEnd
             if (close.journal_entry_id is Guid entryId)
             {
                 var date = await c.QuerySingleAsync<DateTime>("select posting_date from journal_entry where workspace_id=@ws and id=@entryId", new { ws = ctx.WorkspaceId, entryId }, tx);
-                var lines = (await c.QueryAsync("select account_id, debit, credit from journal_line where workspace_id=@ws and entry_id=@entryId order by line_no", new { ws = ctx.WorkspaceId, entryId }, tx))
-                    .Select(l => new PostingLine((Guid)l.account_id, (decimal)l.credit, (decimal)l.debit, null, $"Heropening {year}: {why}")).ToList();
+                var lines = (await c.QueryAsync("select account_id, debit, credit, cost_centre_id from journal_line where workspace_id=@ws and entry_id=@entryId order by line_no", new { ws = ctx.WorkspaceId, entryId }, tx))
+                    .Select(l => new PostingLine((Guid)l.account_id, (decimal)l.credit, (decimal)l.debit, null, $"Heropening {year}: {why}", (Guid?)l.cost_centre_id)).ToList();
                 reversal = (await Ledger.Post(c, tx, ctx, new PostingCommand(date.ToString("yyyy-MM-dd"), $"Heropening boekjaar {year}: {why}", SourceType, (Guid)close.id,
                     $"year_end_reopen:{(Guid)close.id}", lines, entryId))).EntryId;
             }
