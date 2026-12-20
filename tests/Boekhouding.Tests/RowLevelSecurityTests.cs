@@ -72,7 +72,7 @@ public class RowLevelSecurityTests : IAsyncLifetime
         // A pooled connection used for a workspace goes back to the unrestricted owner role.
         await using (var conn = await root.OpenAsync())
         {
-            Assert.Equal("postgres", await conn.ExecuteScalarAsync<string>("select current_user"));
+            Assert.Equal(new Npgsql.NpgsqlConnectionStringBuilder(TestDb.ConnString).Username, await conn.ExecuteScalarAsync<string>("select current_user"));
             Assert.Equal("", await conn.ExecuteScalarAsync<string>("select coalesce(current_setting('app.workspace_id', true), '')"));
         }
         Assert.Equal("Klant Testbedrijf B.V.", (await b.Get("/customers")).Body!.AsArray().First()!["name"]!.GetValue<string>());
