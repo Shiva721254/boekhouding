@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { onMounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, toDecimal } from '../api';
 
 const accounts = ref<any[]>([]);
@@ -16,6 +16,10 @@ const header = ref('');
 const proposals = ref<any[]>([]);
 const selected = ref<Record<string, boolean>>({});
 const busy = ref(false);
+const ledger = ref<any[]>([]);
+const costCentres = ref<any[]>([]);
+const direct = reactive({ accountCode: '', costCentre: '', amount: '', description: '' });
+const reason = ref('');
 
 const formatLabel: Record<string, string> = { 'camt053-v1': 'CAMT.053', 'mt940-v1': 'MT940', 'boekhouding-csv-v1': 'CSV' };
 const stateLabel: Record<string, string> = { unmatched: 'niet gekoppeld', partially_matched: 'deels gekoppeld', matched: 'gekoppeld', possible_duplicate: 'mogelijk dubbel', discarded: 'genegeerd' };
@@ -28,6 +32,7 @@ async function load() {
   if (accounts.value[0]) rec.value = await api('GET', `/bank-accounts/${accounts.value[0].id}/reconciliation`);
   proposals.value = await api('GET', '/bank-items/suggestions');
   selected.value = {};
+  [ledger.value, costCentres.value] = await Promise.all([api('GET', '/accounts'), api('GET', '/cost-centres')]);
 }
 // Keep the first load so a file picked before it finishes waits for the bank account list.
 let loaded: Promise<void> = Promise.resolve();
@@ -53,7 +58,8 @@ async function commit() {
 }
 async function toggle(item: any) {
   if (open.value === item.id) { open.value = null; return; }
-  open.value = item.id;
+  open.value = item.id; reason.value = '';
+  Object.assign(direct, { accountCode: '', costCentre: '', amount: item.unallocated.replace('.', ','), description: item.description });
   suggestions.value = await api('GET', `/bank-items/${item.id}/suggestions`);
   amounts.value = Object.fromEntries(suggestions.value.map((s) => [key(s), s.proposedAmount.replace('.', ',')]));
 }
@@ -93,6 +99,24 @@ async function confirmSelected() {
     ? { kind: 'error', text: `${done} koppeling(en) bevestigd, ${failed.length} niet: ${failed.join('; ')}` }
     : { kind: 'ok', text: `${done} koppeling(en) bevestigd.` };
   await load();
+}
+const needsCostCentre = () => ['expense', 'revenue'].includes(ledger.value.find((a) => a.code === direct.accountCode)?.type);
+/** Books a line without an invoice or bill straight to a ledger account. */
+async function bookDirect(item: any) {
+  if (!direct.accountCode) { msg.value = { kind: 'error', text: 'Kies eerst een grootboekrekening.' }; return; }
+  try {
+    const body: any = { bankItemId: item.id, accountCode: direct.accountCode, amount: toDecimal(direct.amount), description: direct.description };
+    if (needsCostCentre() && direct.costCentre) body.costCentre = direct.costCentre;
+    await api('POST', '/bank-bookings', body, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Bankregel geboekt op ${direct.accountCode}.` }; open.value = null; await load();
+  } catch (e) { fail(e); }
+}
+async function reverseBooking(b: any) {
+  if (reason.value.trim().length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
+  try {
+    await api('POST', `/bank-bookings/${b.id}/reverse`, { reason: reason.value.trim() }, { idempotent: true });
+    msg.value = { kind: 'ok', text: 'Boeking teruggedraaid.' }; open.value = null; await load();
+  } catch (e) { fail(e); }
 }
 async function resolve(item: any, decision: 'distinct' | 'discard') {
   try { await api('POST', `/bank-items/${item.id}/resolve`, { decision }, { idempotent: true }); await load(); } catch (e) { fail(e); }
@@ -163,6 +187,7 @@ async function resolve(item: any, decision: 'distinct' | 'discard') {
             <td><span :class="['badge', i.match_state === 'matched' ? 'ok' : 'warn']">{{ stateLabel[i.match_state] }}</span></td>
             <td>
               <button v-if="i.review_status === 'posted' && i.match_state !== 'matched'" class="secondary" :aria-expanded="open === i.id" @click="toggle(i)">Koppelen</button>
+              <button v-else-if="i.bookings.length" class="secondary" :aria-expanded="open === i.id" @click="toggle(i)">Boeking bekijken</button>
               <template v-if="i.review_status === 'possible_duplicate'">
                 <button class="secondary" @click="resolve(i, 'distinct')">Is een aparte transactie</button>
                 <button class="danger" @click="resolve(i, 'discard')">Negeren</button>
@@ -170,7 +195,7 @@ async function resolve(item: any, decision: 'distinct' | 'discard') {
             </td>
           </tr>
           <tr v-if="open === i.id"><td colspan="7">
-            <p v-if="!suggestions.length" class="muted">Geen passende openstaande facturen gevonden. Het bedrag blijft op kruisposten staan.</p>
+            <p v-if="!suggestions.length && i.match_state !== 'matched'" class="muted">Geen passende openstaande facturen gevonden. Hoort er geen factuur bij? Boek de regel dan hieronder direct.</p>
             <div v-for="s in suggestions" :key="key(s)" class="card">
               <strong>{{ kindLabel(s) }} {{ s.number }} – {{ s.customerName ?? s.supplierName }}</strong> · open {{ euro(s.outstanding) }} · zekerheid: <span :class="['badge', badgeFor(s.confidence)]">{{ s.confidence }}</span>
               <ul><li v-for="r in s.reasons" :key="r">{{ r }}</li></ul>
@@ -178,6 +203,30 @@ async function resolve(item: any, decision: 'distinct' | 'discard') {
                 <button class="shrink" @click="allocate(i, s)">Bevestig koppeling</button></div>
               <div v-else class="row"><div><label :for="`amt-${key(s)}`">Bedrag toewijzen</label><input :id="`amt-${key(s)}`" v-model="amounts[key(s)]" inputmode="decimal" /></div>
                 <button class="shrink" @click="allocate(i, s)">Bevestig koppeling</button></div>
+            </div>
+            <div v-if="i.match_state !== 'matched'" class="card" data-testid="direct-boeken">
+              <strong>Zonder factuur boeken</strong>
+              <p class="hint">Voor bankkosten, rente, privé-opnamen of -stortingen en btw die je aan de Belastingdienst betaalt of terugkrijgt. Er wordt geen btw geboekt: staat er btw op de bon, voer hem dan in via Inkoop, zodat je de btw kunt aftrekken.</p>
+              <div class="row">
+                <div><label for="direct-rekening">Grootboekrekening</label>
+                  <select id="direct-rekening" v-model="direct.accountCode"><option value="" disabled>Kies een rekening</option>
+                    <option v-for="a in ledger.filter((x) => x.bank_bookable)" :key="a.code" :value="a.code">{{ a.code }} {{ a.name }}</option></select></div>
+                <div v-if="needsCostCentre()"><label for="direct-kostenplaats">Kostenplaats</label>
+                  <select id="direct-kostenplaats" v-model="direct.costCentre"><option value="">Standaard</option>
+                    <option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.id" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div>
+                <div><label for="direct-bedrag">Bedrag boeken</label><input id="direct-bedrag" v-model="direct.amount" inputmode="decimal" /></div>
+                <div><label for="direct-omschrijving">Omschrijving</label><input id="direct-omschrijving" v-model="direct.description" maxlength="200" /></div>
+                <button class="shrink" @click="bookDirect(i)">Bankregel boeken</button>
+              </div>
+            </div>
+            <div v-if="i.bookings.length" class="card" data-testid="boekingen">
+              <strong>Boekingen zonder factuur</strong>
+              <ul><li v-for="b in i.bookings" :key="b.id">
+                {{ b.account_code }} {{ b.account_name }}<template v-if="b.cost_centre"> ({{ b.cost_centre }})</template> · {{ euro(b.amount) }} · {{ b.description }}
+                <span v-if="b.reversed_at" class="muted">– teruggedraaid: {{ b.reversal_reason }}</span>
+                <button v-else class="danger" @click="reverseBooking(b)">Terugdraaien</button>
+              </li></ul>
+              <template v-if="i.bookings.some((b: any) => !b.reversed_at)"><label for="direct-reden">Reden voor terugdraaien</label><input id="direct-reden" v-model="reason" /></template>
             </div>
           </td></tr>
         </template>

@@ -24,8 +24,10 @@ async function reversePayment(p: any) {
 }
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
+const expenseAccounts = () => accounts.value.filter((a) => a.type === 'expense' && a.is_active);
 async function load() {
   [suppliers.value, bills.value, accounts.value, costCentres.value] = await Promise.all([api('GET', '/suppliers'), api('GET', '/purchase-bills'), api('GET', '/accounts'), api('GET', '/cost-centres')]);
+  if (!expenseAccounts().some((a) => a.code === f.expenseAccountCode)) f.expenseAccountCode = expenseAccounts()[0]?.code ?? '';
   treatments.value = (await api('GET', '/api/v1/meta')).vatTreatments;
 }
 onMounted(load);
@@ -68,7 +70,7 @@ async function save() {
       <div class="field"><label for="bd">Factuurdatum</label><input id="bd" v-model="f.billDate" type="date" required /></div>
       <div class="field"><label for="dd">Vervaldatum</label><input id="dd" v-model="f.dueDate" type="date" required /></div></div>
     <div class="field"><label for="desc">Omschrijving</label><input id="desc" v-model="f.description" required /></div>
-    <div class="row"><div class="field"><label for="acc">Kostenrekening</label><select id="acc" v-model="f.expenseAccountCode"><option v-for="a in accounts.filter((x) => x.type === 'expense')" :key="a.code" :value="a.code">{{ a.code }} {{ a.name }}</option></select></div>
+    <div class="row"><div class="field"><label for="acc">Kostenrekening</label><select id="acc" v-model="f.expenseAccountCode"><option v-for="a in expenseAccounts()" :key="a.code" :value="a.code">{{ a.code }} {{ a.name }}</option></select></div>
       <div class="field"><label for="cc">Kostenplaats</label><select id="cc" v-model="f.costCentre"><option value="">Standaard</option><option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.code" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div>
       <div class="field"><label for="vc">Btw</label><select id="vc" v-model="f.vatCode"><option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}</option></select></div></div>
     <div class="row"><div class="field"><label for="net">Bedrag excl. btw</label><input id="net" v-model="f.net" inputmode="decimal" required /></div>

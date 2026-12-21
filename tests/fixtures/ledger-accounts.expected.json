@@ -1,0 +1,34 @@
+{
+  "_comment": "Own ledger accounts. Derived by hand BEFORE implementation. Do not regenerate from code output.",
+  "accounts": [
+    { "code": "0800", "name": "Lening bank", "type": "liability" },
+    { "code": "4910", "name": "Bankkosten", "type": "expense" },
+    { "code": "9100", "name": "Rentebaten", "type": "revenue" }
+  ],
+  "bank": [
+    { "row": "16-03-2026;5000,00;NL00TEST0555555555;Bank Test;Lening ontvangen;REF-A-LOAN", "account": "0800", "amount": "5000.00", "lines": "loan" },
+    { "row": "17-03-2026;10,00;NL00TEST0555555555;Bank Test;Rente spaarrekening;REF-A-INT", "account": "9100", "amount": "10.00", "lines": "interest" },
+    { "row": "18-03-2026;-12,50;NL00TEST0555555555;Bank Test;Kosten rekening;REF-A-FEE", "account": "4910", "amount": "12.50", "lines": "fee" }
+  ],
+  "bill": { "date": "2026-03-19", "account": "4910", "net": "100.00", "vatCode": "NL_HIGH_21" },
+  "journals": {
+    "loan":     [["0800", "0.00", "5000.00"], ["1090", "5000.00", "0.00"]],
+    "interest": [["1090", "10.00", "0.00"], ["9100", "0.00", "10.00"]],
+    "fee":      [["1090", "0.00", "12.50"], ["4910", "12.50", "0.00"]]
+  },
+  "after": {
+    "_derivation": "bank 5000 + 10 - 12.50 = 4997.50; input VAT 21; assets 5018.50. Costs 12.50 + 100 = 112.50; result 10 - 112.50 = -102.50. Liabilities 5000 + 121 = 5121; 5121 - 102.50 = 5018.50. Interest is no VAT turnover, so the VAT overview only holds the bill in 5b.",
+    "profitAndLoss": { "revenue": "10.00", "expenses": "112.50", "result": "-102.50" },
+    "balanceSheet": { "assets": "5018.50", "liabilities": "5121.00", "equityIncludingResult": "-102.50" },
+    "vatRubrics": ["5b"]
+  },
+  "refused": [
+    { "code": "491",   "name": "Te kort", "type": "expense" },
+    { "code": "49A0",  "name": "Letters", "type": "expense" },
+    { "code": "4911",  "name": " ", "type": "expense" },
+    { "code": "4911",  "name": "Onbekend type", "type": "other" },
+    { "code": "4911",  "name": "Bezitting in de kostenreeks", "type": "asset" },
+    { "code": "1100",  "name": "Kosten in de balansreeks", "type": "expense" },
+    { "code": "8100",  "name": "Omzet buiten facturen om", "type": "revenue" }
+  ]
+}

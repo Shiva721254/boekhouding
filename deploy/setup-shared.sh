@@ -63,8 +63,9 @@ bash "$DIR/deploy/install-backup-timer.sh"
 caddy=$(docker ps --format '{{.Names}} {{.Image}}' | awk '$2 ~ /^caddy/ {print $1; exit}')
 echo
 echo "Done. Nothing is running yet, and the existing sites were not touched. Next (docs/DEPLOY.md, \"Shared server\"):"
-echo "  1. Give the existing Caddy${caddy:+ ($caddy)} access to network $NET and add the site blocks from"
-echo "     $DIR/deploy/shared/Caddyfile.snippet to its Caddyfile."
+echo "  1. Connect the existing Caddy${caddy:+ ($caddy)} to network $NET. On the Shiva Computers VPS: follow"
+echo "     sites/vps-hosting/BOOKKEEPING-PREVIEW.md in the shivacomputers repo (do not also add the snippet)."
+echo "     Elsewhere: add the site blocks from $DIR/deploy/shared/Caddyfile.snippet to its Caddyfile."
 echo "  2. bash $DIR/deploy/check-dns.sh      # must say 'DNS is ready'"
 echo "  3. cd $DIR/deploy && docker compose up -d --build"
 echo "Keep a copy of BACKUP_PASSPHRASE from deploy/.env in your password manager."

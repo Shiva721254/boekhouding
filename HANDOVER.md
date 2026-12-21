@@ -44,12 +44,20 @@ Screenshots: `docs/evidence/1-na-koppeling-726.png`, `2-na-terugdraaien-1210.png
 
 Migration `016_cost_centres.sql` (renumbered from 004 when main and develop were reunited; it adds row-level security to `cost_centre`), API `GET/POST /cost-centres`, `PATCH /cost-centres/{id}`, kostenplaats on invoice lines and bills, `GET /reports/profit-and-loss?costCentre=CODE` and `GET /reports/profit-and-loss-by-cost-centre`, UI in Instellingen, Facturen, Inkoop and Rapporten. Tests: 4 new xUnit tests + 1 Playwright test. Part of the plan to keep all Shiva Computers bookkeeping in this app (switch planned 1 April 2027). The general ledger report and the accountant export (`accountant-export-v2`) show the kostenplaats per line; the export also has `kostenplaatsen.csv` (result per kostenplaats).
 
+## Bank lines without an invoice (21 December 2026)
+
+Migration `019_bank_booking.sql`, API `POST /bank-bookings` and `POST /bank-bookings/{id}/reverse`, on the Bank page under *Koppelen → Zonder factuur boeken*. Before this, a bank fee could never leave 1090 Kruisposten, which also blocked the year-end close (`BANK_ITEMS_OPEN`). New account 1830 Btw-afdracht for VAT paid to or received from the Belastingdienst; existing workspaces get it from the migration. Rules in ARCHITECTURE §4.1; fixture `bank-booking.expected.json`. For the bookkeeper to confirm: the use of 1830.
+
+## Own ledger accounts (21 December 2026)
+
+Migration `020_ledger_accounts.sql`, API `POST /accounts` and `PATCH /accounts/{id}`, card *Grootboekrekeningen* on *Periodes en logboek*. For example 0800 Lening bank or 9100 Rentebaten. Rules in ARCHITECTURE §4.1; fixture `ledger-accounts.expected.json`. Renaming is possible through the API only.
+
 ## Known gaps (not built and not claimed)
 
-- Profit appropriation (moving 0900 into equity or reserves after the year), depreciation and accruals. Import of open items from a file (they are entered one by one).
+- Profit appropriation (moving 0900 into equity or reserves after the year), depreciation and accruals.
 - Two-step login is required for everyone (D-SEC-1). The owner can reset a member's two-step login (Periodes en logboek → Toegang, with a reason in the audit log), but only for a member of that workspace alone; a person with access to several workspaces, or an owner, still needs a database action by an administrator.
 - Retention: which accounts hold data on real estate (10 years) is marked by the owner; a bookkeeper should confirm. OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet. Customers or suppliers that never had an invoice or bill are not erased by the retention job (that is a separate privacy feature).
-- No password change while logged in; a reset or invitation link opened while someone is logged in shows the app instead (log out first). No SMTP provider chosen yet (needed for password reset in production).
+- A reset or invitation link opened while someone is logged in shows the app instead (log out first). No SMTP provider chosen yet (needed for password reset in production).
 - Chart of accounts not yet mapped to RGS (D-COA-1). Whole-euro rounding on the VAT return not confirmed (D-VAT-3).
 - Bank match suggestions (docs/BANK-MATCHING.md): invoice number, amount, earlier IBAN and name are scored; partial and combined payments are proposed; nothing is booked without the user confirming. Not yet tried on a real bank export.
 - Bank files: camt.053 and MT940 are read next to our CSV template (docs/BANK-CSV-FORMAT.md). Tested with synthetic fixtures only: import one real export per bank in a test workspace before relying on it. No live bank connection (PSD2, D-BANK-1).

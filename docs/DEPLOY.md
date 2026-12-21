@@ -29,7 +29,7 @@ Target chosen by the owner on 2026-12-13 (D-HOST-1): their STRATO VPS Linux M (2
 |---|---|
 | Database | Only on the private `internal` network (no internet, no published port). The websites' containers have no route to it; only the Boekhouding app does. |
 | Web traffic | One shared Docker network, `boekhouding-edge` (`10.89.0.0/24`), holds just two containers: the existing Caddy and the Boekhouding app (alias `boekhouding-app`). |
-| Resources | `compose.shared.yaml` caps the app at 1 GB / 1 CPU and the database at 768 MB / 1 CPU (`APP_MEM_LIMIT`, `DB_MEM_LIMIT` in `.env`), plus 512 processes each, so neither side can starve the other on the 4 GB server. |
+| Resources | `compose.shared.yaml` caps the app at 768 MB / 1 CPU and the database at 512 MB / 1 CPU (`APP_MEM_LIMIT`, `DB_MEM_LIMIT` in `.env`), plus 512 processes each, so neither side can starve the other. Measured on the real VPS on 2026-12-21: 3.8 GB RAM, 2.3 GB available, **no swap**, and other stacks without limits, so the defaults stay low; .NET sizes its heap to the container limit. Enough for test data. |
 | Files and secrets | `/opt/boekhouding` with its own `deploy/.env` (mode 600) and its own encrypted backups, separate from `/srv/web`. |
 | Real client IPs | Only addresses on `boekhouding-edge` may set `X-Forwarded-For`, so login limits per IP still see the real visitor. |
 
@@ -47,7 +47,10 @@ sudo nano /opt/boekhouding/deploy/.env   # SMTP_PASSWORD, MAIL_REPLY_TO (DOMAIN 
 
 `setup-shared.sh` checks that `10.89.0.0/24` does not overlap a network on the server (otherwise it stops and says how to pick another range), and it does not start anything.
 
-**Connect the existing Caddy.** This is the one change on the websites' side; make it in the Shiva Computers setup, where its Caddy's compose file and Caddyfile live:
+**Connect the existing Caddy.**
+
+- **On the Shiva Computers VPS (the current server): do not edit its Caddy by hand.** Follow `sites/vps-hosting/BOOKKEEPING-PREVIEW.md` in the `Shiva721254/shivacomputers` repository (its PR #71). It switches the integration on with an opt-in marker file and serves `shivaboekhouding.nl` behind a **preview password**, using the same network (`boekhouding-edge`), alias (`boekhouding-app`) and port (8080) as this stack. Do **not** also add `deploy/shared/Caddyfile.snippet` there: the domain would be defined twice. Switching it on recreates the shared Caddy container, so the websites are unreachable for a moment (about a second in a local test): do it at a quiet time.
+- **On any other server with its own Caddy**, make these two changes in the setup where that Caddy's compose file and Caddyfile live:
 
 1. In that Caddy's compose file, add the network, **keeping the networks it already has**:
    ```yaml
@@ -68,6 +71,8 @@ cd /opt/boekhouding/deploy && docker compose up -d --build
 docker compose ps                                    # app and db "healthy"
 curl -fsS https://shivaboekhouding.nl/api/v1/health  # {"ok":true}
 ```
+
+Behind the Shiva Computers preview password, that last check answers `401` unless you pass the preview username: `curl -fsS -u <preview-user> https://shivaboekhouding.nl/api/v1/health` (curl then asks for the password). The Docker health check is not affected, because it runs inside the app container.
 
 Then continue with Step 3 (smoke test), Step 4 (e-mail) and [First owner account](#first-owner-account) below. Updates and backups work the same in both modes (`update.sh` pulls only the images this mode uses).
 
@@ -230,6 +235,7 @@ CI runs the whole test suite a second time as such a role.
 - The full stack (`compose.yaml` with Caddy on `localhost`) ran in a test container on 2026-12-13: health 200 over HTTPS, HTTP → HTTPS redirect, security headers and HSTS present, `--invite-owner` → accept → login, open sign-up refused (403), MFA setup works and its key survives an app restart, backup + restore test OK.
 - In that test the app image was built from locally published files, because the build sandbox cannot reach NuGet from inside Docker; CI builds the real `Dockerfile`.
 - `www` redirect and `check-dns.sh` checked in the build sandbox on 2026-12-21 (`caddy adapt` gives one route per host; `check-dns.sh` passes for a name that resolves to the machine and fails, with the record to fix, for one that does not).
-- Shared-server mode simulated on 2026-12-21 with Docker: a separate "websites" compose project with its own Caddy (ports 80/443) plus `setup-shared.sh` and `docker compose up`: `/api/v1/health` through the existing Caddy gives `{"ok":true}`, `www` gives 301, HSTS present, the website still served, a website container has no route to the database or the app, limits applied (1 GB / 768 MB / 1 CPU / 512 processes), backup + restore test OK, `update.sh` skips the Caddy image.
+- 768 MB / 512 MB limits: app and database start healthy (idle use 44 MB / 77 MB), backup + restore test OK (2026-12-21).
+- Shared-server mode simulated on 2026-12-21 with Docker: a separate "websites" compose project with its own Caddy (ports 80/443) plus `setup-shared.sh` and `docker compose up`: `/api/v1/health` through the existing Caddy gives `{"ok":true}`, `www` gives 301, HSTS present, the website still served, a website container has no route to the database or the app, limits applied (then 1 GB / 768 MB; lowered to 768 MB / 512 MB after measuring the real VPS), backup + restore test OK, `update.sh` skips the Caddy image.
 - `Mail:ReplyTo` covered by `MailTests` (header present when set, absent when empty).
 - **Not yet done on the real server:** `setup-server.sh`, a real Let's Encrypt certificate for `shivaboekhouding.nl`, mail through STRATO SMTP, off-site backup.

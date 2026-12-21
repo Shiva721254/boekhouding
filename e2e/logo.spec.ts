@@ -16,7 +16,7 @@ test('owner sets, previews and removes the invoice logo', async ({ page }) => {
   await expect(page.getByRole('status')).toContainText('Logo opgeslagen');
   const img = card.getByRole('img', { name: 'Huidig logo' });
   await expect(img).toBeVisible();
-  expect(await img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(60);
+  await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(60); // visible comes before loaded
 
   // That the next invoice PDF carries it is checked in LogoTests (xUnit); issuing one here would use up invoice
   // number 2026-0001 that the slice test expects in this shared demo workspace.

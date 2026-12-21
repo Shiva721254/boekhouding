@@ -184,9 +184,15 @@ public static class Retention
         }
 
         // 3. Bank items: settled (or discarded), own booking year closed and past 7 years, every linked case erased.
+        //    Direct bookings have no case of their own: their last posting year and account (10 years for real estate) count here.
         var bankCandidates = (await c.QueryAsync(
             """
-            select b.id, b.booking_date, b.journal_entry_id from bank_item b
+            select b.id, b.booking_date, b.journal_entry_id, bk.last_date, bk.years from bank_item b
+              left join lateral (
+                select max(e.posting_date) as last_date, max(a.retention_years) as years from bank_booking k
+                  join journal_entry e on e.workspace_id=k.workspace_id and e.id in (k.journal_entry_id, k.reversal_entry_id)
+                  join account a on a.workspace_id=k.workspace_id and a.id=k.account_id
+                 where k.workspace_id=@ws and k.bank_item_id=b.id) bk on true
              where b.workspace_id=@ws and b.erased_at is null
                and (b.review_status = 'discarded' or (b.review_status = 'posted' and b.allocated_total = abs(b.amount)))
                and not exists (select 1 from allocation a join sales_invoice i on i.workspace_id=a.workspace_id and i.id=a.invoice_id
@@ -196,7 +202,12 @@ public static class Retention
                and not exists (select 1 from bill_payment p join purchase_bill pb on pb.workspace_id=p.workspace_id and pb.id=p.bill_id
                                 where p.workspace_id=@ws and p.bank_item_id=b.id and pb.erased_at is null)
             """, new { ws }, tx)).ToList();
-        var bankItems = bankCandidates.Where(b => { var y = D(b.booking_date).Year; return closed.Contains(y) && today >= EraseFrom(y, DefaultYears); }).ToList();
+        var bankItems = bankCandidates.Where(b =>
+        {
+            int own = D(b.booking_date).Year;
+            int last = b.last_date is null ? own : Math.Max(own, D(b.last_date).Year);
+            return closed.Contains(own) && closed.Contains(last) && today >= EraseFrom(last, (int?)b.years ?? DefaultYears);
+        }).ToList();
         if (bankItems.Count > 0)
         {
             var ids = bankItems.Select(b => (Guid)b.id).ToArray();
@@ -206,7 +217,11 @@ public static class Retention
                  where workspace_id=@ws and id = any(@ids)
                 """, new { ws, ph = Placeholder, ids }, tx);
             await EraseEntries(c, tx, ws, bankItems.Where(b => b.journal_entry_id is not null).Select(b => (Guid)b.journal_entry_id).ToArray());
-            await EraseAudit(c, tx, ws, ids);
+            var bookings = (await c.QueryAsync("select id, journal_entry_id, reversal_entry_id from bank_booking where workspace_id=@ws and bank_item_id = any(@ids)", new { ws, ids }, tx)).ToList();
+            await c.ExecuteAsync("update bank_booking set description=@ph, reversal_reason=case when reversal_reason is null then null else @ph end where workspace_id=@ws and bank_item_id = any(@ids)",
+                new { ws, ph = Placeholder, ids }, tx);
+            await EraseEntries(c, tx, ws, bookings.SelectMany(b => new[] { (Guid?)b.journal_entry_id, (Guid?)b.reversal_entry_id }).OfType<Guid>().ToArray());
+            await EraseAudit(c, tx, ws, [.. ids, .. bookings.Select(b => (Guid)b.id)]);
         }
 
         // 4. Bank files: when every row is erased, or a preview that was never committed and is past retention.

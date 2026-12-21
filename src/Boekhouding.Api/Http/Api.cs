@@ -226,6 +226,8 @@ public static class Api
         ws.MapDelete("/invitations/{id:guid}", async (HttpContext h, Guid id) => J(await Invitations.Withdraw(C(h), id)));
 
         ws.MapGet("/accounts", H(async (HttpContext h) => J(await Ledger.ListAccounts(C(h)))));
+        ws.MapPost("/accounts", async (HttpContext h, AccountInput b) => J(await Accounts.Create(C(h), b), 201));
+        ws.MapPatch("/accounts/{id:guid}", async (HttpContext h, Guid id, AccountPatch b) => J(await Accounts.Update(C(h), id, b)));
         ws.MapGet("/cost-centres", H(async (HttpContext h) => J(await CostCentres.List(C(h)))));
         ws.MapPost("/cost-centres", async (HttpContext h, CostCentreInput b) => J(await CostCentres.Create(C(h), b), 201));
         ws.MapPatch("/cost-centres/{id:guid}", async (HttpContext h, Guid id, CostCentrePatch b) => J(await CostCentres.Update(C(h), id, b)));
@@ -301,6 +303,8 @@ public static class Api
         ws.MapGet("/bank-items/suggestions", H(async (HttpContext h) => J(await BankSuggestions.ForAccount(C(h), Guid.TryParse(Q(h, "bankAccountId"), out var g) ? g : null))));
         ws.MapGet("/bank-items/{id:guid}/suggestions", async (HttpContext h, Guid id) => J(await Banking.Suggest(C(h), id)));
         ws.MapPost("/bank-items/{id:guid}/resolve", async (HttpContext h, Guid id, ResolveInput b) => R(h, await Banking.Resolve(C(h), id, b.Decision, Idem(h))));
+        ws.MapPost("/bank-bookings", async (HttpContext h, BankBookingInput b) => R(h, await BankBookings.Book(C(h), b, Idem(h))));
+        ws.MapPost("/bank-bookings/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await BankBookings.Reverse(C(h), id, b, Idem(h))));
         ws.MapPost("/bank-allocations", async (HttpContext h, AllocateInput b) => R(h, await Banking.Allocate(C(h), b, Idem(h))));
         ws.MapPost("/bank-allocations/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Banking.Reverse(C(h), id, b, Idem(h))));
 
