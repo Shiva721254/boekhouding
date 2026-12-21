@@ -52,3 +52,6 @@ tfoot td { font-weight: 700; }
 .check input[type='checkbox'] { width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0; flex: none; }
 .codes { columns: 2; list-style: none; padding: 0; margin: 8px 0 0; } .codes li { margin: 2px 0; }
 button.link { background: none; border: none; padding: 0; color: #0969da; text-decoration: underline; cursor: pointer; width: auto; font: inherit; }
+
+/* Logo preview in Instellingen: about the size it prints at (150 x 60 pt). */
+.logo-preview { max-width: 200px; max-height: 80px; display: block; background: #fff; border: 1px solid #ddd; padding: 4px; }

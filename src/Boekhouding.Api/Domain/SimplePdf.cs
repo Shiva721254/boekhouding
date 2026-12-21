@@ -14,6 +14,9 @@ public sealed class SimplePdf
     private readonly List<(float Size, bool Bold, string Text)> _lines = [];
     public string Title { get; init; } = "";
     public DateTimeOffset Created { get; init; }
+    /// <summary>Optional logo, top right of the first page, at most LogoMaxWidth × LogoMaxHeight points.</summary>
+    public PdfImage? Logo { get; init; }
+    public const float LogoMaxWidth = 150, LogoMaxHeight = 60, LogoTop = 812;
 
     public SimplePdf Line(string text, float size = 10, bool bold = false) { _lines.Add((size, bold, text)); return this; }
     public SimplePdf Space() => Line("");
@@ -111,11 +114,19 @@ public sealed class SimplePdf
             foreach (var (ly, size, bold, text) in p)
                 content.Append(CultureInfo.InvariantCulture, $"BT /{(bold ? "F2" : "F1")} {size:0.#} Tf {Left} {ly:0.##} Td ({Encode(text)}) Tj ET\n");
             if (n > 1) content.Append(CultureInfo.InvariantCulture, $"BT /F1 8 Tf {Left} {FooterY} Td ({Encode($"{Title} - pagina {i + 1} van {n}")}) Tj ET\n");
+            if (i == 0 && Logo is not null)
+            {
+                // Right-aligned with the text margin; its bottom stays above the second text line, so nothing overlaps.
+                var (w, h) = Logo.Fit(LogoMaxWidth, LogoMaxHeight);
+                content.Append(CultureInfo.InvariantCulture, $"q {w:0.##} 0 0 {h:0.##} {PageWidth - Left - w:0.##} {LogoTop - h:0.##} cm /Im1 Do Q\n");
+            }
             return Encoding.Latin1.GetBytes(content.ToString());
         }).ToList();
 
-        // Objects: 1 catalog, 2 pages, 3 info, 4-5 fonts, then per page: page object and its content stream.
+        // Objects: 1 catalog, 2 pages, 3 info, 4-5 fonts, then per page: page object and its content stream, then the logo
+        // and its soft mask (transparency), if any.
         int PageObj(int i) => 6 + 2 * i;
+        var logoObj = PageObj(n);
         var objs = new List<byte[]>
         {
             L("<< /Type /Catalog /Pages 2 0 R >>"),
@@ -126,8 +137,16 @@ public sealed class SimplePdf
         };
         for (var i = 0; i < n; i++)
         {
-            objs.Add(L($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PageWidth} {PageHeight}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents {PageObj(i) + 1} 0 R >>"));
-            objs.Add(L($"<< /Length {streams[i].Length} >>\nstream\n").Concat(streams[i]).Concat(L("\nendstream")).ToArray());
+            var xobj = i == 0 && Logo is not null ? $" /XObject << /Im1 {logoObj} 0 R >>" : "";
+            objs.Add(L($"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {PageWidth} {PageHeight}] /Resources << /Font << /F1 4 0 R /F2 5 0 R >>{xobj} >> /Contents {PageObj(i) + 1} 0 R >>"));
+            objs.Add(Stream("", streams[i]));
+        }
+        if (Logo is { } img)
+        {
+            var smask = img.Alpha is null ? "" : $" /SMask {logoObj + 1} 0 R";
+            objs.Add(Stream($" /Type /XObject /Subtype /Image /Width {img.Width} /Height {img.Height} /ColorSpace {img.ColorSpace} /BitsPerComponent 8 /Filter {img.Filter}{smask}", img.Data));
+            if (img.Alpha is not null)
+                objs.Add(Stream($" /Type /XObject /Subtype /Image /Width {img.Width} /Height {img.Height} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode", img.Alpha));
         }
         using var ms = new MemoryStream();
         void W(string s) => ms.Write(Encoding.Latin1.GetBytes(s));
@@ -146,4 +165,5 @@ public sealed class SimplePdf
     }
 
     static byte[] L(string s) => Encoding.Latin1.GetBytes(s);
+    static byte[] Stream(string dict, byte[] data) => L($"<<{dict} /Length {data.Length} >>\nstream\n").Concat(data).Concat(L("\nendstream")).ToArray();
 }

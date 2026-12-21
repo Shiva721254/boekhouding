@@ -5,14 +5,14 @@ using Npgsql;
 
 namespace Boekhouding.Api.Modules;
 
-public enum Permission { Read, Post, ManagePeriods, ReopenPeriod, ManageMembers, Export, ManageRetention }
+public enum Permission { Read, Post, ManagePeriods, ReopenPeriod, ManageMembers, Export, ManageRetention, ManageSettings }
 
 /// <summary>Who acts, in which workspace, with which role. Every module call takes a Ctx.</summary>
 public sealed record Ctx(Db Db, Guid UserId, Guid WorkspaceId, string Role, string CorrelationId)
 {
     static readonly Dictionary<string, Permission[]> Matrix = new()
     {
-        ["owner"] = [Permission.Read, Permission.Post, Permission.ManagePeriods, Permission.ReopenPeriod, Permission.ManageMembers, Permission.Export, Permission.ManageRetention],
+        ["owner"] = [Permission.Read, Permission.Post, Permission.ManagePeriods, Permission.ReopenPeriod, Permission.ManageMembers, Permission.Export, Permission.ManageRetention, Permission.ManageSettings],
         ["bookkeeper"] = [Permission.Read, Permission.Post, Permission.ManagePeriods, Permission.Export],
         ["viewer"] = [Permission.Read],
     };

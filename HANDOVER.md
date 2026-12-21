@@ -49,7 +49,6 @@ Migration `016_cost_centres.sql` (renumbered from 004 when main and develop were
 - Profit appropriation (moving 0900 into equity or reserves after the year), depreciation and accruals. Import of open items from a file (they are entered one by one).
 - Two-step login is required for everyone (D-SEC-1). There is no owner reset yet for a member who lost both phone and recovery codes; today that needs a database action by an administrator.
 - Retention: which accounts hold data on real estate (10 years) is marked by the owner; a bookkeeper should confirm. OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet. Customers or suppliers that never had an invoice or bill are not erased by the retention job (that is a separate privacy feature).
-- Invoice PDF has no logo.
 - No password change while logged in; a reset or invitation link opened while someone is logged in shows the app instead (log out first). No SMTP provider chosen yet (needed for password reset in production).
 - Chart of accounts not yet mapped to RGS (D-COA-1). Whole-euro rounding on the VAT return not confirmed (D-VAT-3).
 - Only our own CSV format is accepted. Real bank formats need fixtures.

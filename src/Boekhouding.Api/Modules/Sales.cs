@@ -237,6 +237,7 @@ public static class Sales
             groups = k.Groups.Select(g => new { vatCode = g.VatCode, label = Vat.Treatments[g.VatCode].Label, ratePercent = g.RateBp / 100m, @base = Money.Str(g.Base), vat = Money.Str(g.Vat) }),
             totals = new { net = Money.Str(k.Net), vat = Money.Str(k.Vat), gross = Money.Str(k.Gross) },
             roundingMethod = Vat.MethodName(k.Method), ruleVersion = Vat.RuleVersion,
+            logoDocumentId = (Guid?)ws.logo_document_id,
         };
         await c.ExecuteAsync(
             """
@@ -360,14 +361,14 @@ public static class Sales
 
     // ------------------------------------------------------------ PDF from the immutable snapshot
 
-    public static byte[] RenderPdf(JsonElement s, DateTimeOffset issuedAt)
+    public static byte[] RenderPdf(JsonElement s, DateTimeOffset issuedAt, PdfImage? logo = null)
     {
         string G(JsonElement e, string p) => e.GetProperty(p).ValueKind == JsonValueKind.Null ? "" : e.GetProperty(p).GetString() ?? "";
         string Eur(string v) => Money.Euro(decimal.Parse(v, CultureInfo.InvariantCulture));
         string D(string iso) => string.Join('-', iso.Split('-').Reverse());
         var credit = G(s, "kind") == "credit_note";
         var sup = s.GetProperty("supplier"); var cus = s.GetProperty("customer");
-        var pdf = new SimplePdf { Title = $"{(credit ? "Creditnota" : "Factuur")} {G(s, "number")}", Created = issuedAt };
+        var pdf = new SimplePdf { Title = $"{(credit ? "Creditnota" : "Factuur")} {G(s, "number")}", Created = issuedAt, Logo = logo };
         pdf.Line(credit ? "CREDITNOTA" : "FACTUUR", 20, true).Space();
         pdf.Line(G(sup, "name"), 10, true).Line(G(sup, "address")).Line($"{G(sup, "postalCode")} {G(sup, "city")}")
            .Line($"KVK-nummer: {G(sup, "kvk")}").Line($"Btw-id: {G(sup, "vat")}").Line($"IBAN: {G(sup, "iban")}").Space();
@@ -401,7 +402,14 @@ public static class Sales
             if (inv.pdf_document_id is Guid existing)
                 return (existing, await c0.QuerySingleAsync<string>("select sha256 from document where workspace_id=@ws and id=@existing", new { ws = ctx.WorkspaceId, existing }));
             using var snap = JsonDocument.Parse((string)inv.snapshot);
-            var bytes = RenderPdf(snap.RootElement, new DateTimeOffset(DateTime.SpecifyKind((DateTime)inv.issued_at, DateTimeKind.Utc)));
+            // The logo the invoice was issued with (snapshot), not today's: invoices issued before 018 have none.
+            PdfImage? logo = null;
+            if (snap.RootElement.TryGetProperty("logoDocumentId", out var lp) && lp.ValueKind == JsonValueKind.String)
+            {
+                var content = await c0.QuerySingleAsync<byte[]>("select content from document where workspace_id=@ws and id=@id and kind='logo'", new { ws = ctx.WorkspaceId, id = lp.GetGuid() });
+                logo = PdfImage.Parse(content);
+            }
+            var bytes = RenderPdf(snap.RootElement, new DateTimeOffset(DateTime.SpecifyKind((DateTime)inv.issued_at, DateTimeKind.Utc)), logo);
             var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
             string number = inv.number;
             return await Ledger.Command(ctx, async (c, tx) =>
