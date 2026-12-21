@@ -4,10 +4,11 @@
 # Run as root on the server: bash /opt/boekhouding/deploy/update.sh   (at least monthly, and after every release)
 set -euo pipefail
 cd "$(dirname "$0")"
-dc() { docker compose -f compose.yaml "$@"; }
+# docker compose reads COMPOSE_FILE from deploy/.env: compose.yaml alone (own server) or with compose.shared.yaml.
+dc() { docker compose "$@"; }
 echo "1/4 backup before the update"; bash backup.sh
 echo "2/4 new code";                 git -C .. pull --ff-only
-echo "3/4 newest base images";       dc pull db caddy; dc build --pull app
+echo "3/4 newest base images";       dc pull --ignore-buildable; dc build --pull app
 echo "4/4 restart changed services"; dc up -d
 docker image prune -f >/dev/null
 dc ps

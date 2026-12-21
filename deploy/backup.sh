@@ -15,8 +15,8 @@ ts=$(date -u +%Y%m%dT%H%M%SZ)
 enc() { gpg --batch --yes --quiet --pinentry-mode loopback --symmetric --cipher-algo AES256 --passphrase-fd 3 -o "$1" 3<<<"$PASSPHRASE"; }
 # Written to .part first and renamed only when complete, so a failed run never leaves a file that looks like a backup.
 rm -f backups/*.part
-docker compose -f compose.yaml exec -T db pg_dump -U postgres -Fc boekhouding | enc "backups/db-$ts.dump.gpg.part"
-docker compose -f compose.yaml exec -T app tar -C /keys -cf - . | enc "backups/keys-$ts.tar.gpg.part"
+docker compose exec -T db pg_dump -U postgres -Fc boekhouding | enc "backups/db-$ts.dump.gpg.part"
+docker compose exec -T app tar -C /keys -cf - . | enc "backups/keys-$ts.tar.gpg.part"
 mv "backups/db-$ts.dump.gpg.part" "backups/db-$ts.dump.gpg"
 mv "backups/keys-$ts.tar.gpg.part" "backups/keys-$ts.tar.gpg"
 find backups -name '*.gpg' -mtime +14 -delete
