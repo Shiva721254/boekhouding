@@ -122,7 +122,7 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
   const row = page.getByTestId('transacties').getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' });
   await row.getByRole('button', { name: 'Koppelen' }).click();
-  await expect(page.getByText('Inkoopfactuur KA-2026-17 – Kantoorartikelen Test')).toBeVisible();
+  await expect(page.getByTestId('transacties').getByText('Inkoopfactuur KA-2026-17 – Kantoorartikelen Test')).toBeVisible();
   await page.getByRole('button', { name: 'Bevestig koppeling' }).click();
   await expect(page.getByRole('status')).toContainText('Betaling gekoppeld aan inkoopfactuur KA-2026-17');
 

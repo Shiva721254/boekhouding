@@ -48,9 +48,12 @@ Migration `016_cost_centres.sql` (renumbered from 004 when main and develop were
 
 Migration `019_bank_booking.sql`, API `POST /bank-bookings` and `POST /bank-bookings/{id}/reverse`, on the Bank page under *Koppelen → Zonder factuur boeken*. Before this, a bank fee could never leave 1090 Kruisposten, which also blocked the year-end close (`BANK_ITEMS_OPEN`). New account 1830 Btw-afdracht for VAT paid to or received from the Belastingdienst; existing workspaces get it from the migration. Rules in ARCHITECTURE §4.1; fixture `bank-booking.expected.json`. For the bookkeeper to confirm: the use of 1830.
 
+## Own ledger accounts (21 December 2026)
+
+Migration `020_ledger_accounts.sql`, API `POST /accounts` and `PATCH /accounts/{id}`, card *Grootboekrekeningen* on *Periodes en logboek*. For example 0800 Lening bank or 9100 Rentebaten. Rules in ARCHITECTURE §4.1; fixture `ledger-accounts.expected.json`. Renaming is possible through the API only.
+
 ## Known gaps (not built and not claimed)
 
-- Bank lines can only be booked on the accounts in the default chart: there is no screen to add accounts (interest received, loans and tax other than VAT have no account of their own yet).
 - Profit appropriation (moving 0900 into equity or reserves after the year), depreciation and accruals.
 - Two-step login is required for everyone (D-SEC-1). The owner can reset a member's two-step login (Periodes en logboek → Toegang, with a reason in the audit log), but only for a member of that workspace alone; a person with access to several workspaces, or an owner, still needs a database action by an administrator.
 - Retention: which accounts hold data on real estate (10 years) is marked by the owner; a bookkeeper should confirm. OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet. Customers or suppliers that never had an invoice or bill are not erased by the retention job (that is a separate privacy feature).

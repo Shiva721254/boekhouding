@@ -15,9 +15,10 @@ public static class BankBookings
 {
     /// <summary>
     /// SQL condition on account "a". Control accounts (debtors, creditors, VAT, bank, equity) keep their own posting paths,
-    /// and revenue needs an invoice with VAT facts. What remains: expenses, private equity and VAT settlement.
+    /// and turnover (8000, a system account) needs an invoice with VAT facts. What remains: expenses, private equity, VAT
+    /// settlement and the user's own accounts, whose revenue type is only for income without VAT (<see cref="Accounts"/>).
     /// </summary>
-    public const string AllowedAccountSql = "(a.is_active and a.type <> 'revenue' and (a.system_role is null or a.system_role = 'vat_settlement'))";
+    public const string AllowedAccountSql = "(a.is_active and (a.system_role is null or a.system_role = 'vat_settlement'))";
 
     public static async Task<Recorded> Book(Ctx ctx, BankBookingInput input, string? idemKey)
     {
@@ -45,10 +46,10 @@ public static class BankBookings
             if (!(bool)account.allowed)
                 throw AppError.Conflict("ACCOUNT_NOT_ALLOWED", $"Op {(string)account.code} {(string)account.name} kun je een bankregel niet direct boeken. Koppel de regel aan een factuur, of kies een kostenrekening, privé of btw-afdracht.");
             Guid? costCentre = null;
-            if ((string)account.type == "expense")
+            if ((string)account.type is "expense" or "revenue")
                 costCentre = await CostCentres.ResolveForNewLine(c, tx, ctx.WorkspaceId, input.CostCentre) ?? await CostCentres.Default(c, tx, ctx.WorkspaceId);
             else if (!string.IsNullOrWhiteSpace(input.CostCentre))
-                throw AppError.Invalid("Een kostenplaats hoort alleen bij een kostenrekening.");
+                throw AppError.Invalid("Een kostenplaats hoort alleen bij een kosten- of opbrengstenrekening.");
 
             var id = Guid.NewGuid();
             if (description == "") description = (string)item.description;

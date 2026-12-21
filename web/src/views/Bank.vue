@@ -100,13 +100,13 @@ async function confirmSelected() {
     : { kind: 'ok', text: `${done} koppeling(en) bevestigd.` };
   await load();
 }
-const isExpense = () => ledger.value.find((a) => a.code === direct.accountCode)?.type === 'expense';
+const needsCostCentre = () => ['expense', 'revenue'].includes(ledger.value.find((a) => a.code === direct.accountCode)?.type);
 /** Books a line without an invoice or bill straight to a ledger account. */
 async function bookDirect(item: any) {
   if (!direct.accountCode) { msg.value = { kind: 'error', text: 'Kies eerst een grootboekrekening.' }; return; }
   try {
     const body: any = { bankItemId: item.id, accountCode: direct.accountCode, amount: toDecimal(direct.amount), description: direct.description };
-    if (isExpense() && direct.costCentre) body.costCentre = direct.costCentre;
+    if (needsCostCentre() && direct.costCentre) body.costCentre = direct.costCentre;
     await api('POST', '/bank-bookings', body, { idempotent: true });
     msg.value = { kind: 'ok', text: `Bankregel geboekt op ${direct.accountCode}.` }; open.value = null; await load();
   } catch (e) { fail(e); }
@@ -206,12 +206,12 @@ async function resolve(item: any, decision: 'distinct' | 'discard') {
             </div>
             <div v-if="i.match_state !== 'matched'" class="card" data-testid="direct-boeken">
               <strong>Zonder factuur boeken</strong>
-              <p class="hint">Voor bankkosten, privé-opnamen of -stortingen en btw die je aan de Belastingdienst betaalt of terugkrijgt. Er wordt geen btw geboekt: staat er btw op de bon, voer hem dan in via Inkoop, zodat je de btw kunt aftrekken.</p>
+              <p class="hint">Voor bankkosten, rente, privé-opnamen of -stortingen en btw die je aan de Belastingdienst betaalt of terugkrijgt. Er wordt geen btw geboekt: staat er btw op de bon, voer hem dan in via Inkoop, zodat je de btw kunt aftrekken.</p>
               <div class="row">
                 <div><label for="direct-rekening">Grootboekrekening</label>
                   <select id="direct-rekening" v-model="direct.accountCode"><option value="" disabled>Kies een rekening</option>
                     <option v-for="a in ledger.filter((x) => x.bank_bookable)" :key="a.code" :value="a.code">{{ a.code }} {{ a.name }}</option></select></div>
-                <div v-if="isExpense()"><label for="direct-kostenplaats">Kostenplaats</label>
+                <div v-if="needsCostCentre()"><label for="direct-kostenplaats">Kostenplaats</label>
                   <select id="direct-kostenplaats" v-model="direct.costCentre"><option value="">Standaard</option>
                     <option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.id" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div>
                 <div><label for="direct-bedrag">Bedrag boeken</label><input id="direct-bedrag" v-model="direct.amount" inputmode="decimal" /></div>

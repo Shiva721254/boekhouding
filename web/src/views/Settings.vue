@@ -116,6 +116,16 @@ async function setStatus(p: any, status: string) {
   try { await api('POST', `/periods/${p.id}/status`, { status, reason: reason.value }); msg.value = { kind: 'ok', text: `Periode ${datum(p.start_date)} is nu ${statusNl[status]}.` }; await load(); }
   catch (e) { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; }
 }
+const account = ref({ code: '', name: '', type: 'expense' });
+const typeNl: Record<string, string> = { expense: 'kosten', revenue: 'overige opbrengst zonder btw', asset: 'bezitting', liability: 'schuld', equity: 'eigen vermogen' };
+const typeLabel = (a: any) => (a.system_role && a.type === 'revenue' ? 'omzet' : typeNl[a.type]);
+async function addAccount() {
+  try { await api('POST', '/accounts', account.value); msg.value = { kind: 'ok', text: `Rekening ${account.value.code} toegevoegd.` }; account.value = { code: '', name: '', type: 'expense' }; await load(); }
+  catch (e) { fail(e); }
+}
+async function patchAccount(a: any, change: Record<string, unknown>) {
+  try { await api('PATCH', `/accounts/${a.id}`, change); await load(); } catch (e) { fail(e); }
+}
 async function addCostCentre() {
   try { await api('POST', '/cost-centres', cc.value); msg.value = { kind: 'ok', text: `Kostenplaats ${cc.value.code.toUpperCase()} toegevoegd.` }; cc.value = { code: '', name: '' }; await load(); }
   catch (e) { fail(e); }
@@ -192,6 +202,20 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
         </tbody></table>
       </details>
     </template>
+  </div>
+  <div class="card table-wrap" data-testid="grootboekrekeningen">
+    <h2>Grootboekrekeningen</h2>
+    <p class="hint">Voeg een rekening toe als de standaardrekeningen niet genoeg zijn, bijvoorbeeld voor een lening of ontvangen rente. Nummer en soort liggen daarna vast.
+      Een rekening die je niet meer nodig hebt zet je uit; wat erop geboekt is, blijft staan. Vaste rekeningen gebruikt het systeem zelf.</p>
+    <table><thead><tr><th>Rekening</th><th>Soort</th><th>Status</th><th></th></tr></thead>
+      <tbody><tr v-for="a in accounts" :key="a.id"><td>{{ a.code }} {{ a.name }}</td><td>{{ typeLabel(a) }}</td><td>{{ a.system_role ? 'vast' : a.is_active ? 'actief' : 'uit' }}</td>
+        <td><button v-if="!a.system_role && session.role !== 'viewer'" class="secondary" @click="patchAccount(a, { isActive: !a.is_active })">{{ a.is_active ? 'Uitzetten' : 'Aanzetten' }}</button></td></tr></tbody></table>
+    <form v-if="session.role !== 'viewer'" class="row" @submit.prevent="addAccount">
+      <div class="field"><label for="acc-code">Rekeningnummer</label><input id="acc-code" v-model="account.code" inputmode="numeric" maxlength="4" required /></div>
+      <div class="field"><label for="acc-name">Naam rekening</label><input id="acc-name" v-model="account.name" maxlength="100" required /></div>
+      <div class="field"><label for="acc-type">Soort rekening</label><select id="acc-type" v-model="account.type"><option v-for="(label, t) in typeNl" :key="t" :value="t">{{ label }}</option></select></div>
+      <button type="submit" class="shrink">Rekening toevoegen</button>
+    </form>
   </div>
   <div class="card table-wrap">
     <h2>Kostenplaatsen</h2>
