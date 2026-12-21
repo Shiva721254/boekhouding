@@ -77,7 +77,9 @@ public class MfaApiTests : IAsyncLifetime
             Assert.NotEqual(Convert.ToBase64String(secret), stored);
         }
         Assert.Equal("INVALID_MFA_CODE", (await c.Post("/api/v1/auth/mfa/enable", new { code = "000000" }, false)).S("code"));
-        var enabled = await c.Post("/api/v1/auth/mfa/enable", new { code = Code(secret) }, false);
+        // Pin the 30-second step used to enable, so the replay check below cannot drift into the next step.
+        var enableStep = Totp.StepAt(DateTimeOffset.UtcNow);
+        var enabled = await c.Post("/api/v1/auth/mfa/enable", new { code = Totp.Code(secret, enableStep) }, false);
         Assert.True(enabled.Code == 200, enabled.Body?.ToJsonString());
         var recovery = enabled.Body!["recoveryCodes"]!.AsArray().Select(x => x!.GetValue<string>()).ToList();
         Assert.Equal(10, recovery.Distinct().Count());
@@ -92,13 +94,13 @@ public class MfaApiTests : IAsyncLifetime
         var challenge = pw.S("challengeToken");
 
         // The code used to enable (same step) cannot be replayed; the next step's code works.
-        Assert.Equal("INVALID_MFA_CODE", (await anon.Send(HttpMethod.Post, "/api/v1/auth/mfa/verify", new { challengeToken = challenge, code = Code(secret) })).S("code"));
-        var ok = await anon.Send(HttpMethod.Post, "/api/v1/auth/mfa/verify", new { challengeToken = challenge, code = Code(secret, 1) });
+        Assert.Equal("INVALID_MFA_CODE", (await anon.Send(HttpMethod.Post, "/api/v1/auth/mfa/verify", new { challengeToken = challenge, code = Totp.Code(secret, enableStep) })).S("code"));
+        var ok = await anon.Send(HttpMethod.Post, "/api/v1/auth/mfa/verify", new { challengeToken = challenge, code = Totp.Code(secret, enableStep + 1) });
         Assert.True(ok.Code == 200, ok.Body?.ToJsonString());
         anon.Csrf = ok.S("csrfToken");
         Assert.Equal(200, (await anon.Get("/api/v1/me")).Code);
         // The challenge is single-use.
-        Assert.Equal("MFA_CHALLENGE_EXPIRED", (await new Client(f.CreateClient()).Send(HttpMethod.Post, "/api/v1/auth/mfa/verify", new { challengeToken = challenge, code = Code(secret, 1) })).S("code"));
+        Assert.Equal("MFA_CHALLENGE_EXPIRED", (await new Client(f.CreateClient()).Send(HttpMethod.Post, "/api/v1/auth/mfa/verify", new { challengeToken = challenge, code = Totp.Code(secret, enableStep + 1) })).S("code"));
 
         // A recovery code works once.
         var (pw2, http2) = await PasswordStep(f, email);
