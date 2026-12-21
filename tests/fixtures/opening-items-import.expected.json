@@ -1,0 +1,31 @@
+{
+  "_comment": "Opening open items imported from a CSV file (template openstaande-posten-csv-v1). Derived by hand BEFORE implementation. Each row books like a hand-entered opening item: debiteur = debit 1300 / credit 0990, crediteur = debit 0990 / credit 1600, no VAT. Empty Vervaldatum = factuurdatum + payment terms of the relation (30 days; also for a new relation). 0990 balance = debit - credit = suppliers - customers. Do not regenerate from code output.",
+  "openingDate": "2026-01-01",
+  "file": [
+    "Soort;Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Openstaand bedrag",
+    "debiteur;Klant Testbedrijf B.V.;F-2025-117;15-12-2025;14-01-2026;605,00",
+    "debiteur;klant  testbedrijf b.v.;F-2025-120;20-12-2025;;1.210,00",
+    "crediteur;Kantoorartikelen Test;INK-9931;20-12-2025;19-01-2026;242,00",
+    "crediteur;Drukkerij Nieuw;DN-55;28-12-2025;;99,95"
+  ],
+  "withoutCreateMissing": { "valid": false, "errorRows": [5] },
+  "preview": {
+    "valid": true,
+    "newParties": [["crediteur", "Drukkerij Nieuw"]],
+    "dueDates": { "F-2025-117": ["2026-01-14", false], "F-2025-120": ["2026-01-19", true], "INK-9931": ["2026-01-19", false], "DN-55": ["2026-01-27", true] },
+    "customers": { "count": 2, "amount": "1815.00" },
+    "suppliers": { "count": 2, "amount": "341.95" },
+    "suspenseBefore": "0.00",
+    "suspenseAfter": "-1473.05"
+  },
+  "commit": {
+    "imported": 4,
+    "createdParties": 1,
+    "journal": {
+      "F-2025-120": [["0990", "0.00", "1210.00"], ["1300", "1210.00", "0.00"]],
+      "DN-55": [["0990", "99.95", "0.00"], ["1600", "0.00", "99.95"]]
+    }
+  },
+  "overview": { "customers": 2, "suppliers": 2, "suspenseBalance": "-1473.05", "complete": false },
+  "secondImport": { "status": 422, "code": "IMPORT_INVALID", "errorRows": [2, 3, 4, 5] }
+}
