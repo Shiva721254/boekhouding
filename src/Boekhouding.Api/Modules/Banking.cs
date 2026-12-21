@@ -35,9 +35,14 @@ public static class Banking
         if (input.Content is null) throw AppError.Invalid("Bestand of bankrekening ontbreekt.");
         if (input.Content.Length > 2_000_000) throw AppError.Invalid("Het bestand is te groot (max. 2 MB).");
         await using var c = await ctx.Db.OpenAsync();
-        if (!await c.ExecuteScalarAsync<bool>("select exists(select 1 from bank_account where workspace_id=@ws and id=@id)", new { ws = ctx.WorkspaceId, id = input.BankAccountId }))
-            throw AppError.NotFound("Bankrekening niet gevonden");
-        var parsed = BankCsv.Parse(input.Content);
+        var accountIban = await c.QuerySingleOrDefaultAsync<string>("select iban from bank_account where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id = input.BankAccountId })
+            ?? throw AppError.NotFound("Bankrekening niet gevonden");
+        var statement = BankStatement.Parse(input.Content);
+        var parsed = statement.Result;
+        // A bank file names its own account: refuse it for a different bank account (only when ours is a real IBAN).
+        var ours = BankStatement.NormalizeIban(accountIban);
+        if (statement.AccountIban is { } theirs && BankStatement.LooksLikeIban(ours) && theirs != ours)
+            parsed = parsed with { Rows = [], Errors = [new RowError(0, $"Dit afschrift hoort bij rekening {theirs}, niet bij {ours}.")] };
         var dup = await c.QuerySingleOrDefaultAsync("select id, status from bank_import where workspace_id=@ws and bank_account_id=@ba and file_sha256=@sha",
             new { ws = ctx.WorkspaceId, ba = input.BankAccountId, sha = parsed.Sha256 });
         if (dup is not null)
@@ -50,7 +55,8 @@ public static class Banking
             counterpartyIban = r.CounterpartyIban, description = r.Description, bankReference = r.BankReference, possibleDuplicate = overlaps.ContainsKey(keys[i]),
         }).ToList();
         var errors = parsed.Errors.Select(e => new { rowNo = e.RowNo, message = e.Message }).ToList();
-        if (errors.Count > 0) return new { importId = (Guid?)null, rows, errors, sha256 = parsed.Sha256 };
+        var format = statement.ParserVersion;
+        if (errors.Count > 0) return new { importId = (Guid?)null, rows, errors, sha256 = parsed.Sha256, format };
         var importId = await Ledger.Command(ctx, async (cc, tx) =>
         {
             var id = await cc.QuerySingleAsync<Guid>(
@@ -58,11 +64,11 @@ public static class Banking
                 insert into bank_import (workspace_id, bank_account_id, file_name, file_sha256, parser_version, raw_content, row_count, created_by)
                 values (@ws,@ba,@name,@sha,@pv,@raw,@n,@actor) returning id
                 """, new { ws = ctx.WorkspaceId, ba = input.BankAccountId, name = (input.FileName ?? "afschrift.csv")[..Math.Min(200, (input.FileName ?? "afschrift.csv").Length)],
-                    sha = parsed.Sha256, pv = BankCsv.ParserVersion, raw = input.Content, n = parsed.Rows.Count, actor = ctx.UserId }, tx);
-            await ctx.Audit(cc, tx, "bank_import.previewed", "bank_import", id, new { rows = parsed.Rows.Count, sha256 = parsed.Sha256 });
+                    sha = parsed.Sha256, pv = statement.ParserVersion, raw = input.Content, n = parsed.Rows.Count, actor = ctx.UserId }, tx);
+            await ctx.Audit(cc, tx, "bank_import.previewed", "bank_import", id, new { rows = parsed.Rows.Count, sha256 = parsed.Sha256, format });
             return id;
         });
-        return new { importId = (Guid?)importId, rows, errors, sha256 = parsed.Sha256 };
+        return new { importId = (Guid?)importId, rows, errors, sha256 = parsed.Sha256, format };
     }
 
     static async Task<Guid> PostItem(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid itemId, Guid bankLedger, string date, decimal amount, string description, string counterparty)
@@ -90,7 +96,7 @@ public static class Banking
             Guid ba = batch.bank_account_id;
             // Lock the bank account so concurrent imports see each other's rows when checking overlap.
             var ledgerAccount = await c.QuerySingleAsync<Guid>("select ledger_account_id from bank_account where workspace_id=@ws and id=@ba for update", new { ws = ctx.WorkspaceId, ba }, tx);
-            var parsed = BankCsv.Parse((string)batch.raw_content);
+            var parsed = BankStatement.Parse((string)batch.raw_content, (string)batch.parser_version).Result;
             var keys = BankCsv.OccurrenceKeys(parsed.Rows);
             var overlaps = await FindOverlaps(c, tx, ctx, ba, keys);
             int posted = 0, held = 0;

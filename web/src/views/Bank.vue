@@ -14,6 +14,7 @@ const amounts = ref<Record<string, string>>({});
 const rec = ref<any>(null);
 const header = ref('');
 
+const formatLabel: Record<string, string> = { 'camt053-v1': 'CAMT.053', 'mt940-v1': 'MT940', 'boekhouding-csv-v1': 'CSV' };
 const stateLabel: Record<string, string> = { unmatched: 'niet gekoppeld', partially_matched: 'deels gekoppeld', matched: 'gekoppeld', possible_duplicate: 'mogelijk dubbel', discarded: 'genegeerd' };
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
@@ -70,15 +71,15 @@ async function resolve(item: any, decision: 'distinct' | 'discard') {
   <h1>Bank</h1>
   <div v-if="msg" :class="['alert', msg.kind]" role="status">{{ msg.text }}</div>
   <div class="card">
-    <h2>Afschrift inlezen (CSV)</h2>
-    <p class="hint">Kolommen: <code>{{ header }}</code>. Datum dd-mm-jjjj, bedrag met komma, negatief voor afschrijvingen.</p>
-    <label for="csv">CSV-bestand</label>
-    <input id="csv" type="file" accept=".csv,text/csv" @change="pick" />
+    <h2>Afschrift inlezen</h2>
+    <p class="hint">Download bij je bank een afschrift als <strong>CAMT.053</strong> (XML) of <strong>MT940</strong>, of gebruik ons CSV-sjabloon met de kolommen <code>{{ header }}</code> (datum dd-mm-jjjj, bedrag met komma, negatief voor afschrijvingen).</p>
+    <label for="csv">Afschrift (CAMT.053, MT940 of CSV)</label>
+    <input id="csv" type="file" accept=".xml,.csv,.sta,.940,.txt,.mt940,text/csv,text/xml,application/xml,text/plain" @change="pick" />
     <template v-if="preview">
-      <h2>Voorbeeld: {{ fileName }}</h2>
+      <h2>Voorbeeld: {{ fileName }} <span v-if="preview.format" class="badge">{{ formatLabel[preview.format] ?? preview.format }}</span></h2>
       <div v-if="preview.errors.length" class="alert error" role="alert">
         <p>Het bestand bevat fouten en is niet ingelezen. Pas het bestand aan en probeer opnieuw.</p>
-        <ul><li v-for="e in preview.errors" :key="e.rowNo">Regel {{ e.rowNo }}: {{ e.message }}</li></ul>
+        <ul><li v-for="(e, n) in preview.errors" :key="n"><template v-if="e.rowNo">Regel {{ e.rowNo }}: </template>{{ e.message }}</li></ul>
       </div>
       <div class="table-wrap"><table>
         <thead><tr><th>Datum</th><th>Tegenpartij</th><th>Omschrijving</th><th class="num">Bedrag</th><th>Controle</th></tr></thead>

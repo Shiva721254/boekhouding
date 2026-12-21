@@ -174,7 +174,7 @@ The expected results are **derived by hand** from the posting rules in `tests/fi
 - independent review by a bookkeeper (registeraccountant or AA);
 - external security test;
 - load beyond 15 concurrent writers;
-- real bank file formats (only our documented CSV is accepted).
+- real bank exports: camt.053 and MT940 parsers are tested against synthetic files built from the published specifications, not yet against a real export of each bank.
 
 ## 9. Open decisions
 
@@ -186,4 +186,4 @@ The expected results are **derived by hand** from the posting rules in `tests/fi
 | D-SEC-1 | Make two-step login mandatory (for owners, or for every member of a workspace) before any real users | Owner | **Decided 2026-12-12:** required for everyone, set up at first login. |
 | D-HOST-1 | Hosting region and subprocessors | Owner | EU region, with a DPA in place |
 | D-BIZ-1 | Pricing and whether prices are shown including VAT | Owner | Show prices including VAT to sole traders |
-| D-BANK-1 | Bank connectivity: CSV only, or a PSD2 provider | Owner | CSV until F. Live connections need authorization. |
+| D-BANK-1 | Bank connectivity: file import only, or a PSD2 provider | Owner | File import (camt.053, MT940, CSV) until F. Live connections need authorization. |
