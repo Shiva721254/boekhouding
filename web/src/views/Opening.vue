@@ -36,6 +36,49 @@ async function addSupplierItem() {
     await load();
   } catch (e) { fail(e); }
 }
+// CSV import: pick a file, check it (nothing is booked), then book all rows at once.
+const imp = reactive({ fileName: '', content: '', createMissingParties: false });
+const preview = ref<any>(null);
+const importErrors = ref<{ rowNo: number; message: string }[]>([]);
+const csvHeader = 'Soort;Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Openstaand bedrag';
+const templateHref = 'data:text/csv;charset=utf-8,' + encodeURIComponent('\uFEFF' + [csvHeader,
+  'debiteur;Klant B.V.;F-2025-117;15-12-2025;14-01-2026;605,00',
+  'crediteur;Leverancier B.V.;INK-9931;20-12-2025;;242,00'].join('\r\n') + '\r\n');
+
+/** Excel "CSV (gescheiden door lijstscheidingsteken)" is often Windows-1252, not UTF-8: try UTF-8 strictly, else fall back. */
+async function readText(f: File): Promise<string> {
+  const bytes = await f.arrayBuffer();
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { return new TextDecoder('windows-1252').decode(bytes); }
+}
+async function pickImport(ev: Event) {
+  const f = (ev.target as HTMLInputElement).files?.[0];
+  preview.value = null; importErrors.value = []; msg.value = null;
+  if (!f) return;
+  imp.fileName = f.name; imp.content = await readText(f);
+  await checkImport();
+}
+async function checkImport() {
+  if (!imp.content) return;
+  msg.value = null;
+  try {
+    preview.value = await api('POST', '/opening-items/import/preview', { content: imp.content, fileName: imp.fileName, createMissingParties: imp.createMissingParties });
+    importErrors.value = preview.value.errors;
+  } catch (e) { fail(e); }
+}
+async function commitImport() {
+  msg.value = null;
+  try {
+    const r = await api('POST', '/opening-items/import', { content: imp.content, fileName: imp.fileName, createMissingParties: imp.createMissingParties }, { idempotent: true });
+    msg.value = { kind: 'ok', text: `${r.imported} openstaande posten geboekt${r.createdParties ? `, ${r.createdParties} nieuwe relatie(s) aangemaakt` : ''} (beginbalansdatum ${datum(r.openingDate)}).` };
+    preview.value = null; importErrors.value = []; Object.assign(imp, { fileName: '', content: '' });
+    await load();
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'IMPORT_INVALID') importErrors.value = e.detail?.errors ?? [];
+    fail(e);
+  }
+}
+
 async function postOpeningBalance() {
   msg.value = null;
   try {
@@ -59,6 +102,36 @@ async function postOpeningBalance() {
       (bank, kas, vermogen) als beginbalans en neem 0990 mee, zodat de tussenrekening op € 0,00 uitkomt. Debiteuren (1300) en crediteuren (1600)
       zitten niet in de beginbalans: die volgen uit de openstaande posten.</p>
   </div>
+
+  <section class="card" aria-labelledby="imp-title">
+    <h2 id="imp-title">Openstaande posten importeren (CSV)</h2>
+    <p class="hint">Heb je veel openstaande facturen? Exporteer ze uit je oude pakket of Excel als CSV met puntkomma's en de kolommen
+      <code>{{ csvHeader }}</code>. Soort is <em>debiteur</em> (verkoopfactuur) of <em>crediteur</em> (inkoopfactuur); datums als dd-mm-jjjj;
+      het bedrag is wat nog open staat, inclusief btw. Laat je de vervaldatum leeg, dan rekenen we met de betaaltermijn van de relatie.
+      <a :href="templateHref" download="openstaande-posten-voorbeeld.csv">Voorbeeldbestand downloaden</a></p>
+    <div class="row">
+      <div class="field"><label for="imp-file">Bestand met openstaande posten (CSV)</label><input id="imp-file" type="file" accept=".csv,text/csv" @change="pickImport" /></div>
+      <div class="field"><label class="check"><input id="imp-create" v-model="imp.createMissingParties" type="checkbox" @change="checkImport" /> Ontbrekende relaties aanmaken</label>
+        <div class="hint">Alleen met de naam en 30 dagen betaaltermijn; vul ze later aan.</div></div>
+    </div>
+    <div v-if="importErrors.length" class="alert error" data-testid="import-errors">
+      <strong>{{ importErrors.length }} fout(en) — er is niets geboekt.</strong>
+      <ul><li v-for="(e, i) in importErrors" :key="i">{{ e.rowNo ? `Regel ${e.rowNo}: ` : '' }}{{ e.message }}</li></ul>
+    </div>
+    <template v-if="preview">
+      <p data-testid="import-summary">{{ imp.fileName }}: {{ preview.totals.customers.count }} debiteur(en) {{ euro(preview.totals.customers.amount) }},
+        {{ preview.totals.suppliers.count }} crediteur(en) {{ euro(preview.totals.suppliers.amount) }}. Beginbalansdatum {{ datum(preview.openingDate) }}.
+        Tussenrekening 0990 gaat van {{ euro(preview.totals.suspenseBefore) }} naar <strong>{{ euro(preview.totals.suspenseAfter) }}</strong>.</p>
+      <p v-if="preview.newParties.length" class="hint">Nieuwe relaties: {{ preview.newParties.map((p: any) => `${p.name} (${p.kind})`).join(', ') }}.</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Regel</th><th>Soort</th><th>Relatie</th><th>Nummer</th><th>Datum</th><th>Vervaldatum</th><th class="num">Openstaand</th></tr></thead>
+        <tbody><tr v-for="r in preview.rows" :key="r.rowNo"><td>{{ r.rowNo }}</td><td>{{ r.kind }}</td>
+          <td>{{ r.partyName }} <span v-if="r.newParty" class="badge warn">nieuw</span></td><td>{{ r.number }}</td><td>{{ datum(r.invoiceDate) }}</td>
+          <td>{{ datum(r.dueDate) }}<span v-if="r.dueDateDerived" class="muted"> (termijn)</span></td><td class="num">{{ euro(r.amount) }}</td></tr></tbody>
+      </table></div>
+      <button type="button" :disabled="!preview.valid" data-testid="import-commit" @click="commitImport">{{ preview.rows.length }} openstaande posten boeken</button>
+    </template>
+  </section>
 
   <form class="card" @submit.prevent="addCustomerItem">
     <h2>Openstaande verkoopfactuur (debiteur)</h2>

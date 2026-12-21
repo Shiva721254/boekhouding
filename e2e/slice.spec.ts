@@ -305,6 +305,34 @@ test('opening balance: open items from the old system, then the opening balance 
   await page.screenshot({ path: 'docs/evidence/7-beginbalans.png', fullPage: true });
 });
 
+test('opening items imported from CSV: errors per line, then all rows booked at once', async ({ page }) => {
+  const year = new Date().getFullYear();
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Beginbalans' }).click();
+
+  // A new customer and the seeded supplier, €150 each: 0990 stays closed for the tests after this one.
+  const csv = ['Soort;Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Openstaand bedrag',
+    `debiteur;Nieuwe Klant E2E B.V.;F-OUD-200;10-12-${year - 1};;150,00`,
+    `crediteur;Kantoorartikelen Test;INK-OUD-300;11-12-${year - 1};10-01-${year};150,00`].join('\r\n');
+  await page.getByLabel('Bestand met openstaande posten (CSV)').setInputFiles({ name: 'openstaand.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await expect(page.getByTestId('import-errors')).toContainText('Regel 2: Klant "Nieuwe Klant E2E B.V." bestaat niet');
+  await expect(page.getByTestId('import-commit')).toBeDisabled();
+
+  await page.getByLabel('Ontbrekende relaties aanmaken').check();
+  await expect(page.getByTestId('import-errors')).toBeHidden();
+  await expect(page.getByTestId('import-summary')).toContainText(`Beginbalansdatum 01-01-${year}`);
+  await expect(page.getByRole('row').filter({ hasText: 'F-OUD-200' })).toContainText(`09-01-${year} (termijn)`);
+  await page.screenshot({ path: 'docs/evidence/12-import-openstaande-posten.png', fullPage: true });
+  await page.getByTestId('import-commit').click();
+  await expect(page.getByRole('status')).toContainText('2 openstaande posten geboekt, 1 nieuwe relatie(s) aangemaakt');
+  await expect(page.getByTestId('opening-outstanding-F-OUD-200')).toContainText('150,00');
+  await expect(page.getByTestId('opening-outstanding-INK-OUD-300')).toContainText('150,00');
+  await expect(page.getByTestId('opening-complete')).toHaveText('sluit');
+});
+
 test('deadline warning (R-INV-3): a draft past the 15th of the month after supply is flagged, and issuing it warns', async ({ page }) => {
   // Supply on the 1st of two months ago: the deadline (15th of last month) has always passed.
   const now = new Date(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' }).format(new Date()));

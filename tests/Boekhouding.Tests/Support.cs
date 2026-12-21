@@ -212,6 +212,7 @@ public static class Fixture
     public static readonly JsonNode PartialCredit = Load("partial-credit.expected.json");
     public static readonly JsonNode Refund = Load("refund.expected.json");
     public static readonly JsonNode OpeningItems = Load("opening-items.expected.json");
+    public static readonly JsonNode OpeningItemsImport = Load("opening-items-import.expected.json");
     public static readonly JsonNode InvoiceDeadline = Load("invoice-deadline.expected.json");
     public static readonly JsonNode YearEnd = Load("year-end-close.expected.json");
     public static readonly JsonNode Security = Load("security.expected.json");
