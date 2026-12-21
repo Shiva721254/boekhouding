@@ -91,6 +91,7 @@ systemctl daemon-reload
 systemctl enable --now boekhouding-backup.timer
 
 echo
-echo "Done. Next: edit $DIR/deploy/.env, point the domain's DNS A record to this server, then:"
+echo "Done. Next: edit $DIR/deploy/.env, point the domain's DNS A records (@ and www) to this server, then:"
+echo "  bash $DIR/deploy/check-dns.sh      # wait until it says 'DNS is ready'"
 echo "  cd $DIR && docker compose -f deploy/compose.yaml up -d --build"
 echo "Keep a copy of BACKUP_PASSPHRASE from deploy/.env in your password manager."

@@ -202,7 +202,7 @@ public static class Api
             return J(new { userId = s.UserId, email = s.Email, displayName = s.DisplayName, csrfToken = s.CsrfToken, mfaRequired, mfaEnabled = s.MfaEnabled,
                 mfaSetupRequired = mfaRequired && !s.MfaEnabled, workspaces = await Identity.MyWorkspaces(db, s.UserId) });
         }));
-        api.MapGet("/meta", () => J(new { openSignup, vatTreatments = Vat.Treatments.Values, bankCsvHeader = string.Join(';', BankCsv.Header) }));
+        api.MapGet("/meta", () => J(new { openSignup, vatTreatments = Vat.Treatments.Values, bankCsvHeader = string.Join(';', BankCsv.Header), openingItemsCsvHeader = string.Join(';', OpeningItemsCsv.Header) }));
         api.MapGet("/health", async () => { await using var c = await db.OpenAsync(); return J(new { ok = true }); });
 
         var ws = api.MapGroup("/workspaces/{workspaceId:guid}").AddEndpointFilter(async (fc, next) =>
@@ -285,6 +285,8 @@ public static class Api
         ws.MapGet("/opening-items", H(async (HttpContext h) => J(await OpeningItems.Overview(C(h)))));
         ws.MapPost("/opening-items/customers", async (HttpContext h, OpeningCustomerItemInput b) => R(h, await OpeningItems.CreateCustomerItem(C(h), b, Idem(h))));
         ws.MapPost("/opening-items/suppliers", async (HttpContext h, OpeningSupplierItemInput b) => R(h, await OpeningItems.CreateSupplierItem(C(h), b, Idem(h))));
+        ws.MapPost("/opening-items/import/preview", async (HttpContext h, OpeningImportInput b) => J(await OpeningItemsImport.Preview(C(h), b)));
+        ws.MapPost("/opening-items/import", async (HttpContext h, OpeningImportInput b) => R(h, await OpeningItemsImport.Commit(C(h), b, Idem(h))));
         ws.MapPost("/refunds", async (HttpContext h, RefundInput b) => R(h, await Refunds.Refund(C(h), b, Idem(h))));
         ws.MapPost("/refunds/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Refunds.Reverse(C(h), id, b, Idem(h))));
         ws.MapPost("/bill-payments", async (HttpContext h, PayBillsInput b) => R(h, await Payables.Pay(C(h), b, Idem(h))));
@@ -296,6 +298,7 @@ public static class Api
         ws.MapPost("/bank-imports", async (HttpContext h, PreviewInput b) => J(await Banking.Preview(C(h), b)));
         ws.MapPost("/bank-imports/{id:guid}/commit", async (HttpContext h, Guid id) => R(h, await Banking.Commit(C(h), id, Idem(h))));
         ws.MapGet("/bank-items", H(async (HttpContext h) => J(await Banking.ListItems(C(h), Guid.TryParse(Q(h, "bankAccountId"), out var g) ? g : null))));
+        ws.MapGet("/bank-items/suggestions", H(async (HttpContext h) => J(await BankSuggestions.ForAccount(C(h), Guid.TryParse(Q(h, "bankAccountId"), out var g) ? g : null))));
         ws.MapGet("/bank-items/{id:guid}/suggestions", async (HttpContext h, Guid id) => J(await Banking.Suggest(C(h), id)));
         ws.MapPost("/bank-items/{id:guid}/resolve", async (HttpContext h, Guid id, ResolveInput b) => R(h, await Banking.Resolve(C(h), id, b.Decision, Idem(h))));
         ws.MapPost("/bank-allocations", async (HttpContext h, AllocateInput b) => R(h, await Banking.Allocate(C(h), b, Idem(h))));

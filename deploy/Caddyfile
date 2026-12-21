@@ -17,3 +17,9 @@
 		}
 	}
 }
+
+# www.<domain> only redirects to the bare domain, so the app has one address (cookies, App:BaseUrl, invitation links).
+# Caddy gets a certificate for www as well, so the DNS needs an A record for www too (see docs/DEPLOY.md).
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}

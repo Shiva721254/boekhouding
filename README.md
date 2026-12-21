@@ -2,7 +2,7 @@
 
 .NET 10 API + PostgreSQL 16 + Vue 3 (Dutch UI). **Synthetic data only.** Do not connect real bank accounts or load real customer records without the owner's written authorization.
 
-Design: [docs/ARCHITECTURE-v2.0.md](docs/ARCHITECTURE-v2.0.md) · Status and next steps: [HANDOVER.md](HANDOVER.md) · Bank file format: [docs/BANK-CSV-FORMAT.md](docs/BANK-CSV-FORMAT.md)
+Design: [docs/ARCHITECTURE-v2.0.md](docs/ARCHITECTURE-v2.0.md) · Status and next steps: [HANDOVER.md](HANDOVER.md) · Bank file formats (camt.053, MT940, CSV): [docs/BANK-CSV-FORMAT.md](docs/BANK-CSV-FORMAT.md)
 
 ## Prerequisites
 

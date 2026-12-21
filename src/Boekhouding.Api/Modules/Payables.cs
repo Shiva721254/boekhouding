@@ -58,38 +58,6 @@ public static class Payables
         return bill;
     }
 
-    /// <summary>Suggestions for an outgoing bank item, with the evidence behind each score. Never posts.</summary>
-    public static async Task<List<object>> Suggest(Ctx ctx, dynamic item)
-    {
-        await using var c = await ctx.Db.OpenAsync();
-        var open = await c.QueryAsync(
-            $"""
-            select b.id, b.supplier_reference, b.gross, p.name as supplier_name, o.outstanding
-              from purchase_bill b join party p on p.workspace_id=b.workspace_id and p.id=b.supplier_id
-              join ({OutstandingSql}) o on o.id=b.id where o.outstanding > 0
-            """, new { ws = ctx.WorkspaceId });
-        var unallocated = -(decimal)item.amount - (decimal)item.allocated_total;
-        var text = $"{(string)item.description} {(string)item.bank_reference}".ToLowerInvariant();
-        var cp = ((string)item.counterparty_name).ToLowerInvariant();
-        var list = new List<(int Score, object Row)>();
-        foreach (var b in open)
-        {
-            var reasons = new List<string>(); var score = 0;
-            decimal outst = b.outstanding; string reference = b.supplier_reference; string name = ((string)b.supplier_name).ToLowerInvariant();
-            if (reference.Length >= 2 && text.Contains(reference.ToLowerInvariant())) { score += 50; reasons.Add($"Factuurnummer {reference} staat in de omschrijving"); }
-            if (outst == unallocated) { score += 30; reasons.Add("Bedrag is gelijk aan het openstaande bedrag"); }
-            else if (unallocated < outst) { score += 5; reasons.Add("Bedrag is lager dan het openstaande bedrag (deelbetaling?)"); }
-            if (cp.Length > 0 && (name.Contains(cp) || cp.Contains(name))) { score += 20; reasons.Add("Naam tegenpartij komt overeen met de leverancier"); }
-            if (score == 0) continue;
-            list.Add((score, new
-            {
-                kind = "bill", billId = (Guid)b.id, number = reference, supplierName = (string)b.supplier_name, outstanding = Money.Str(outst), score,
-                confidence = score >= 70 ? "hoog" : score >= 30 ? "middel" : "laag", reasons, proposedAmount = Money.Str(Math.Min(outst, unallocated)),
-            }));
-        }
-        return list.OrderByDescending(x => x.Score).Take(5).Select(x => x.Row).ToList();
-    }
-
     /// <summary>
     /// Allocate an outgoing bank item to one or more bills, atomically. Same lock order as receipts:
     /// bank item first, then bills by id. The sum stays within the unallocated bank amount and each part within the bill's outstanding.

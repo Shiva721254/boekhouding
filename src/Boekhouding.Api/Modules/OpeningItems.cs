@@ -39,6 +39,49 @@ public static class OpeningItems
         return date;
     }
 
+    /// <summary>The number series that keeps opening-item numbers unique, locked so concurrent entries and imports queue up.</summary>
+    internal static async Task<Guid> OpeningSeries(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx) =>
+        await c.QuerySingleOrDefaultAsync<Guid?>("select id from number_series where workspace_id=@ws and kind='opening' for update", new { ws = ctx.WorkspaceId }, tx)
+        ?? await c.QuerySingleAsync<Guid>("insert into number_series (workspace_id, kind, prefix) values (@ws,'opening','') returning id", new { ws = ctx.WorkspaceId }, tx);
+
+    /// <summary>Debit 1300 Debiteuren (with the customer), credit 0990; plus the sales_invoice row that makes it a normal open item.</summary>
+    internal static async Task<(Guid Id, Guid EntryId)> BookCustomerItem(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid customerId, string customerName, Guid series,
+        string number, string date, string due, decimal amount, string openingDate)
+    {
+        var id = Guid.NewGuid();
+        var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(openingDate, $"Openstaande post {number} – {customerName}", "opening_item", id, $"opening_item:{id}",
+        [
+            new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "receivables"), amount, 0, customerId, $"Beginbalans {number}"),
+            new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "opening_suspense"), 0, amount, null, $"Beginbalans {number}"),
+        ]));
+        var snapshot = JsonSerializer.Serialize(new { kind = "opening_item", number, invoiceDate = date, dueDate = due, customer = new { name = customerName }, totals = new { gross = Money.Str(amount) } }, Api.JsonOptions);
+        await c.ExecuteAsync(
+            """
+            insert into sales_invoice (workspace_id, id, kind, status, customer_id, series_id, number, invoice_date, supply_date, due_date,
+                                       net_total, vat_total, gross_total, snapshot, journal_entry_id, issued_at, issued_by)
+            values (@ws,@id,'opening_item','issued',@cust,@series,@number,@date::date,@date::date,@due::date,@amount,0,@amount,@snapshot::jsonb,@entry,now(),@actor)
+            """, new { ws = ctx.WorkspaceId, id, cust = customerId, series, number, date, due, amount, snapshot, entry = posted.EntryId, actor = ctx.UserId }, tx);
+        return (id, posted.EntryId);
+    }
+
+    /// <summary>Debit 0990, credit 1600 Crediteuren (with the supplier); plus the purchase_bill row that makes it a normal open item.</summary>
+    internal static async Task<(Guid Id, Guid EntryId)> BookSupplierItem(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid supplierId, string supplierName,
+        string reference, string date, string due, decimal amount, string openingDate)
+    {
+        var id = Guid.NewGuid();
+        var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(openingDate, $"Openstaande post {reference} – {supplierName}", "opening_item", id, $"opening_item:{id}",
+        [
+            new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "opening_suspense"), amount, 0, null, $"Beginbalans {reference}"),
+            new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "payables"), 0, amount, supplierId, $"Beginbalans {reference}"),
+        ]));
+        await c.ExecuteAsync(
+            """
+            insert into purchase_bill (workspace_id, id, kind, supplier_id, supplier_reference, bill_date, due_date, description, expense_account_id, vat_code, net, vat, gross, journal_entry_id, created_by)
+            values (@ws,@id,'opening_item',@sup,@ref,@date::date,@due::date,'Openstaande post vorige administratie',null,'NONE',@amount,0,@amount,@entry,@actor)
+            """, new { ws = ctx.WorkspaceId, id, sup = supplierId, @ref = reference, date, due, amount, entry = posted.EntryId, actor = ctx.UserId }, tx);
+        return (id, posted.EntryId);
+    }
+
     public static async Task<Recorded> CreateCustomerItem(Ctx ctx, OpeningCustomerItemInput input, string? idemKey)
     {
         ctx.Require(Permission.Post);
@@ -48,25 +91,12 @@ public static class OpeningItems
             var cust = await c.QuerySingleOrDefaultAsync("select id, name from party where workspace_id=@ws and id=@id and kind='customer'", new { ws = ctx.WorkspaceId, id = input.CustomerId }, tx)
                 ?? throw AppError.NotFound("Klant niet gevonden");
             var openingDate = await OpeningDate(c, tx, ctx, input.OpeningDate, date);
-            var series = await c.QuerySingleOrDefaultAsync<Guid?>("select id from number_series where workspace_id=@ws and kind='opening' for update", new { ws = ctx.WorkspaceId }, tx)
-                ?? await c.QuerySingleAsync<Guid>("insert into number_series (workspace_id, kind, prefix) values (@ws,'opening','') returning id", new { ws = ctx.WorkspaceId }, tx);
+            var series = await OpeningSeries(c, tx, ctx);
             if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from sales_invoice where workspace_id=@ws and series_id=@series and number=@number)", new { ws = ctx.WorkspaceId, series, number }, tx))
                 throw AppError.Conflict("DUPLICATE_OPENING_ITEM", $"Openstaande post {number} is al ingevoerd.");
-            var id = Guid.NewGuid();
-            var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(openingDate, $"Openstaande post {number} – {(string)cust.name}", "opening_item", id, $"opening_item:{id}",
-            [
-                new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "receivables"), amount, 0, (Guid)cust.id, $"Beginbalans {number}"),
-                new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "opening_suspense"), 0, amount, null, $"Beginbalans {number}"),
-            ]));
-            var snapshot = JsonSerializer.Serialize(new { kind = "opening_item", number, invoiceDate = date, dueDate = due, customer = new { name = (string)cust.name }, totals = new { gross = Money.Str(amount) } }, Api.JsonOptions);
-            await c.ExecuteAsync(
-                """
-                insert into sales_invoice (workspace_id, id, kind, status, customer_id, series_id, number, invoice_date, supply_date, due_date,
-                                           net_total, vat_total, gross_total, snapshot, journal_entry_id, issued_at, issued_by)
-                values (@ws,@id,'opening_item','issued',@cust,@series,@number,@date::date,@date::date,@due::date,@amount,0,@amount,@snapshot::jsonb,@entry,now(),@actor)
-                """, new { ws = ctx.WorkspaceId, id, cust = (Guid)cust.id, series, number, date, due, amount, snapshot, entry = posted.EntryId, actor = ctx.UserId }, tx);
+            var (id, entryId) = await BookCustomerItem(c, tx, ctx, (Guid)cust.id, (string)cust.name, series, number, date, due, amount, openingDate);
             await ctx.Audit(c, tx, "opening_item.customer_created", "sales_invoice", id, new { number, amount = Money.Str(amount), openingDate });
-            return (201, (object)new { id, number, journalEntryId = posted.EntryId, openingDate });
+            return (201, (object)new { id, number, journalEntryId = entryId, openingDate });
         });
     }
 
@@ -81,19 +111,9 @@ public static class OpeningItems
             var openingDate = await OpeningDate(c, tx, ctx, input.OpeningDate, date);
             if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from purchase_bill where workspace_id=@ws and supplier_id=@s and supplier_reference=@r)", new { ws = ctx.WorkspaceId, s = sup.id, r = reference }, tx))
                 throw AppError.Conflict("DUPLICATE_OPENING_ITEM", $"Factuur {reference} van deze leverancier is al ingevoerd.");
-            var id = Guid.NewGuid();
-            var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(openingDate, $"Openstaande post {reference} – {(string)sup.name}", "opening_item", id, $"opening_item:{id}",
-            [
-                new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "opening_suspense"), amount, 0, null, $"Beginbalans {reference}"),
-                new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "payables"), 0, amount, (Guid)sup.id, $"Beginbalans {reference}"),
-            ]));
-            await c.ExecuteAsync(
-                """
-                insert into purchase_bill (workspace_id, id, kind, supplier_id, supplier_reference, bill_date, due_date, description, expense_account_id, vat_code, net, vat, gross, journal_entry_id, created_by)
-                values (@ws,@id,'opening_item',@sup,@ref,@date::date,@due::date,'Openstaande post vorige administratie',null,'NONE',@amount,0,@amount,@entry,@actor)
-                """, new { ws = ctx.WorkspaceId, id, sup = (Guid)sup.id, @ref = reference, date, due, amount, entry = posted.EntryId, actor = ctx.UserId }, tx);
+            var (id, entryId) = await BookSupplierItem(c, tx, ctx, (Guid)sup.id, (string)sup.name, reference, date, due, amount, openingDate);
             await ctx.Audit(c, tx, "opening_item.supplier_created", "purchase_bill", id, new { reference, amount = Money.Str(amount), openingDate });
-            return (201, (object)new { id, reference, journalEntryId = posted.EntryId, openingDate });
+            return (201, (object)new { id, reference, journalEntryId = entryId, openingDate });
         });
     }
 

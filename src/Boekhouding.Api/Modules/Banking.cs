@@ -35,9 +35,14 @@ public static class Banking
         if (input.Content is null) throw AppError.Invalid("Bestand of bankrekening ontbreekt.");
         if (input.Content.Length > 2_000_000) throw AppError.Invalid("Het bestand is te groot (max. 2 MB).");
         await using var c = await ctx.Db.OpenAsync();
-        if (!await c.ExecuteScalarAsync<bool>("select exists(select 1 from bank_account where workspace_id=@ws and id=@id)", new { ws = ctx.WorkspaceId, id = input.BankAccountId }))
-            throw AppError.NotFound("Bankrekening niet gevonden");
-        var parsed = BankCsv.Parse(input.Content);
+        var accountIban = await c.QuerySingleOrDefaultAsync<string>("select iban from bank_account where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id = input.BankAccountId })
+            ?? throw AppError.NotFound("Bankrekening niet gevonden");
+        var statement = BankStatement.Parse(input.Content);
+        var parsed = statement.Result;
+        // A bank file names its own account: refuse it for a different bank account (only when ours is a real IBAN).
+        var ours = BankStatement.NormalizeIban(accountIban);
+        if (statement.AccountIban is { } theirs && BankStatement.LooksLikeIban(ours) && theirs != ours)
+            parsed = parsed with { Rows = [], Errors = [new RowError(0, $"Dit afschrift hoort bij rekening {theirs}, niet bij {ours}.")] };
         var dup = await c.QuerySingleOrDefaultAsync("select id, status from bank_import where workspace_id=@ws and bank_account_id=@ba and file_sha256=@sha",
             new { ws = ctx.WorkspaceId, ba = input.BankAccountId, sha = parsed.Sha256 });
         if (dup is not null)
@@ -50,7 +55,8 @@ public static class Banking
             counterpartyIban = r.CounterpartyIban, description = r.Description, bankReference = r.BankReference, possibleDuplicate = overlaps.ContainsKey(keys[i]),
         }).ToList();
         var errors = parsed.Errors.Select(e => new { rowNo = e.RowNo, message = e.Message }).ToList();
-        if (errors.Count > 0) return new { importId = (Guid?)null, rows, errors, sha256 = parsed.Sha256 };
+        var format = statement.ParserVersion;
+        if (errors.Count > 0) return new { importId = (Guid?)null, rows, errors, sha256 = parsed.Sha256, format };
         var importId = await Ledger.Command(ctx, async (cc, tx) =>
         {
             var id = await cc.QuerySingleAsync<Guid>(
@@ -58,11 +64,11 @@ public static class Banking
                 insert into bank_import (workspace_id, bank_account_id, file_name, file_sha256, parser_version, raw_content, row_count, created_by)
                 values (@ws,@ba,@name,@sha,@pv,@raw,@n,@actor) returning id
                 """, new { ws = ctx.WorkspaceId, ba = input.BankAccountId, name = (input.FileName ?? "afschrift.csv")[..Math.Min(200, (input.FileName ?? "afschrift.csv").Length)],
-                    sha = parsed.Sha256, pv = BankCsv.ParserVersion, raw = input.Content, n = parsed.Rows.Count, actor = ctx.UserId }, tx);
-            await ctx.Audit(cc, tx, "bank_import.previewed", "bank_import", id, new { rows = parsed.Rows.Count, sha256 = parsed.Sha256 });
+                    sha = parsed.Sha256, pv = statement.ParserVersion, raw = input.Content, n = parsed.Rows.Count, actor = ctx.UserId }, tx);
+            await ctx.Audit(cc, tx, "bank_import.previewed", "bank_import", id, new { rows = parsed.Rows.Count, sha256 = parsed.Sha256, format });
             return id;
         });
-        return new { importId = (Guid?)importId, rows, errors, sha256 = parsed.Sha256 };
+        return new { importId = (Guid?)importId, rows, errors, sha256 = parsed.Sha256, format };
     }
 
     static async Task<Guid> PostItem(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid itemId, Guid bankLedger, string date, decimal amount, string description, string counterparty)
@@ -90,7 +96,7 @@ public static class Banking
             Guid ba = batch.bank_account_id;
             // Lock the bank account so concurrent imports see each other's rows when checking overlap.
             var ledgerAccount = await c.QuerySingleAsync<Guid>("select ledger_account_id from bank_account where workspace_id=@ws and id=@ba for update", new { ws = ctx.WorkspaceId, ba }, tx);
-            var parsed = BankCsv.Parse((string)batch.raw_content);
+            var parsed = BankStatement.Parse((string)batch.raw_content, (string)batch.parser_version).Result;
             var keys = BankCsv.OccurrenceKeys(parsed.Rows);
             var overlaps = await FindOverlaps(c, tx, ctx, ba, keys);
             int posted = 0, held = 0;
@@ -162,48 +168,7 @@ public static class Banking
     }
 
     /// <summary>Suggested matches with the evidence behind each score. A suggestion never posts anything.</summary>
-    public static async Task<object> Suggest(Ctx ctx, Guid itemId)
-    {
-        ctx.Require(Permission.Read);
-        await using var c = await ctx.Db.OpenAsync();
-        var item = await c.QuerySingleOrDefaultAsync("select * from bank_item where workspace_id=@ws and id=@itemId", new { ws = ctx.WorkspaceId, itemId })
-            ?? throw AppError.NotFound("Banktransactie niet gevonden");
-        decimal amount = item.amount;
-        if ((string)item.review_status != "posted") return Array.Empty<object>();
-        if (amount < 0)
-        {
-            List<object> bills = await Payables.Suggest(ctx, item);
-            List<object> refunds = await Refunds.Suggest(ctx, item);
-            return bills.Concat(refunds).OrderByDescending(x => (int)x.GetType().GetProperty("score")!.GetValue(x)!).Take(5).ToList();
-        }
-        var open = await c.QueryAsync(
-            $"""
-            select i.id, i.number, i.gross_total, p.name as customer_name, o.outstanding
-              from sales_invoice i join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
-              join ({Sales.OutstandingSql}) o on o.id=i.id
-             where i.status='issued' and i.kind in ('invoice','opening_item') and o.outstanding > 0
-            """, new { ws = ctx.WorkspaceId });
-        var unallocated = amount - (decimal)item.allocated_total;
-        var text = $"{(string)item.description} {(string)item.bank_reference}".ToLowerInvariant();
-        var cp = ((string)item.counterparty_name).ToLowerInvariant();
-        var list = new List<(int Score, object Row)>();
-        foreach (var inv in open)
-        {
-            var reasons = new List<string>(); var score = 0;
-            decimal outst = inv.outstanding; string number = inv.number; string name = ((string)inv.customer_name).ToLowerInvariant();
-            if (text.Contains(number.ToLowerInvariant())) { score += 50; reasons.Add($"Factuurnummer {number} staat in de omschrijving"); }
-            if (outst == unallocated) { score += 30; reasons.Add("Bedrag is gelijk aan het openstaande bedrag"); }
-            else if (unallocated < outst) { score += 5; reasons.Add("Bedrag is lager dan het openstaande bedrag (deelbetaling?)"); }
-            if (cp.Length > 0 && (name.Contains(cp) || cp.Contains(name))) { score += 20; reasons.Add("Naam tegenpartij komt overeen met de klant"); }
-            if (score == 0) continue;
-            list.Add((score, new
-            {
-                kind = "invoice", invoiceId = (Guid)inv.id, number, customerName = (string)inv.customer_name, outstanding = Money.Str(outst), score,
-                confidence = score >= 70 ? "hoog" : score >= 30 ? "middel" : "laag", reasons, proposedAmount = Money.Str(Math.Min(outst, unallocated)),
-            }));
-        }
-        return list.OrderByDescending(x => x.Score).Take(5).Select(x => x.Row).ToList();
-    }
+    public static Task<object> Suggest(Ctx ctx, Guid itemId) => BankSuggestions.ForItem(ctx, itemId);
 
     /// <summary>
     /// Allocate an incoming bank item to one or more sales invoices, atomically. Locks the bank item first,

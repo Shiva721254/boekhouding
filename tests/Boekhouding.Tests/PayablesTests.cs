@@ -104,7 +104,7 @@ public class PayablesTests : IAsyncLifetime
         var c = await Client.NewOwner(f);
         var bill = await Bill(c, await Supplier(c));
         var inv = await c.IssuedInvoice(await c.Customer());
-        var receipt = (await c.Receipt("121,00"))["id"]!.GetValue<string>();
+        var receipt = (await c.Receipt("1210,00"))["id"]!.GetValue<string>();
         var payment = (await Outgoing(c, "-121,00"))["id"]!.GetValue<string>();
         Assert.Equal("NOT_A_PAYMENT", (await c.Post("/bill-payments", Pay(receipt, bill, "1.00"))).S("code"));
         Assert.Equal("NOT_A_RECEIPT", (await c.Post("/bank-allocations", new { bankItemId = payment, allocations = new[] { new { invoiceId = inv.Id, amount = "1.00" } } })).S("code"));

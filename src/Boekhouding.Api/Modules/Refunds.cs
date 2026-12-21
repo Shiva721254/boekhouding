@@ -12,40 +12,6 @@ public sealed record RefundInput(Guid BankItemId, Guid InvoiceId, string? Amount
 /// </summary>
 public static class Refunds
 {
-    /// <summary>Invoices on which we owe the customer money, as suggestions for an outgoing bank item.</summary>
-    public static async Task<List<object>> Suggest(Ctx ctx, dynamic item)
-    {
-        await using var c = await ctx.Db.OpenAsync();
-        var owed = await c.QueryAsync(
-            $"""
-            select i.id, i.number, p.name as customer_name, o.outstanding,
-                   (select string_agg(cn.number, ' ') from sales_invoice cn where cn.workspace_id=i.workspace_id and cn.credits_invoice_id=i.id and cn.status='issued') as credit_numbers
-              from sales_invoice i join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
-              join ({Sales.OutstandingSql}) o on o.id=i.id where i.kind='invoice' and o.outstanding < 0
-            """, new { ws = ctx.WorkspaceId });
-        var unallocated = -(decimal)item.amount - (decimal)item.allocated_total;
-        var text = $"{(string)item.description} {(string)item.bank_reference}".ToLowerInvariant();
-        var cp = ((string)item.counterparty_name).ToLowerInvariant();
-        var list = new List<object>();
-        foreach (var i in owed)
-        {
-            var reasons = new List<string>(); var score = 0;
-            decimal toRefund = -(decimal)i.outstanding; string number = i.number; string name = ((string)i.customer_name).ToLowerInvariant();
-            var numbers = new[] { number }.Concat(((string?)i.credit_numbers ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries));
-            if (numbers.Any(n => text.Contains(n.ToLowerInvariant()))) { score += 50; reasons.Add("Factuur- of creditnotanummer staat in de omschrijving"); }
-            if (toRefund == unallocated) { score += 30; reasons.Add("Bedrag is gelijk aan het terug te betalen bedrag"); }
-            else if (unallocated < toRefund) { score += 5; reasons.Add("Bedrag is lager dan het terug te betalen bedrag"); }
-            if (cp.Length > 0 && (name.Contains(cp) || cp.Contains(name))) { score += 20; reasons.Add("Naam tegenpartij komt overeen met de klant"); }
-            if (score == 0) continue;
-            list.Add(new
-            {
-                kind = "refund", invoiceId = (Guid)i.id, number, customerName = (string)i.customer_name, outstanding = Money.Str(toRefund), score,
-                confidence = score >= 70 ? "hoog" : score >= 30 ? "middel" : "laag", reasons, proposedAmount = Money.Str(Math.Min(toRefund, unallocated)),
-            });
-        }
-        return list;
-    }
-
     public static async Task<Recorded> Refund(Ctx ctx, RefundInput input, string? idemKey)
     {
         ctx.Require(Permission.Post);

@@ -13,7 +13,11 @@ const suggestions = ref<any[]>([]);
 const amounts = ref<Record<string, string>>({});
 const rec = ref<any>(null);
 const header = ref('');
+const proposals = ref<any[]>([]);
+const selected = ref<Record<string, boolean>>({});
+const busy = ref(false);
 
+const formatLabel: Record<string, string> = { 'camt053-v1': 'CAMT.053', 'mt940-v1': 'MT940', 'boekhouding-csv-v1': 'CSV' };
 const stateLabel: Record<string, string> = { unmatched: 'niet gekoppeld', partially_matched: 'deels gekoppeld', matched: 'gekoppeld', possible_duplicate: 'mogelijk dubbel', discarded: 'genegeerd' };
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
@@ -22,6 +26,8 @@ async function load() {
   items.value = await api('GET', '/bank-items');
   header.value = (await api('GET', '/api/v1/meta')).bankCsvHeader;
   if (accounts.value[0]) rec.value = await api('GET', `/bank-accounts/${accounts.value[0].id}/reconciliation`);
+  proposals.value = await api('GET', '/bank-items/suggestions');
+  selected.value = {};
 }
 // Keep the first load so a file picked before it finishes waits for the bank account list.
 let loaded: Promise<void> = Promise.resolve();
@@ -51,15 +57,42 @@ async function toggle(item: any) {
   suggestions.value = await api('GET', `/bank-items/${item.id}/suggestions`);
   amounts.value = Object.fromEntries(suggestions.value.map((s) => [key(s), s.proposedAmount.replace('.', ',')]));
 }
-const key = (s: any): string => s.invoiceId ?? s.billId;
+const key = (s: any): string => s.key ?? s.invoiceId ?? s.billId;
+const kindLabel = (s: any) => s.kind === 'bill' ? 'Inkoopfactuur' : s.kind === 'refund' ? 'Terugbetaling factuur' : s.parts.length > 1 ? 'Facturen' : 'Factuur';
+const badgeFor = (c: string) => (c === 'hoog' ? 'ok' : c === 'middel' ? 'warn' : '');
+/** Books one confirmed proposal through the existing endpoints. A single item may get another amount than proposed. */
+async function book(bankItemId: string, s: any, amount?: string) {
+  const parts = s.parts.length === 1 && amount ? [{ ...s.parts[0], amount }] : s.parts;
+  if (s.kind === 'bill') await api('POST', '/bill-payments', { bankItemId, payments: parts.map((p: any) => ({ billId: p.id, amount: p.amount })) }, { idempotent: true });
+  else if (s.kind === 'refund') await api('POST', '/refunds', { bankItemId, invoiceId: parts[0].id, amount: parts[0].amount }, { idempotent: true });
+  else await api('POST', '/bank-allocations', { bankItemId, allocations: parts.map((p: any) => ({ invoiceId: p.id, amount: p.amount })) }, { idempotent: true });
+}
 async function allocate(item: any, s: any) {
   try {
-    const amount = toDecimal(amounts.value[key(s)]);
-    if (s.kind === 'bill') await api('POST', '/bill-payments', { bankItemId: item.id, payments: [{ billId: s.billId, amount }] }, { idempotent: true });
-    else if (s.kind === 'refund') await api('POST', '/refunds', { bankItemId: item.id, invoiceId: s.invoiceId, amount }, { idempotent: true });
-    else await api('POST', '/bank-allocations', { bankItemId: item.id, allocations: [{ invoiceId: s.invoiceId, amount }] }, { idempotent: true });
-    msg.value = { kind: 'ok', text: s.kind === 'bill' ? `Betaling gekoppeld aan inkoopfactuur ${s.number}.` : s.kind === 'refund' ? `Terugbetaling gekoppeld aan factuur ${s.number}.` : `Betaling gekoppeld aan factuur ${s.number}.` }; open.value = null; await load();
+    await book(item.id, s, s.parts.length === 1 ? toDecimal(amounts.value[key(s)]) : undefined);
+    msg.value = { kind: 'ok', text: s.kind === 'bill' ? `Betaling gekoppeld aan inkoopfactuur ${s.number}.` : s.kind === 'refund' ? `Terugbetaling gekoppeld aan factuur ${s.number}.` : `Betaling gekoppeld aan ${s.parts.length > 1 ? 'facturen' : 'factuur'} ${s.number}.` }; open.value = null; await load();
   } catch (e) { fail(e); }
+}
+const chosen = () => proposals.value.filter((p) => p.suggestion && selected.value[p.bankItemId]);
+function selectHigh() {
+  selected.value = Object.fromEntries(proposals.value.filter((p) => p.suggestion?.confidence === 'hoog').map((p) => [p.bankItemId, true]));
+}
+/** Confirms the ticked proposals one by one; each is its own booking, so one refusal does not stop the rest. */
+async function confirmSelected() {
+  const todo = chosen();
+  if (!todo.length) return;
+  busy.value = true;
+  const failed: string[] = [];
+  for (const p of todo) {
+    try { await book(p.bankItemId, p.suggestion); }
+    catch (e) { failed.push(`${p.suggestion.number}: ${e instanceof ApiError ? e.message : 'er ging iets mis'}`); }
+  }
+  busy.value = false;
+  const done = todo.length - failed.length;
+  msg.value = failed.length
+    ? { kind: 'error', text: `${done} koppeling(en) bevestigd, ${failed.length} niet: ${failed.join('; ')}` }
+    : { kind: 'ok', text: `${done} koppeling(en) bevestigd.` };
+  await load();
 }
 async function resolve(item: any, decision: 'distinct' | 'discard') {
   try { await api('POST', `/bank-items/${item.id}/resolve`, { decision }, { idempotent: true }); await load(); } catch (e) { fail(e); }
@@ -70,15 +103,15 @@ async function resolve(item: any, decision: 'distinct' | 'discard') {
   <h1>Bank</h1>
   <div v-if="msg" :class="['alert', msg.kind]" role="status">{{ msg.text }}</div>
   <div class="card">
-    <h2>Afschrift inlezen (CSV)</h2>
-    <p class="hint">Kolommen: <code>{{ header }}</code>. Datum dd-mm-jjjj, bedrag met komma, negatief voor afschrijvingen.</p>
-    <label for="csv">CSV-bestand</label>
-    <input id="csv" type="file" accept=".csv,text/csv" @change="pick" />
+    <h2>Afschrift inlezen</h2>
+    <p class="hint">Download bij je bank een afschrift als <strong>CAMT.053</strong> (XML) of <strong>MT940</strong>, of gebruik ons CSV-sjabloon met de kolommen <code>{{ header }}</code> (datum dd-mm-jjjj, bedrag met komma, negatief voor afschrijvingen).</p>
+    <label for="csv">Afschrift (CAMT.053, MT940 of CSV)</label>
+    <input id="csv" type="file" accept=".xml,.csv,.sta,.940,.txt,.mt940,text/csv,text/xml,application/xml,text/plain" @change="pick" />
     <template v-if="preview">
-      <h2>Voorbeeld: {{ fileName }}</h2>
+      <h2>Voorbeeld: {{ fileName }} <span v-if="preview.format" class="badge">{{ formatLabel[preview.format] ?? preview.format }}</span></h2>
       <div v-if="preview.errors.length" class="alert error" role="alert">
         <p>Het bestand bevat fouten en is niet ingelezen. Pas het bestand aan en probeer opnieuw.</p>
-        <ul><li v-for="e in preview.errors" :key="e.rowNo">Regel {{ e.rowNo }}: {{ e.message }}</li></ul>
+        <ul><li v-for="(e, n) in preview.errors" :key="n"><template v-if="e.rowNo">Regel {{ e.rowNo }}: </template>{{ e.message }}</li></ul>
       </div>
       <div class="table-wrap"><table>
         <thead><tr><th>Datum</th><th>Tegenpartij</th><th>Omschrijving</th><th class="num">Bedrag</th><th>Controle</th></tr></thead>
@@ -95,7 +128,30 @@ async function resolve(item: any, decision: 'distinct' | 'discard') {
     <div class="kpi"><div class="label">Nog te verwerken (kruisposten)</div><div class="value">{{ euro(rec.unresolvedClearing) }}</div></div>
   </div>
 
-  <div class="card table-wrap">
+  <div v-if="proposals.some((p) => p.suggestion)" class="card table-wrap" data-testid="voorstellen">
+    <h2>Voorstellen om te koppelen</h2>
+    <p class="hint">We zoeken bij elke bankregel de openstaande factuur die er het best bij past: op factuurnummer in de omschrijving, het bedrag, het IBAN van eerdere betalingen en de naam. Er wordt niets geboekt tot je een voorstel bevestigt.</p>
+    <table>
+      <thead><tr><th><span class="sr-only">Kiezen</span></th><th>Datum</th><th>Tegenpartij</th><th>Omschrijving</th><th class="num">Bedrag</th><th>Voorstel</th><th>Zekerheid</th></tr></thead>
+      <tbody>
+        <tr v-for="p in proposals.filter((x) => x.suggestion)" :key="p.bankItemId">
+          <td><input :id="`kies-${p.bankItemId}`" v-model="selected[p.bankItemId]" type="checkbox" :aria-label="`Voorstel ${p.suggestion.number} kiezen`" /></td>
+          <td>{{ datum(p.bookingDate) }}</td><td>{{ p.counterpartyName }}</td><td>{{ p.description }}</td><td class="num">{{ euro(p.amount) }}</td>
+          <td>
+            <strong>{{ kindLabel(p.suggestion) }} {{ p.suggestion.number }}</strong> – {{ p.suggestion.customerName ?? p.suggestion.supplierName }} · {{ euro(p.suggestion.proposedAmount) }}
+            <details><summary>Waarom?</summary><ul><li v-for="r in p.suggestion.reasons" :key="r">{{ r }}</li></ul></details>
+          </td>
+          <td><span :class="['badge', badgeFor(p.suggestion.confidence)]">{{ p.suggestion.confidence }}</span></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="row" style="margin-top: 12px">
+      <button class="secondary shrink" @click="selectHigh">Selecteer alle met hoge zekerheid</button>
+      <button class="shrink" :disabled="busy || !chosen().length" @click="confirmSelected">{{ chosen().length }} geselecteerde koppeling(en) bevestigen</button>
+    </div>
+  </div>
+
+  <div class="card table-wrap" data-testid="transacties">
     <h2>Transacties</h2>
     <table>
       <thead><tr><th>Datum</th><th>Tegenpartij</th><th>Omschrijving</th><th class="num">Bedrag</th><th class="num">Nog te koppelen</th><th>Status</th><th></th></tr></thead>
@@ -116,9 +172,11 @@ async function resolve(item: any, decision: 'distinct' | 'discard') {
           <tr v-if="open === i.id"><td colspan="7">
             <p v-if="!suggestions.length" class="muted">Geen passende openstaande facturen gevonden. Het bedrag blijft op kruisposten staan.</p>
             <div v-for="s in suggestions" :key="key(s)" class="card">
-              <strong>{{ s.kind === 'bill' ? 'Inkoopfactuur' : s.kind === 'refund' ? 'Terugbetaling factuur' : 'Factuur' }} {{ s.number }} – {{ s.customerName ?? s.supplierName }}</strong> · open {{ euro(s.outstanding) }} · zekerheid: <span class="badge">{{ s.confidence }}</span>
+              <strong>{{ kindLabel(s) }} {{ s.number }} – {{ s.customerName ?? s.supplierName }}</strong> · open {{ euro(s.outstanding) }} · zekerheid: <span :class="['badge', badgeFor(s.confidence)]">{{ s.confidence }}</span>
               <ul><li v-for="r in s.reasons" :key="r">{{ r }}</li></ul>
-              <div class="row"><div><label :for="`amt-${key(s)}`">Bedrag toewijzen</label><input :id="`amt-${key(s)}`" v-model="amounts[key(s)]" inputmode="decimal" /></div>
+              <div v-if="s.parts.length > 1" class="row"><p>Verdeling: <span v-for="(pt, n) in s.parts" :key="pt.id">{{ n ? ', ' : '' }}{{ pt.number }} {{ euro(pt.amount) }}</span></p>
+                <button class="shrink" @click="allocate(i, s)">Bevestig koppeling</button></div>
+              <div v-else class="row"><div><label :for="`amt-${key(s)}`">Bedrag toewijzen</label><input :id="`amt-${key(s)}`" v-model="amounts[key(s)]" inputmode="decimal" /></div>
                 <button class="shrink" @click="allocate(i, s)">Bevestig koppeling</button></div>
             </div>
           </td></tr>
