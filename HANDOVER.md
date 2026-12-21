@@ -54,7 +54,7 @@ Migration `016_cost_centres.sql` (renumbered from 004 when main and develop were
 - Chart of accounts not yet mapped to RGS (D-COA-1). Whole-euro rounding on the VAT return not confirmed (D-VAT-3).
 - Only our own CSV format is accepted. Real bank formats need fixtures.
 - Pricing, hosting and subprocessors not decided (D-BIZ-1, D-HOST-1). Hosting decided 2026-12-13: the owner's STRATO VPS (docs/DEPLOY.md).
-- Production database role: solved in `deploy/initdb/01-roles.sh` (login role with `BYPASSRLS`, see docs/DEPLOY.md); checked by running the whole suite as such a role.
+- Production database role: `deploy/initdb/01-roles.sh` creates a login role without superuser and without `BYPASSRLS` (since 2026-12-21; review finding 10 on PR #17). Sign-up, invitations, seed and jobs choose their workspace themselves; checked by running the whole suite as such a role.
 - Not set up yet: off-site backups (`OFFSITE_TARGET`), SMTP provider, a domain name for the server.
 
 ## External reviews

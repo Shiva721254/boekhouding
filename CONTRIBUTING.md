@@ -26,6 +26,7 @@ git push -u origin feature/supplier-payments   # 2. push
 
 1. **Fixture first for anything financial.** Derive the expected journal lines and balances *by hand* in `tests/fixtures/*.expected.json` before you write the code. Never regenerate a fixture from the code's own output.
 2. **Migrations only move forward.** Add a new `NNN_name.sql`. Never edit a migration that is already on `develop`.
+   Migrations run as the app's login, which has no `BYPASSRLS`. A data change (`update`, `insert ... select`, `delete`) on a table with row-level security therefore sees **no rows** and silently does nothing. Do such a change before the table gets row-level security, or inside the same migration around it: `alter table t no force row level security; update t ...; alter table t force row level security;` (one transaction, so the table is never left open).
 3. Every financial command takes an `Idempotency-Key`. Writes to the ledger go only through `Ledger.Post`.
 4. UI text is in Dutch. Code, commits and documentation are in English.
 5. CI (`dotnet test`, the UI typecheck and the Playwright e2e tests) must pass before a merge.

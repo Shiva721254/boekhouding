@@ -66,7 +66,13 @@ public static class Jobs
         var setups = await c.ExecuteAsync("delete from user_mfa where enabled_at is null and created_at < now() - interval '1 day'");
         var runs = await c.ExecuteAsync("delete from job_run where started_at < now() - interval '30 days'");
         // Unused invitations hold an e-mail address: remove them 30 days after they expire.
-        await c.ExecuteAsync("delete from invitation where accepted_at is null and expires_at < now() - interval '30 days'; delete from owner_invitation where accepted_at is null and expires_at < now() - interval '30 days'; delete from password_reset where expires_at < now() - interval '1 day'");
+        // invitation is workspace data (row-level security): one workspace at a time.
+        foreach (var ws in await db.WorkspaceIdsAsync())
+        {
+            await using var wc = await db.ForWorkspace(ws).OpenAsync();
+            await wc.ExecuteAsync("delete from invitation where workspace_id=@ws and accepted_at is null and expires_at < now() - interval '30 days'", new { ws });
+        }
+        await c.ExecuteAsync("delete from owner_invitation where accepted_at is null and expires_at < now() - interval '30 days'; delete from password_reset where expires_at < now() - interval '1 day'");
         var total = sessions + challenges + throttle + setups + runs;
         return new(Cleanup, total, 0, $"sessions {sessions}, mfa challenges {challenges}, login counters {throttle}, unfinished mfa setups {setups}, job runs {runs}");
     }
@@ -77,18 +83,24 @@ public static class Jobs
     /// </summary>
     static async Task<JobResult> RunPdfRetry(Db db, JobOptions o, CancellationToken ct)
     {
-        List<(Guid Ws, Guid Id, Guid User)> due;
-        await using (var c = await db.OpenAsync())
-            due = (await c.QueryAsync<(Guid, Guid, Guid)>(
+        // Row-level security shows one workspace at a time, so the due invoices are collected per workspace.
+        var due = new List<(Guid Ws, Guid Id, Guid User, DateTime IssuedAt)>();
+        foreach (var w in await db.WorkspaceIdsAsync())
+        {
+            if (ct.IsCancellationRequested) break;
+            await using var c = await db.ForWorkspace(w).OpenAsync();
+            due.AddRange(await c.QueryAsync<(Guid, Guid, Guid, DateTime)>(
                 """
-                select i.workspace_id, i.id, i.issued_by from sales_invoice i
+                select i.workspace_id, i.id, i.issued_by, i.issued_at from sales_invoice i
                   left join pdf_retry r on r.workspace_id = i.workspace_id and r.invoice_id = i.id
-                 where i.status = 'issued' and i.kind in ('invoice','credit_note') and i.pdf_document_id is null and i.erased_at is null and i.issued_by is not null
+                 where i.workspace_id = @w and i.status = 'issued' and i.kind in ('invoice','credit_note') and i.pdf_document_id is null and i.erased_at is null and i.issued_by is not null
                    and coalesce(r.attempts, 0) < @max and coalesce(r.next_try_at, '-infinity') <= now()
                  order by i.issued_at limit @batch
-                """, new { max = o.PdfMaxAttempts, batch = o.PdfBatch })).ToList();
+                """, new { w, max = o.PdfMaxAttempts, batch = o.PdfBatch }));
+        }
+        due = due.OrderBy(d => d.IssuedAt).Take(o.PdfBatch).ToList();
         int ok = 0, failed = 0;
-        foreach (var (ws, id, user) in due)
+        foreach (var (ws, id, user, _) in due)
         {
             if (ct.IsCancellationRequested) break;
             // The invoice's workspace, as the user who issued it (audit trail), under row-level security.
@@ -96,14 +108,14 @@ public static class Jobs
             try
             {
                 await Sales.EnsurePdf(ctx, id);
-                await using var c = await db.OpenAsync();
+                await using var c = await db.ForWorkspace(ws).OpenAsync();
                 await c.ExecuteAsync("delete from pdf_retry where workspace_id=@ws and invoice_id=@id", new { ws, id });
                 ok++;
             }
             catch (Exception e)
             {
                 failed++;
-                await using var c = await db.OpenAsync();
+                await using var c = await db.ForWorkspace(ws).OpenAsync();
                 await c.ExecuteAsync(
                     """
                     insert into pdf_retry (workspace_id, invoice_id, attempts, next_try_at, last_error) values (@ws, @id, 1, now() + interval '2 minutes', @err)

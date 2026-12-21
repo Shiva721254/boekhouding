@@ -170,7 +170,7 @@ public class CostCentreTests : IAsyncLifetime
     {
         var c = await Client.NewOwner(f, "kpdb");
         await c.IssuedInvoice(await c.Customer());
-        await using var conn = new NpgsqlConnection(TestDb.ConnString);
+        await using var conn = new NpgsqlConnection(TestDb.AdminConnString);
         await conn.OpenAsync();
         async Task Refused(string accountCode, bool withCostCentre)
         {
