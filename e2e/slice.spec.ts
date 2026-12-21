@@ -317,7 +317,7 @@ test('opening items imported from CSV: errors per line, then all rows booked at 
   const csv = ['Soort;Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Openstaand bedrag',
     `debiteur;Nieuwe Klant E2E B.V.;F-OUD-200;10-12-${year - 1};;150,00`,
     `crediteur;Kantoorartikelen Test;INK-OUD-300;11-12-${year - 1};10-01-${year};150,00`].join('\r\n');
-  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'openstaand.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await page.getByLabel('Bestand met openstaande posten (CSV)').setInputFiles({ name: 'openstaand.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
   await expect(page.getByTestId('import-errors')).toContainText('Regel 2: Klant "Nieuwe Klant E2E B.V." bestaat niet');
   await expect(page.getByTestId('import-commit')).toBeDisabled();
 

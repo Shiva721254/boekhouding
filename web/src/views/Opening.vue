@@ -110,7 +110,7 @@ async function postOpeningBalance() {
       het bedrag is wat nog open staat, inclusief btw. Laat je de vervaldatum leeg, dan rekenen we met de betaaltermijn van de relatie.
       <a :href="templateHref" download="openstaande-posten-voorbeeld.csv">Voorbeeldbestand downloaden</a></p>
     <div class="row">
-      <div class="field"><label for="imp-file">CSV-bestand</label><input id="imp-file" type="file" accept=".csv,text/csv" @change="pickImport" /></div>
+      <div class="field"><label for="imp-file">Bestand met openstaande posten (CSV)</label><input id="imp-file" type="file" accept=".csv,text/csv" @change="pickImport" /></div>
       <div class="field"><label class="check"><input id="imp-create" v-model="imp.createMissingParties" type="checkbox" @change="checkImport" /> Ontbrekende relaties aanmaken</label>
         <div class="hint">Alleen met de naam en 30 dagen betaaltermijn; vul ze later aan.</div></div>
     </div>
