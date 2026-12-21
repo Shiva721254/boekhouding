@@ -25,6 +25,7 @@ public static class Ledger
         ("1600", "Crediteuren", "liability", "payables"),
         ("1810", "Af te dragen btw", "liability", "vat_output"),
         ("1820", "Te vorderen btw (voorbelasting)", "asset", "vat_input"),
+        ("1830", "Btw-afdracht (betaald of ontvangen)", "liability", "vat_settlement"),
         ("4100", "Huisvestingskosten", "expense", null),
         ("4500", "Kantoorkosten", "expense", null),
         ("4600", "Reis- en verblijfkosten", "expense", null),
@@ -137,7 +138,7 @@ public static class Ledger
     {
         ctx.Require(Permission.Read);
         await using var c = await ctx.Db.OpenAsync();
-        return Rows.Many(await c.QueryAsync("select id, code, name, type, system_role, is_active, retention_years from account where workspace_id=@ws order by code", new { ws = ctx.WorkspaceId }));
+        return Rows.Many(await c.QueryAsync($"select a.id, a.code, a.name, a.type, a.system_role, a.is_active, a.retention_years, {BankBookings.AllowedAccountSql} as bank_bookable from account a where a.workspace_id=@ws order by a.code", new { ws = ctx.WorkspaceId }));
     }
 
     public static async Task<object> ListPeriods(Ctx ctx)
