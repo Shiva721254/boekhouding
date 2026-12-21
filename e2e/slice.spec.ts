@@ -424,7 +424,7 @@ test('two-step login (MFA): enable, log in with a code and with a recovery code,
   // Turn it off again: password plus a second factor.
   await page.getByRole('link', { name: 'Beveiliging' }).click();
   await expect(page.getByText('nog 9 herstelcode(s) over')).toBeVisible();
-  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByLabel('Wachtwoord', { exact: true }).fill('demo-wachtwoord-2026');
   await page.getByLabel('Of een herstelcode').fill(codes[1]);
   await page.getByRole('button', { name: 'Uitschakelen' }).click();
   await expect(page.getByRole('status')).toContainText('staat uit');
