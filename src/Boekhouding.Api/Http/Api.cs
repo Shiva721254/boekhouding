@@ -247,8 +247,10 @@ public static class Api
 
         ws.MapGet("/customers", H(async (HttpContext h) => J(await Sales.ListParties(C(h), "customer"))));
         ws.MapPost("/customers", async (HttpContext h, PartyInput b) => J(await Sales.CreateParty(C(h), "customer", b), 201));
+        ws.MapPatch("/customers/{id:guid}", async (HttpContext h, Guid id, PartyInput b) => J(await Sales.UpdateParty(C(h), "customer", id, b)));
         ws.MapGet("/suppliers", H(async (HttpContext h) => J(await Sales.ListParties(C(h), "supplier"))));
         ws.MapPost("/suppliers", async (HttpContext h, PartyInput b) => J(await Sales.CreateParty(C(h), "supplier", b), 201));
+        ws.MapPatch("/suppliers/{id:guid}", async (HttpContext h, Guid id, PartyInput b) => J(await Sales.UpdateParty(C(h), "supplier", id, b)));
 
         ws.MapGet("/sales-invoices", H(async (HttpContext h) => J(await Sales.List(C(h), AsOf(h)))));
         ws.MapPost("/sales-invoices", async (HttpContext h, DraftInput b) => J(await Sales.CreateDraft(C(h), b), 201));

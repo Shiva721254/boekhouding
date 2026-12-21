@@ -10,10 +10,10 @@ a { color: var(--brand); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .skip { position: absolute; left: -999px; }
 .skip:focus { left: 8px; top: 8px; background: #fff; padding: 8px; z-index: 10; }
-header.top { background: #102a43; color: #fff; padding: 0 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+header.top { background: #102a43; color: #fff; padding: 0 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 header.top .brand { font-weight: 700; padding: 12px 0; }
 nav.main { display: flex; flex-wrap: wrap; gap: 2px; }
-nav.main a { color: #d9e2ec; text-decoration: none; padding: 12px 10px; display: inline-block; }
+nav.main a { color: #d9e2ec; text-decoration: none; padding: 12px 7px; font-size: 15px; display: inline-block; }
 nav.main a[aria-current="page"] { color: #fff; border-bottom: 3px solid #fff; }
 header.top .who { margin-left: auto; font-size: 14px; }
 main { max-width: 1100px; margin: 0 auto; padding: 16px; }
