@@ -70,28 +70,10 @@ if [ ! -f "$DIR/deploy/.env" ]; then
 fi
 
 # Daily backup at 02:30 server time.
-cat > /etc/systemd/system/boekhouding-backup.service <<UNIT
-[Unit]
-Description=Boekhouding encrypted database backup
-After=docker.service
-[Service]
-Type=oneshot
-ExecStart=/usr/bin/bash $DIR/deploy/backup.sh
-UNIT
-cat > /etc/systemd/system/boekhouding-backup.timer <<UNIT
-[Unit]
-Description=Daily Boekhouding backup
-[Timer]
-OnCalendar=*-*-* 02:30:00
-Persistent=true
-[Install]
-WantedBy=timers.target
-UNIT
-systemctl daemon-reload
-systemctl enable --now boekhouding-backup.timer
+bash "$DIR/deploy/install-backup-timer.sh"
 
 echo
 echo "Done. Next: edit $DIR/deploy/.env, point the domain's DNS A records (@ and www) to this server, then:"
 echo "  bash $DIR/deploy/check-dns.sh      # wait until it says 'DNS is ready'"
-echo "  cd $DIR && docker compose -f deploy/compose.yaml up -d --build"
+echo "  cd $DIR/deploy && docker compose up -d --build"
 echo "Keep a copy of BACKUP_PASSPHRASE from deploy/.env in your password manager."

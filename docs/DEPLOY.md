@@ -10,6 +10,75 @@ Target chosen by the owner on 2026-12-13 (D-HOST-1): their STRATO VPS Linux M (2
 
 **Do not deploy real customer data before milestone F is signed off** (bookkeeper review, independent security test, privacy statement and processing agreement). Until then: synthetic data only.
 
+## Two ways to run it
+
+| Mode | Server | Install script | Who does HTTPS |
+|---|---|---|---|
+| **Own server** | An empty VPS that only runs Boekhouding | `deploy/setup-server.sh` (also sets up firewall, SSH, updates) | This stack's own `caddy` container |
+| **Shared server** | A VPS that already runs other sites behind its own Caddy | `deploy/setup-shared.sh` (changes nothing the other sites use) | The server's existing Caddy |
+
+**Current choice (owner, 2026-12-21): shared server.** The STRATO VPS already runs the Shiva Computers websites (`/srv/web`, its own Caddy, login user `shiva`). Boekhouding runs next to them, isolated, while it holds test data only. **Before the first real client, it moves to a separate VPS** (see [Moving to a separate VPS later](#moving-to-a-separate-vps-later)).
+
+`deploy/.env` decides the mode: with `COMPOSE_FILE=compose.yaml:compose.shared.yaml` the stack runs without its own Caddy. So **run every `docker compose` command from `/opt/boekhouding/deploy`**, without `-f`. On the shared server, `docker compose -f compose.yaml …` would ignore that line and try to start a second Caddy.
+
+## Shared server
+
+### What is isolated, and what is not
+
+| Layer | How |
+|---|---|
+| Database | Only on the private `internal` network (no internet, no published port). The websites' containers have no route to it; only the Boekhouding app does. |
+| Web traffic | One shared Docker network, `boekhouding-edge` (`10.89.0.0/24`), holds just two containers: the existing Caddy and the Boekhouding app (alias `boekhouding-app`). |
+| Resources | `compose.shared.yaml` caps the app at 1 GB / 1 CPU and the database at 768 MB / 1 CPU (`APP_MEM_LIMIT`, `DB_MEM_LIMIT` in `.env`), plus 512 processes each, so neither side can starve the other on the 4 GB server. |
+| Files and secrets | `/opt/boekhouding` with its own `deploy/.env` (mode 600) and its own encrypted backups, separate from `/srv/web`. |
+| Real client IPs | Only addresses on `boekhouding-edge` may set `X-Forwarded-For`, so login limits per IP still see the real visitor. |
+
+**Still shared:** the Linux kernel, the Caddy and the server accounts. Anyone with `root` or `docker` rights on the server reaches both. That is acceptable for test data, and the reason to move before real client data.
+
+### Installation (as `shiva`, with `sudo`)
+
+```bash
+ssh shiva@<server-ip>
+curl -fsSLO https://raw.githubusercontent.com/Shiva721254/boekhouding/main/deploy/setup-shared.sh
+less setup-shared.sh                     # read it first
+sudo bash setup-shared.sh                # network boekhouding-edge, /opt/boekhouding, .env, backup timer
+sudo nano /opt/boekhouding/deploy/.env   # SMTP_PASSWORD, MAIL_REPLY_TO (DOMAIN is already shivaboekhouding.nl)
+```
+
+`setup-shared.sh` checks that `10.89.0.0/24` does not overlap a network on the server (otherwise it stops and says how to pick another range), and it does not start anything.
+
+**Connect the existing Caddy.** This is the one change on the websites' side; make it in the Shiva Computers setup, where its Caddy's compose file and Caddyfile live:
+
+1. In that Caddy's compose file, add the network, **keeping the networks it already has**:
+   ```yaml
+   services:
+     caddy:
+       networks: [<its existing networks>, boekhouding-edge]
+   networks:
+     boekhouding-edge:
+       external: true
+   ```
+   Then recreate only Caddy (`docker compose up -d caddy` in that project). A plain `docker network connect boekhouding-edge <caddy>` also works, but is lost when the container is recreated.
+2. Append the two site blocks from `deploy/shared/Caddyfile.snippet` (`shivaboekhouding.nl` → `boekhouding-app:8080`, `www` → redirect) to its Caddyfile, then reload: `docker exec <caddy> caddy reload --config /etc/caddy/Caddyfile`. A reload does not interrupt the other sites, and if the new config has an error, Caddy keeps the old one.
+
+**Start:**
+```bash
+bash /opt/boekhouding/deploy/check-dns.sh            # "DNS is ready"
+cd /opt/boekhouding/deploy && docker compose up -d --build
+docker compose ps                                    # app and db "healthy"
+curl -fsS https://shivaboekhouding.nl/api/v1/health  # {"ok":true}
+```
+
+Then continue with Step 3 (smoke test), Step 4 (e-mail) and [First owner account](#first-owner-account) below. Updates and backups work the same in both modes (`update.sh` pulls only the images this mode uses).
+
+### Moving to a separate VPS later
+
+1. New VPS: run `setup-server.sh` (own Caddy, firewall, key-only SSH).
+2. On the shared server: `bash deploy/backup.sh`, then copy the newest `db-*.dump.gpg`, `keys-*.tar.gpg` and `deploy/.env` to the new server (remove the `COMPOSE_FILE` and `EDGE_SUBNET` lines there).
+3. Restore as in [Backups and restore](#backups-and-restore), start, check.
+4. Change the A/AAAA records at STRATO to the new server; when `check-dns.sh` passes there, the new Caddy gets the certificate.
+5. On the shared server: remove the two site blocks from its Caddy, run `docker compose down` in `/opt/boekhouding/deploy`, disconnect Caddy and `docker network rm boekhouding-edge`.
+
 ## What you need
 
 1. A domain with DNS **A records** for the domain itself (`@`) and for `www`, both pointing to the server's IPv4 address. An **AAAA record** (IPv6) is optional, but if one exists it must point to this server too. Caddy needs this to get the certificates. Production domain: **`shivaboekhouding.nl`** (bought at STRATO on 2026-12-21); see [Going live on shivaboekhouding.nl](#going-live-on-shivaboekhouding-nl).
@@ -26,8 +95,8 @@ less setup-server.sh            # read it first
 bash setup-server.sh
 nano /opt/boekhouding/deploy/.env   # check DOMAIN, set ACME_EMAIL, SMTP_PASSWORD and MAIL_REPLY_TO
 bash /opt/boekhouding/deploy/check-dns.sh       # must end with "DNS is ready"
-cd /opt/boekhouding && docker compose -f deploy/compose.yaml up -d --build
-docker compose -f deploy/compose.yaml ps        # all three "Up", db "healthy"
+cd /opt/boekhouding/deploy && docker compose up -d --build
+docker compose ps        # all three "Up", db "healthy"
 curl -fsS https://<your-domain>/api/v1/health    # {"ok":true}
 ```
 
@@ -60,6 +129,10 @@ Result, for example (with `203.0.113.10` standing in for the real VPS address):
 Check from your own PC (PowerShell): `Resolve-DnsName shivaboekhouding.nl` and `Resolve-DnsName www.shivaboekhouding.nl`. On the server, `check-dns.sh` does the full check.
 
 ### Step 2 – Server
+
+**Current server (shared with Shiva Computers):** follow [Shared server → Installation](#installation-as-shiva-with-sudo) instead of the points below. Do not run `setup-server.sh` there.
+
+On an own, empty server:
 
 1. The server must run plain Ubuntu without Plesk (`setup-server.sh` stops if `/usr/local/psa` exists). If Plesk is installed, reinstall the VPS from the STRATO panel with a plain Ubuntu image first. **This wipes the server.**
 2. Make sure everything that should go live is on `main` (the server deploys `main`): release PR `develop → main` merged, CI green.
@@ -100,7 +173,7 @@ SMTP_PASSWORD=<the noreply mailbox password>
 MAIL_REPLY_TO=you+boekhouding@gmail.com
 ```
 
-STRATO only accepts a From address that belongs to the mailbox you log in with, so `MAIL_FROM` and `SMTP_USER` must use the same address. Restart the app (`docker compose -f deploy/compose.yaml up -d`), then test: use "Wachtwoord vergeten" for your own account, and in Gmail open the mail → ⋮ → **Show original**. `SPF`, `DKIM` and `DMARC` should all say `PASS`; if SPF does not, set STRATO's SPF rule for the domain in the DNS tab. Errors are logged without the mail content: `docker compose -f deploy/compose.yaml logs app | grep -i "e-mail"`.
+STRATO only accepts a From address that belongs to the mailbox you log in with, so `MAIL_FROM` and `SMTP_USER` must use the same address. Restart the app (`docker compose up -d`), then test: use "Wachtwoord vergeten" for your own account, and in Gmail open the mail → ⋮ → **Show original**. `SPF`, `DKIM` and `DMARC` should all say `PASS`; if SPF does not, set STRATO's SPF rule for the domain in the DNS tab. Errors are logged without the mail content: `docker compose logs app | grep -i "e-mail"`.
 
 ### Step 5 – Owner decisions before real data
 
@@ -112,8 +185,8 @@ STRATO only accepts a From address that belongs to the mailbox you log in with, 
 Sign-up is by invitation only. Create the link on the server and open it in your browser:
 
 ```bash
-cd /opt/boekhouding
-docker compose -f deploy/compose.yaml exec app dotnet Boekhouding.Api.dll --invite-owner you@example.nl
+cd /opt/boekhouding/deploy
+docker compose exec app dotnet Boekhouding.Api.dll --invite-owner you@example.nl
 ```
 
 After accepting, the app asks you to set up two-step login (required for everyone).
@@ -139,7 +212,7 @@ bash /opt/boekhouding/deploy/update.sh
 
 ## Firewall and Docker
 
-Docker writes its own firewall rules, so any port listed under `ports:` in `compose.yaml` is open to the internet even when `ufw status` says otherwise. Only Caddy publishes ports (80, 443). **Never add `ports:` to the `db` service**; to look at the database, use `docker compose -f deploy/compose.yaml exec db psql -U postgres boekhouding`.
+Docker writes its own firewall rules, so any port listed under `ports:` in `compose.yaml` is open to the internet even when `ufw status` says otherwise. Only Caddy publishes ports (80, 443). **Never add `ports:` to the `db` service**; to look at the database, use `docker compose exec db psql -U postgres boekhouding`.
 
 ## Database roles (why the app is not a superuser)
 
@@ -148,7 +221,7 @@ Docker writes its own firewall rules, so any port listed under `ports:` in `comp
 - `boekhouding_app` – no login; every workspace request switches to it, and row-level security limits it to one workspace.
 - `boekhouding` – the app's login: **not** a superuser, owns the database, member of `boekhouding_app`, and has **no** `BYPASSRLS`: row-level security applies to it as well. Until the code chooses a workspace it sees no workspace rows, so a forgotten workspace filter fails closed. Sign-up, invitations, the seed and background jobs choose the workspace they work on themselves; workspace requests switch to `boekhouding_app`. Backups run as `postgres`, because `pg_dump` must see every workspace.
 
-A database created before 2026-12-21 still has `BYPASSRLS` on this role. Remove it once, after updating the app: `docker compose -f deploy/compose.yaml exec db psql -U postgres -c "alter role boekhouding nobypassrls"`.
+A database created before 2026-12-21 still has `BYPASSRLS` on this role. Remove it once, after updating the app: `docker compose exec db psql -U postgres -c "alter role boekhouding nobypassrls"`.
 
 CI runs the whole test suite a second time as such a role.
 
@@ -157,5 +230,6 @@ CI runs the whole test suite a second time as such a role.
 - The full stack (`compose.yaml` with Caddy on `localhost`) ran in a test container on 2026-12-13: health 200 over HTTPS, HTTP → HTTPS redirect, security headers and HSTS present, `--invite-owner` → accept → login, open sign-up refused (403), MFA setup works and its key survives an app restart, backup + restore test OK.
 - In that test the app image was built from locally published files, because the build sandbox cannot reach NuGet from inside Docker; CI builds the real `Dockerfile`.
 - `www` redirect and `check-dns.sh` checked in the build sandbox on 2026-12-21 (`caddy adapt` gives one route per host; `check-dns.sh` passes for a name that resolves to the machine and fails, with the record to fix, for one that does not).
+- Shared-server mode simulated on 2026-12-21 with Docker: a separate "websites" compose project with its own Caddy (ports 80/443) plus `setup-shared.sh` and `docker compose up`: `/api/v1/health` through the existing Caddy gives `{"ok":true}`, `www` gives 301, HSTS present, the website still served, a website container has no route to the database or the app, limits applied (1 GB / 768 MB / 1 CPU / 512 processes), backup + restore test OK, `update.sh` skips the Caddy image.
 - `Mail:ReplyTo` covered by `MailTests` (header present when set, absent when empty).
 - **Not yet done on the real server:** `setup-server.sh`, a real Let's Encrypt certificate for `shivaboekhouding.nl`, mail through STRATO SMTP, off-site backup.
