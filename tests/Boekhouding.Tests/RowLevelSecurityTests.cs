@@ -16,7 +16,7 @@ public class RowLevelSecurityTests : IAsyncLifetime
     public async Task Every_tenant_table_is_protected()
     {
         await Client.NewOwner(f, "rlsguard"); // runs the migrations
-        await using var c = new NpgsqlConnection(TestDb.ConnString);
+        await using var c = new NpgsqlConnection(TestDb.AdminConnString);
         var protectedTables = (await c.QueryAsync<string>(
             """
             select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -42,8 +42,19 @@ public class RowLevelSecurityTests : IAsyncLifetime
 
         await using var source = new NpgsqlDataSourceBuilder(TestDb.ConnString).Build();
         var root = new Db(source);
-        await using (var conn = await root.OpenAsync())
+        await using (var conn = new NpgsqlConnection(TestDb.AdminConnString))
             Assert.Equal(2, await conn.ExecuteScalarAsync<int>("select count(distinct workspace_id) from sales_invoice"));
+        // The app's login itself, before it chooses a workspace: in production (no BYPASSRLS) it sees no tenant rows,
+        // so a code path that forgets to choose a workspace fails closed. Db.ScopeAsync chooses one.
+        await using (var conn = await root.OpenAsync())
+        {
+            var bypass = await conn.ExecuteScalarAsync<bool>("select rolsuper or rolbypassrls from pg_roles where rolname = current_user");
+            Assert.Equal(bypass ? 2 : 0, await conn.ExecuteScalarAsync<int>("select count(distinct workspace_id) from sales_invoice"));
+            await using var tx = await conn.BeginTransactionAsync();
+            await Db.ScopeAsync(conn, tx, wa);
+            Assert.Equal(bypass ? 2 : 1, await conn.ExecuteScalarAsync<int>("select count(distinct workspace_id) from sales_invoice", transaction: tx));
+            await tx.RollbackAsync();
+        }
 
         var dbA = root.ForWorkspace(wa);
         await using (var conn = await dbA.OpenAsync())
@@ -84,7 +95,7 @@ public class RowLevelSecurityTests : IAsyncLifetime
         var a = await Client.NewOwner(f, "rlsapi");
         Assert.Equal(200, (await a.Get("/customers")).Code);
         // Take one permission away from the role: if requests run as boekhouding_app, the API now fails.
-        await using var c = new NpgsqlConnection(TestDb.ConnString);
+        await using var c = new NpgsqlConnection(TestDb.AdminConnString);
         await c.ExecuteAsync($"revoke select on party from {Db.AppRole}");
         try { Assert.Equal(500, (await a.Get("/customers")).Code); }
         finally { await c.ExecuteAsync($"grant select on party to {Db.AppRole}"); }

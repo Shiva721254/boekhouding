@@ -69,7 +69,7 @@ public class MfaApiTests : IAsyncLifetime
         var secret = Totp.FromBase32(setup.S("secret"));
         Assert.StartsWith("otpauth://totp/Boekhouding:", setup.S("otpauthUri"));
         // The secret is not stored in plain text.
-        await using (var conn = new Npgsql.NpgsqlConnection(TestDb.ConnString))
+        await using (var conn = new Npgsql.NpgsqlConnection(TestDb.AdminConnString))
         {
             await conn.OpenAsync();
             var stored = (string)(await Dapper.SqlMapper.ExecuteScalarAsync(conn, "select secret_protected from user_mfa"))!;

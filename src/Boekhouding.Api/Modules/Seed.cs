@@ -18,7 +18,7 @@ public static class Seed
             new BusinessInput("Studio Voorbeeld", "Studio Voorbeeld (demo)", "Voorbeeldstraat 1", "1234 AB", "Haarlem", "12345678", "NL000099998B57", "NL00TEST0123456789", 2026, null)), "seed");
         await Identity.Signup(db, new SignupInput(BookkeeperEmail, Password, "Kim Jansen (demo boekhouder)",
             new BusinessInput("Kantoor Jansen (demo)", null, null, null, null, null, null, null, 2026, null)), "seed");
-        var ctx = new Ctx(db, (Guid)owner.userId, (Guid)owner.workspaceId, "owner", "seed");
+        var ctx = new Ctx(db.ForWorkspace((Guid)owner.workspaceId), (Guid)owner.userId, (Guid)owner.workspaceId, "owner", "seed");
         await Identity.Grant(ctx, BookkeeperEmail, "bookkeeper");
         await Sales.CreateParty(ctx, "customer", new PartyInput("Klant Testbedrijf B.V.", "Proefweg 10", "2000 AA", "Leiden", "NL", "87654321", "NL000000000B01", "administratie@klant.test", 30));
         await Sales.CreateParty(ctx, "supplier", new PartyInput("Kantoorartikelen Test", "Leverweg 5", "3000 BB", "Utrecht", "NL", null, null, null, 30));

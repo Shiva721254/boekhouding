@@ -36,7 +36,7 @@ public static partial class Identity
         return CryptographicOperations.FixedTimeEquals(key, Convert.FromBase64String(parts[3]));
     }
 
-    static string Sha(string s) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
+    internal static string Sha(string s) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
 
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")] private static partial Regex EmailRe();
     public static bool IsEmail(string email) => EmailRe().IsMatch(email);
@@ -75,6 +75,7 @@ public static partial class Identity
                 new { name = b!.Name!.Trim(), legal = (b.LegalName ?? b.Name).Trim(), addr = (b.AddressLine ?? "").Trim(), pc = (b.PostalCode ?? "").Trim(), city = (b.City ?? "").Trim(),
                     kvk, vat, iban = (b.Iban ?? "").Replace(" ", "").ToUpperInvariant(), rounding = b.VatRounding == "per_line" ? "per_line" : "per_invoice" }, tx);
             await c.ExecuteAsync("insert into membership (workspace_id, user_id, role) values (@ws,@userId,'owner')", new { ws, userId }, tx);
+            await Db.ScopeAsync(c, tx, ws); // the rows below belong to the new workspace (row-level security)
             await Ledger.SeedChart(c, tx, ws);
             await Ledger.CreateFiscalYear(c, tx, ws, b.FiscalYear);
             await c.ExecuteAsync("insert into number_series (workspace_id, kind, prefix) values (@ws,'sales',@prefix)", new { ws, prefix = $"{b.FiscalYear}-" }, tx);
@@ -174,7 +175,7 @@ public static partial class Identity
         ctx.Require(Permission.Read);
         await using var c = await ctx.Db.OpenAsync();
         var d = Rows.One(await c.QuerySingleAsync(
-            "select id, name, legal_name, address_line, postal_code, city, kvk_number, vat_number, iban, vat_rounding, vat_basis, timezone from workspace where id=@ws", new { ws = ctx.WorkspaceId }));
+            "select id, name, legal_name, address_line, postal_code, city, kvk_number, vat_number, iban, vat_rounding, vat_basis, timezone, logo_document_id is not null as has_logo from workspace where id=@ws", new { ws = ctx.WorkspaceId }));
         d["role"] = ctx.Role;
         return d;
     }
@@ -183,7 +184,45 @@ public static partial class Identity
     {
         ctx.Require(Permission.Read);
         await using var c = await ctx.Db.OpenAsync();
-        return Rows.Many(await c.QueryAsync("select u.id, u.email, u.display_name, m.role from membership m join app_user u on u.id=m.user_id where m.workspace_id=@ws order by u.display_name", new { ws = ctx.WorkspaceId }));
+        return Rows.Many(await c.QueryAsync(
+            """
+            select u.id, u.email, u.display_name, m.role,
+                   exists(select 1 from user_mfa f where f.user_id=u.id and f.enabled_at is not null) as mfa_enabled
+              from membership m join app_user u on u.id=m.user_id where m.workspace_id=@ws order by u.display_name
+            """, new { ws = ctx.WorkspaceId }));
+    }
+
+    /// <summary>
+    /// The owner resets the two-step login of a member who lost both phone and recovery codes. The member keeps the
+    /// password and must set up a new authenticator at the next login (when MFA is required) or may turn it on again.
+    /// Only for a member of this workspace alone: someone who also works in another workspace could otherwise lose the
+    /// protection there through an owner who does not control that workspace. Every session of the member ends.
+    /// </summary>
+    public static async Task<object> ResetMemberMfa(Ctx ctx, Guid userId, string? reason)
+    {
+        ctx.Require(Permission.ManageMembers);
+        var why = (reason ?? "").Trim();
+        if (why.Length is < 5 or > 500) throw AppError.Invalid("Geef een reden (minimaal 5 tekens).", new[] { new { path = "reason", message = "Reden is verplicht" } });
+        if (userId == ctx.UserId) throw AppError.Conflict("MFA_RESET_SELF", "Je eigen inloggen in twee stappen stel je opnieuw in via Beveiliging.");
+        return await ctx.Db.Tx(async (c, tx) =>
+        {
+            // Lock the membership rows of this user: a membership added at the same moment waits for us.
+            var roles = (await c.QueryAsync<(Guid Ws, string Role)>(
+                "select workspace_id, role from membership where user_id=@userId for update", new { userId }, tx)).ToList();
+            var here = roles.Where(r => r.Ws == ctx.WorkspaceId).Select(r => r.Role).FirstOrDefault()
+                ?? throw AppError.NotFound("Lid niet gevonden.");
+            if (here == "owner") throw AppError.Conflict("MFA_RESET_OWNER", "Inloggen in twee stappen van een eigenaar kan hier niet worden gereset.");
+            if (roles.Count > 1)
+                throw AppError.Conflict("MFA_RESET_OTHER_WORKSPACES", "Dit lid heeft ook toegang tot een andere administratie. Vraag de beheerder van de app om de reset.");
+            var hadMfa = await c.ExecuteScalarAsync<bool>("select exists(select 1 from user_mfa where user_id=@userId and enabled_at is not null)", new { userId }, tx);
+            await c.ExecuteAsync(
+                """
+                delete from mfa_recovery_code where user_id=@userId; delete from mfa_challenge where user_id=@userId;
+                delete from user_mfa where user_id=@userId; delete from user_session where user_id=@userId;
+                """, new { userId }, tx);
+            await ctx.Audit(c, tx, "member.mfa_reset", "app_user", userId, new { reason = why, hadMfa });
+            return (object)new { userId, mfaEnabled = false, hadMfa };
+        });
     }
 
     /// <summary>Owner grants a role to an existing user. E-mail invitations are a later milestone.</summary>

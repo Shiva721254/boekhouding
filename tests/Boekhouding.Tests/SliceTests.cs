@@ -129,7 +129,7 @@ public class SliceTests : IAsyncLifetime
         var exp = await c.Post("/exports", new { from = "2026-01-01", to = "2026-12-31" }, false);
         Assert.Equal(200, exp.Code);
         Assert.Equal("""{"trialBalanceBalanced":true,"receivablesReconciled":true,"vatReconciled":true}""", exp.Path("manifest.checks")!.ToJsonString());
-        Assert.Equal(["btw.csv", "grootboek.csv", "openstaande_posten.csv", "proefbalans.csv"],
+        Assert.Equal(["btw.csv", "grootboek.csv", "kostenplaatsen.csv", "openstaande_posten.csv", "proefbalans.csv"],
             exp.Path("manifest.files")!.AsArray().Select(x => x!["name"]!.GetValue<string>()).OrderBy(x => x, StringComparer.Ordinal));
         var gl = exp.Path("files")!["grootboek.csv"]!.GetValue<string>().Trim().Split("\r\n").Skip(1).Select(l => l.Split(';')).ToList();
         Assert.Equal(2783.00m, gl.Sum(l => decimal.Parse(l[6], System.Globalization.CultureInfo.InvariantCulture)));

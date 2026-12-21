@@ -188,6 +188,8 @@ public static class Api
             await Identity.EndOtherSessions(db, me.UserId, h.Request.Cookies[SessionCookie]);
             return J(result);
         });
+        api.MapPost("/auth/password/change", async (HttpContext h, ChangePasswordInput body) =>
+            J(await PasswordReset.Change(db, Me(h).UserId, h.Request.Cookies[SessionCookie], body, limits)));
         api.MapPost("/auth/logout", H(async (HttpContext h) =>
         {
             await Identity.Logout(db, h.Request.Cookies[SessionCookie]);
@@ -218,6 +220,7 @@ public static class Api
         ws.MapGet("/members", H(async (HttpContext h) => J(await Identity.ListMembers(C(h)))));
         ws.MapPost("/members", async (HttpContext h, MemberInput b) => J(await Identity.Grant(C(h), b.Email, b.Role)));
         ws.MapDelete("/members/{userId:guid}", async (HttpContext h, Guid userId) => J(await Identity.Revoke(C(h), userId)));
+        ws.MapPost("/members/{userId:guid}/mfa-reset", async (HttpContext h, Guid userId, ReasonInput b) => J(await Identity.ResetMemberMfa(C(h), userId, b.Reason)));
         ws.MapGet("/invitations", H(async (HttpContext h) => J(await Invitations.List(C(h)))));
         ws.MapPost("/invitations", async (HttpContext h, InvitationInput b) => J(await Invitations.InviteMember(C(h), b), 201));
         ws.MapDelete("/invitations/{id:guid}", async (HttpContext h, Guid id) => J(await Invitations.Withdraw(C(h), id)));
@@ -265,6 +268,11 @@ public static class Api
         });
 
         ws.MapPost("/documents", async (HttpContext h, UploadInput b) => J(await Purchases.UploadReceipt(C(h), b), 201));
+        ws.MapPut("/logo", async (HttpContext h, UploadInput b) => J(await Branding.SetLogo(C(h), b)));
+        ws.MapDelete("/logo", H(async (HttpContext h) => J(await Branding.RemoveLogo(C(h)))));
+        ws.MapGet("/logo", H(async (HttpContext h) => await Branding.GetLogo(C(h)) is { } l
+            ? Results.Bytes(l.Content, l.Mime)
+            : throw AppError.NotFound("Er is geen logo ingesteld.")));
         ws.MapGet("/documents/{id:guid}", async (HttpContext h, Guid id) =>
         {
             var d = await Purchases.GetDocument(C(h), id);
@@ -309,6 +317,7 @@ public static class Api
 
 public sealed record LoginInput(string? Email, string? Password);
 public sealed record MemberInput(string? Email, string? Role);
+public sealed record ReasonInput(string? Reason);
 public sealed record YearInput(int Year);
 public sealed record PeriodStatusInput(string? Status, string? Reason);
 public sealed record ExportInput(string? From, string? To);

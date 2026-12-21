@@ -7,6 +7,7 @@ const setup = ref<{ secret: string; otpauthUri: string } | null>(null);
 const recoveryCodes = ref<string[]>([]);
 const code = ref('');
 const off = reactive({ password: '', code: '', recoveryCode: '' });
+const pw = reactive({ current: '', a: '', b: '' });
 const msg = ref<{ kind: string; text: string } | null>(null);
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
@@ -34,6 +35,17 @@ async function disable() {
     Object.assign(off, { password: '', code: '', recoveryCode: '' }); recoveryCodes.value = [];
     msg.value = { kind: 'ok', text: 'Inloggen in twee stappen staat uit.' };
     await load();
+  } catch (e) { fail(e); }
+}
+async function changePassword() {
+  msg.value = null;
+  if (pw.a !== pw.b) { msg.value = { kind: 'error', text: 'De twee nieuwe wachtwoorden zijn niet gelijk.' }; return; }
+  try {
+    const r = await api('POST', '/api/v1/auth/password/change', { currentPassword: pw.current, newPassword: pw.a });
+    Object.assign(pw, { current: '', a: '', b: '' });
+    msg.value = { kind: 'ok', text: r.otherSessionsEnded > 0
+      ? `Je wachtwoord is gewijzigd. Op ${r.otherSessionsEnded} ander(e) apparaat/apparaten ben je uitgelogd.`
+      : 'Je wachtwoord is gewijzigd.' };
   } catch (e) { fail(e); }
 }
 </script>
@@ -77,4 +89,12 @@ async function disable() {
       <button type="submit" class="danger shrink">{{ status.required ? 'Oude app ontkoppelen' : 'Uitschakelen' }}</button>
     </form>
   </div>
+  <form class="card" data-testid="change-password" @submit.prevent="changePassword">
+    <h2>Wachtwoord wijzigen</h2>
+    <p class="hint">Na het wijzigen ben je op je andere apparaten uitgelogd. Hier blijf je ingelogd.</p>
+    <div class="field"><label for="cp-cur">Huidig wachtwoord</label><input id="cp-cur" v-model="pw.current" type="password" autocomplete="current-password" required /></div>
+    <div class="field"><label for="cp-a">Nieuw wachtwoord</label><input id="cp-a" v-model="pw.a" type="password" autocomplete="new-password" required minlength="10" /><div class="hint">Minimaal 10 tekens.</div></div>
+    <div class="field"><label for="cp-b">Nieuw wachtwoord (nog een keer)</label><input id="cp-b" v-model="pw.b" type="password" autocomplete="new-password" required minlength="10" /></div>
+    <button type="submit" class="shrink">Wachtwoord wijzigen</button>
+  </form>
 </template>

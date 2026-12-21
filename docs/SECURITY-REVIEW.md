@@ -37,7 +37,7 @@ Date: 2026-12-12. Scope: `develop` at `2556a01` (after PR #13). Reviewer: Claude
 
 ## Still needed before real customer data (milestone F)
 
-1. Production database login: the unrestricted paths (sign-up, invitations, seed, background jobs) write workspace rows without `app.workspace_id`; with FORCE row-level security that works for a superuser only. Production needs a separate role with `BYPASSRLS` for these paths, or they must set the workspace. **Solved 2026-12-13** in `deploy/initdb/01-roles.sh` (login role with `BYPASSRLS`, not a superuser); CI runs the suite as that role.
+1. Production database login: the unrestricted paths (sign-up, invitations, seed, background jobs) write workspace rows without `app.workspace_id`; with FORCE row-level security that works for a superuser only. Production needs a separate role with `BYPASSRLS` for these paths, or they must set the workspace. **Solved 2026-12-13** in `deploy/initdb/01-roles.sh` (login role with `BYPASSRLS`, not a superuser); CI runs the suite as that role. **Tightened 2026-12-21:** the login role no longer has `BYPASSRLS`; these paths choose their workspace themselves (`Db.ScopeAsync`, `Db.ForWorkspace`, migration 017 for the invitation link), so a path that forgets to choose one sees nothing.
 2. Set at deployment: HTTPS, `Session:SecureCookie=true`, `ReverseProxy:KnownProxies`, `AllowedHosts` = the real host name, `DataProtection:KeysPath` on persistent private storage, a non-superuser database login, secrets in the host's secret store.
 3. An independent penetration test or security review by a person.
 4. Automatic dependency alerts (GitHub Dependabot) and backups with a restore test.

@@ -17,6 +17,22 @@ public sealed class Db(NpgsqlDataSource source, Guid? workspaceId = null)
     /// <summary>A Db whose connections run as the restricted role with app.workspace_id set: RLS hides other workspaces.</summary>
     public Db ForWorkspace(Guid workspaceId) => new(Source, workspaceId);
 
+    /// <summary>
+    /// Lets an unrestricted connection (the login role, used by sign-up, invitations, the seed and background jobs) act
+    /// for one workspace. The login role has no BYPASSRLS: without this call row-level security shows it no tenant rows
+    /// at all, so a path that forgets to choose a workspace fails closed instead of seeing every workspace.
+    /// Inside a transaction the setting ends with it; without one it lasts until the connection returns to the pool.
+    /// </summary>
+    public static Task ScopeAsync(NpgsqlConnection c, NpgsqlTransaction? tx, Guid workspaceId) =>
+        c.ExecuteAsync("select set_config('app.workspace_id', @ws, @local)", new { ws = workspaceId.ToString(), local = tx is not null }, tx);
+
+    /// <summary>Every workspace id, for jobs that work one workspace at a time. The workspace table has no row-level security.</summary>
+    public async Task<List<Guid>> WorkspaceIdsAsync()
+    {
+        await using var c = await OpenAsync();
+        return (await c.QueryAsync<Guid>("select id from workspace order by created_at, id")).ToList();
+    }
+
     public async Task<NpgsqlConnection> OpenAsync()
     {
         var conn = await Source.OpenConnectionAsync();

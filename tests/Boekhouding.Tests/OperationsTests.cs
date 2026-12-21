@@ -32,9 +32,9 @@ public class OperationsTests
             await c.ExecuteAsync("insert into party (workspace_id, kind, name, address_line, city) values (@ws,'customer','Oude Klant','Weg 1','Delft')", new { ws }, tx);
             await tx.CommitAsync();
         }
-        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql", "006_refund.sql", "007_opening_items.sql", "008_year_end_close.sql", "009_mfa.sql", "010_login_throttle.sql", "011_row_level_security.sql", "012_background_jobs.sql", "013_retention.sql", "014_invitations.sql", "015_password_reset.sql", "016_cost_centres.sql"], await db.MigrateAsync());
+        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql", "006_refund.sql", "007_opening_items.sql", "008_year_end_close.sql", "009_mfa.sql", "010_login_throttle.sql", "011_row_level_security.sql", "012_background_jobs.sql", "013_retention.sql", "014_invitations.sql", "015_password_reset.sql", "016_cost_centres.sql", "017_invitation_token_policy.sql", "018_workspace_logo.sql"], await db.MigrateAsync());
         Assert.Empty(await db.MigrateAsync()); // idempotent
-        await using (var c = await db.OpenAsync())
+        await using (var c = await TestDb.OpenAdmin().OpenAsync())
             Assert.Equal(30, await c.ExecuteScalarAsync<int>("select payment_terms_days from party where workspace_id=@ws", new { ws }));
         await using var f = new AppFactory();
         var client = await Client.Login(f, "oud@voorbeeld.test", ws.ToString());
@@ -70,16 +70,18 @@ public class OperationsTests
         var before = await Snapshot(c);
 
         // pg_dump (custom format) and pg_restore into an isolated database.
-        var b = new NpgsqlConnectionStringBuilder(TestDb.ConnString);
+        // As in deploy/backup.sh: dump and restore as the superuser, which sees every workspace. The app's own login
+        // cannot dump: without BYPASSRLS, pg_dump refuses tables with row-level security.
+        var b = new NpgsqlConnectionStringBuilder(TestDb.AdminConnString);
         var dump = Path.Combine(Path.GetTempPath(), "boekhouding-backup-test.dump");
         Run("pg_dump", $"-h {b.Host} -p {b.Port} -U {b.Username} -Fc -f {dump} {b.Database}", b.Password);
-        await using (var admin = new NpgsqlConnection(TestDb.ConnString))
+        await using (var admin = new NpgsqlConnection(TestDb.AdminConnString))
         {
             await admin.OpenAsync();
             await admin.ExecuteAsync("drop database if exists boekhouding_restore with (force)");
             await admin.ExecuteAsync("create database boekhouding_restore");
         }
-        Run("pg_restore", $"-h {b.Host} -p {b.Port} -U {b.Username} --no-owner -d boekhouding_restore {dump}", b.Password);
+        Run("pg_restore", $"-h {b.Host} -p {b.Port} -U {b.Username} -d boekhouding_restore {dump}", b.Password);
 
         var restored = new NpgsqlConnectionStringBuilder(TestDb.ConnString) { Database = "boekhouding_restore" }.ConnectionString;
         await using var rf = new AppFactory(restored);
@@ -88,7 +90,7 @@ public class OperationsTests
         Assert.Equal(before, after);
         Assert.Equal("1210.00", (await rc.Get($"/sales-invoices/{inv.Id}")).S("outstanding"));
 
-        await using var conn = new NpgsqlConnection(restored);
+        await using var conn = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(TestDb.AdminConnString) { Database = "boekhouding_restore" }.ConnectionString);
         await conn.OpenAsync();
         foreach (var d in await conn.QueryAsync<(string Sha, byte[] Content)>("select sha256, content from document"))
             Assert.Equal(d.Sha, Convert.ToHexStringLower(SHA256.HashData(d.Content)));
