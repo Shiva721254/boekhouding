@@ -1,0 +1,15 @@
+{
+  "_comment": "Editing customers and suppliers. Derived by hand BEFORE implementation. An issued invoice is frozen (R-INV-5): it keeps the name and address it was sent with. Everything issued after the change uses the new details. Do not regenerate from code output.",
+  "before": { "name": "Klant Testbedrijf B.V.", "address": "Proefweg 10", "postalCode": "2000 AA", "city": "Leiden", "vat": "NL000000000B01" },
+  "change": { "name": "Klant Nieuwe Naam B.V.", "addressLine": "Verhuisstraat 7", "email": "facturen@klant.test" },
+  "after":  { "name": "Klant Nieuwe Naam B.V.", "address": "Verhuisstraat 7", "postalCode": "2000 AA", "city": "Leiden", "vat": "NL000000000B01" },
+  "auditedFields": ["addressLine", "email", "name"],
+  "documents": {
+    "issuedBefore": "before",
+    "draftIssuedAfter": "after",
+    "creditNoteAfter": "after"
+  },
+  "refused": [
+    { "name": "" }, { "name": "   " }, { "email": "geen-adres" }, { "country": "NLD" }, { "paymentTermsDays": 366 }, { "paymentTermsDays": -1 }
+  ]
+}

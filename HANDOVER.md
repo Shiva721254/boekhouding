@@ -52,6 +52,10 @@ Migration `019_bank_booking.sql`, API `POST /bank-bookings` and `POST /bank-book
 
 Migration `020_ledger_accounts.sql`, API `POST /accounts` and `PATCH /accounts/{id}`, card *Grootboekrekeningen* on *Periodes en logboek*. For example 0800 Lening bank or 9100 Rentebaten. Rules in ARCHITECTURE §4.1; fixture `ledger-accounts.expected.json`. Renaming is possible through the API only.
 
+## Editing customers and suppliers (22 December 2026)
+
+Page *Relaties*: add and change customers and suppliers, including e-mail address, KVK number and payment term. No migration. Rules in ARCHITECTURE §4.1; fixture `edit-party.expected.json`. Relations cannot be deleted or merged.
+
 ## Known gaps (not built and not claimed)
 
 - Profit appropriation (moving 0900 into equity or reserves after the year), depreciation and accruals.
