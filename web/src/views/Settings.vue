@@ -39,6 +39,26 @@ async function withdraw(id: string) {
   try { await api('DELETE', `/invitations/${id}`); inviteLink.value = ''; msg.value = { kind: 'ok', text: 'Uitnodiging ingetrokken.' }; await loadInvitations(); }
   catch (e) { fail(e); }
 }
+const hasLogo = ref(false);
+const logoVersion = ref(0); // changes the preview URL after an upload, so the browser does not show the old image
+async function loadLogo() { hasLogo.value = (await api('GET', '/')).has_logo; }
+async function uploadLogo(ev: Event) {
+  const input = ev.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return;
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let bin = ''; for (const b of buf) bin += String.fromCharCode(b);
+  try {
+    await api('PUT', '/logo', { fileName: file.name, contentBase64: btoa(bin) });
+    msg.value = { kind: 'ok', text: 'Logo opgeslagen. Het staat op elke factuur die je vanaf nu uitreikt.' };
+    logoVersion.value++; await loadLogo();
+  } catch (e) { fail(e); }
+  input.value = '';
+}
+async function removeLogo() {
+  try { await api('DELETE', '/logo'); msg.value = { kind: 'ok', text: 'Logo verwijderd. Al uitgereikte facturen houden hun logo.' }; await loadLogo(); }
+  catch (e) { fail(e); }
+}
 const mfaReset = ref<{ id: string; name: string } | null>(null);
 const mfaReason = ref('');
 async function resetMfa() {
@@ -58,6 +78,7 @@ async function load() {
   await loadPreview();
   [retention.value, accounts.value] = await Promise.all([api('GET', '/retention'), api('GET', '/accounts')]);
   await loadInvitations();
+  await loadLogo();
 }
 async function loadPreview() { preview.value = year.value === null ? null : await api('GET', `/fiscal-years/${year.value}/close`); }
 async function addYear() {
@@ -185,6 +206,16 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
       <div class="field"><label for="ccname">Naam</label><input id="ccname" v-model="cc.name" maxlength="100" required /></div>
       <button type="submit" class="shrink">Kostenplaats toevoegen</button>
     </form>
+  </div>
+  <div class="card" data-testid="logo"><h2>Logo op facturen</h2>
+    <p class="hint">PNG of JPEG, maximaal 1 MB. Het logo komt rechtsboven op elke factuur en creditnota die je vanaf nu uitreikt
+      (maximaal 150 × 60 punt, verhouding blijft gelijk). Een al uitgereikte factuur verandert niet.</p>
+    <p v-if="hasLogo"><img :src="`/api/v1/workspaces/${session.workspaceId}/logo?v=${logoVersion}`" alt="Huidig logo" class="logo-preview" /></p>
+    <p v-else class="muted">Nog geen logo.</p>
+    <div v-if="session.role === 'owner'" class="row">
+      <div class="field"><label for="logo-file">{{ hasLogo ? 'Ander logo kiezen' : 'Logo kiezen' }}</label><input id="logo-file" type="file" accept="image/png,image/jpeg" @change="uploadLogo" /></div>
+      <div v-if="hasLogo" class="field"><button type="button" class="secondary shrink" @click="removeLogo">Logo verwijderen</button></div>
+    </div>
   </div>
   <div class="card table-wrap"><h2>Toegang</h2>
     <table><tbody><tr v-for="m in members" :key="m.id"><td>{{ m.display_name }}</td><td>{{ m.email }}</td><td>{{ roleNl[m.role] ?? m.role }}</td>

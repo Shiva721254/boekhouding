@@ -268,6 +268,11 @@ public static class Api
         });
 
         ws.MapPost("/documents", async (HttpContext h, UploadInput b) => J(await Purchases.UploadReceipt(C(h), b), 201));
+        ws.MapPut("/logo", async (HttpContext h, UploadInput b) => J(await Branding.SetLogo(C(h), b)));
+        ws.MapDelete("/logo", H(async (HttpContext h) => J(await Branding.RemoveLogo(C(h)))));
+        ws.MapGet("/logo", H(async (HttpContext h) => await Branding.GetLogo(C(h)) is { } l
+            ? Results.Bytes(l.Content, l.Mime)
+            : throw AppError.NotFound("Er is geen logo ingesteld.")));
         ws.MapGet("/documents/{id:guid}", async (HttpContext h, Guid id) =>
         {
             var d = await Purchases.GetDocument(C(h), id);
