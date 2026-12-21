@@ -41,7 +41,7 @@ test('invoice → partial bank receipt → allocation → reversal, in the Dutch
   const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
     `${todayNl()};484,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Deelbetaling factuur ${number};REF-E2E-1`,
     `${todayNl()};-12,50;NL00TEST0555555555;Bank Test;Kosten zakelijke rekening;REF-E2E-2`].join('\r\n');
-  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'afschrift.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'afschrift.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
   await page.getByRole('button', { name: '2 regel(s) verwerken' }).click();
   await expect(page.getByRole('status')).toContainText('2 transactie(s) verwerkt');
   const receipt = page.getByRole('row').filter({ hasText: `Deelbetaling factuur ${number}` });
@@ -117,7 +117,7 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   await page.getByRole('link', { name: 'Bank' }).click();
   const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
     `${todayNl()};-121,00;NL00TEST0444444444;Kantoorartikelen Test;Betaling factuur KA-2026-17;REF-E2E-3`].join('\r\n');
-  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'afschrift-2.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'afschrift-2.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
   await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
   const row = page.getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' });
   await row.getByRole('button', { name: 'Koppelen' }).click();
@@ -197,7 +197,7 @@ test('refund: credit part of a paid invoice and pay the customer back', async ({
   // The customer pays in full.
   await page.getByRole('link', { name: 'Bank' }).click();
   const csv = (rows: string[]) => ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie', ...rows].join('\r\n');
-  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'in.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};1210,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling ${number};REF-E2E-R1`])) });
+  await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'in.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};1210,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling ${number};REF-E2E-R1`])) });
   await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
   await page.getByRole('row').filter({ hasText: `Betaling ${number}` }).getByRole('button', { name: 'Koppelen' }).click();
   // Several open invoices may match 1.210: pick the card of this invoice.
@@ -218,7 +218,7 @@ test('refund: credit part of a paid invoice and pay the customer back', async ({
 
   // Pay it back and link the outgoing payment.
   await page.getByRole('link', { name: 'Bank' }).click();
-  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'out.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};-242,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Terugbetaling ${number};REF-E2E-R2`])) });
+  await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'out.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};-242,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Terugbetaling ${number};REF-E2E-R2`])) });
   await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
   await page.getByRole('row').filter({ hasText: `Terugbetaling ${number}` }).getByRole('button', { name: 'Koppelen' }).click();
   const card = page.locator('td .card').filter({ hasText: `Terugbetaling factuur ${number} – Klant Testbedrijf B.V.` });
@@ -290,7 +290,7 @@ test('opening balance: open items from the old system, then the opening balance 
   await page.getByRole('link', { name: 'Bank' }).click();
   const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
     `${todayNl()};605,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling factuur F-OUD-117;REF-E2E-O1`].join('\r\n');
-  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'oud.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'oud.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
   await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
   const receipt = page.getByRole('row').filter({ hasText: 'Betaling factuur F-OUD-117' });
   await receipt.getByRole('button', { name: 'Koppelen' }).click();
@@ -483,7 +483,7 @@ test('bank import: a file picked before the bank account list has loaded still g
   await page.route('**/bank-accounts', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
   await page.getByRole('link', { name: 'Bank', exact: true }).click();
   const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie', `${todayNl()};-1,00;NL00TEST0555555555;Bank Test;Race-test;REF-E2E-RACE`].join('\r\n');
-  await page.getByLabel('CSV-bestand').setInputFiles({ name: 'race.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+  await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'race.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
   await expect(page.getByRole('button', { name: '1 regel(s) verwerken' })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
