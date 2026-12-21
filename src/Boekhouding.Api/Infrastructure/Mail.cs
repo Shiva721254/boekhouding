@@ -10,9 +10,10 @@ public sealed record MailMessage(string To, string Subject, string Body);
 /// <summary>Sends one e-mail. Implementations must not log the body: it can hold a one-time link.</summary>
 public interface IMailer { Task SendAsync(MailMessage m, CancellationToken ct); }
 
-public sealed record MailOptions(string? From, string? SmtpHost, int SmtpPort, string? SmtpUser, string? SmtpPassword, string? PickupDirectory)
+/// <param name="ReplyTo">Optional Reply-To address: answers to a no-reply sender go here (for example the owner's own inbox).</param>
+public sealed record MailOptions(string? From, string? SmtpHost, int SmtpPort, string? SmtpUser, string? SmtpPassword, string? PickupDirectory, string? ReplyTo = null)
 {
-    public static MailOptions Read(IConfiguration c) => new(c["Mail:From"], c["Mail:SmtpHost"], c.GetValue("Mail:SmtpPort", 587), c["Mail:SmtpUser"], c["Mail:SmtpPassword"], c["Mail:PickupDirectory"]);
+    public static MailOptions Read(IConfiguration c) => new(c["Mail:From"], c["Mail:SmtpHost"], c.GetValue("Mail:SmtpPort", 587), c["Mail:SmtpUser"], c["Mail:SmtpPassword"], c["Mail:PickupDirectory"], c["Mail:ReplyTo"]);
 }
 
 /// <summary>SMTP with STARTTLS (port 587) or TLS (port 465). Credentials come from configuration (secret store), never from code.</summary>
@@ -20,7 +21,7 @@ public sealed class SmtpMailer(MailOptions o) : IMailer
 {
     public async Task SendAsync(MailMessage m, CancellationToken ct)
     {
-        var msg = Build(o.From!, m);
+        var msg = Build(o.From!, m, o.ReplyTo);
         using var smtp = new SmtpClient();
         await smtp.ConnectAsync(o.SmtpHost, o.SmtpPort, o.SmtpPort == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls, ct);
         if (!string.IsNullOrEmpty(o.SmtpUser)) await smtp.AuthenticateAsync(o.SmtpUser, o.SmtpPassword ?? "", ct);
@@ -28,10 +29,11 @@ public sealed class SmtpMailer(MailOptions o) : IMailer
         await smtp.DisconnectAsync(true, ct);
     }
 
-    public static MimeMessage Build(string from, MailMessage m)
+    public static MimeMessage Build(string from, MailMessage m, string? replyTo = null)
     {
         var msg = new MimeMessage();
         msg.From.Add(MailboxAddress.Parse(from));
+        if (!string.IsNullOrWhiteSpace(replyTo)) msg.ReplyTo.Add(MailboxAddress.Parse(replyTo));
         msg.To.Add(MailboxAddress.Parse(m.To));
         msg.Subject = m.Subject;
         msg.Body = new TextPart("plain") { Text = m.Body };
@@ -46,7 +48,7 @@ public sealed class PickupMailer(MailOptions o) : IMailer
     {
         Directory.CreateDirectory(o.PickupDirectory!);
         var path = Path.Combine(o.PickupDirectory!, $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.eml");
-        await SmtpMailer.Build(o.From ?? "boekhouding@localhost", m).WriteToAsync(path, ct);
+        await SmtpMailer.Build(o.From ?? "boekhouding@localhost", m, o.ReplyTo).WriteToAsync(path, ct);
     }
 }
 

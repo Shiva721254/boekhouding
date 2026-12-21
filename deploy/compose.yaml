@@ -38,8 +38,9 @@ services:
       Auth__MfaRequired: "true"
       Auth__OpenSignup: "false"
       Mail__From: ${MAIL_FROM:-}
+      Mail__ReplyTo: ${MAIL_REPLY_TO:-}
       Mail__SmtpHost: ${SMTP_HOST:-}
-      Mail__SmtpPort: ${SMTP_PORT:-587}
+      Mail__SmtpPort: ${SMTP_PORT:-465}
       Mail__SmtpUser: ${SMTP_USER:-}
       Mail__SmtpPassword: ${SMTP_PASSWORD:-}
     volumes:
