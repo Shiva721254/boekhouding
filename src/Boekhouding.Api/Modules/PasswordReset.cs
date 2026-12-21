@@ -7,6 +7,7 @@ namespace Boekhouding.Api.Modules;
 
 public sealed record ForgotPasswordInput(string? Email);
 public sealed record ResetPasswordInput(string? Token, string? Password);
+public sealed record ChangePasswordInput(string? CurrentPassword, string? NewPassword);
 
 /// <summary>
 /// Forgot password (owner decision 2026-12-12). The request answers the same for every address; a known address gets a
@@ -75,5 +76,35 @@ public static class PasswordReset
             await c.ExecuteAsync("delete from auth_throttle where key=@k", new { k = LoginThrottle.Account((string)r.email) }, tx);
             return (object)new { ok = true };
         });
+    }
+
+    /// <summary>
+    /// Change password while logged in. The current password is required, so a session left open on a shared computer
+    /// cannot take over the account. Wrong passwords count towards the same per-user limit as the code step.
+    /// Afterwards every other session ends and any open reset link stops working; this session stays.
+    /// </summary>
+    public static async Task<object> Change(Db db, Guid userId, string? keepSessionToken, ChangePasswordInput input, ThrottleOptions limits)
+    {
+        if ((input.NewPassword ?? "").Length is < 10 or > 200)
+            throw AppError.Invalid("Controleer de invoer.", new[] { new { path = "newPassword", message = "Wachtwoord minimaal 10 tekens" } });
+        await using var c = await db.OpenAsync();
+        var key = LoginThrottle.MfaUser(userId);
+        await LoginThrottle.EnsureAllowed(c, key);
+        var current = await c.QuerySingleAsync<string>("select password_hash from app_user where id=@userId", new { userId });
+        if (!Identity.VerifyPassword(input.CurrentPassword ?? "", current))
+        {
+            await LoginThrottle.RecordFailure(c, limits, key, limits.MfaFailureLimit);
+            throw new AppError(422, "INVALID_PASSWORD", "Je huidige wachtwoord klopt niet.");
+        }
+        if (Identity.VerifyPassword(input.NewPassword!, current))
+            throw AppError.Invalid("Controleer de invoer.", new[] { new { path = "newPassword", message = "Kies een ander wachtwoord dan je huidige" } });
+        var hash = Identity.HashPassword(input.NewPassword!);
+        await using var tx = await c.BeginTransactionAsync();
+        await c.ExecuteAsync("update app_user set password_hash=@hash where id=@userId", new { hash, userId }, tx);
+        var ended = await c.ExecuteAsync("delete from user_session where user_id=@userId and token_hash <> @keep",
+            new { userId, keep = Identity.Sha(keepSessionToken ?? "") }, tx);
+        await c.ExecuteAsync("update password_reset set used_at=now() where user_id=@userId and used_at is null; delete from mfa_challenge where user_id=@userId", new { userId }, tx);
+        await tx.CommitAsync();
+        return new { ok = true, otherSessionsEnded = ended };
     }
 }

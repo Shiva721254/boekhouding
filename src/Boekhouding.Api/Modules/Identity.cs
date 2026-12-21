@@ -36,7 +36,7 @@ public static partial class Identity
         return CryptographicOperations.FixedTimeEquals(key, Convert.FromBase64String(parts[3]));
     }
 
-    static string Sha(string s) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
+    internal static string Sha(string s) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
 
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")] private static partial Regex EmailRe();
     public static bool IsEmail(string email) => EmailRe().IsMatch(email);

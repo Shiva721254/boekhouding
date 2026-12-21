@@ -188,6 +188,8 @@ public static class Api
             await Identity.EndOtherSessions(db, me.UserId, h.Request.Cookies[SessionCookie]);
             return J(result);
         });
+        api.MapPost("/auth/password/change", async (HttpContext h, ChangePasswordInput body) =>
+            J(await PasswordReset.Change(db, Me(h).UserId, h.Request.Cookies[SessionCookie], body, limits)));
         api.MapPost("/auth/logout", H(async (HttpContext h) =>
         {
             await Identity.Logout(db, h.Request.Cookies[SessionCookie]);
