@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic camt.053.001.02 test statement. Not from a real bank or a real account. -->
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02">
+  <BkToCstmrStmt>
+    <GrpHdr><MsgId>TEST-CAMT-0001</MsgId><CreDtTm>2026-03-19T06:00:00</CreDtTm></GrpHdr>
+    <Stmt>
+      <Id>TEST-STMT-0001</Id>
+      <CreDtTm>2026-03-19T06:00:00</CreDtTm>
+      <Acct><Id><IBAN>NL00TEST0000000001</IBAN></Id><Ccy>EUR</Ccy></Acct>
+      <Bal><Tp><CdOrPrtry><Cd>PRCD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">1000.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-03-15</Dt></Dt></Bal>
+      <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">1371.50</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><Dt>2026-03-18</Dt></Dt></Bal>
+      <Ntry>
+        <Amt Ccy="EUR">484.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts>
+        <BookgDt><Dt>2026-03-16</Dt></BookgDt><ValDt><Dt>2026-03-16</Dt></ValDt>
+        <AcctSvcrRef>CAMT-REF-0001</AcctSvcrRef>
+        <BkTxCd><Domn><Cd>PMNT</Cd><Fmly><Cd>RCDT</Cd><SubFmlyCd>ESCT</SubFmlyCd></Fmly></Domn></BkTxCd>
+        <NtryDtls><TxDtls>
+          <Refs><EndToEndId>E2E-2026-0001</EndToEndId></Refs>
+          <RltdPties><Dbtr><Nm>Klant Testbedrijf B.V.</Nm></Dbtr><DbtrAcct><Id><IBAN>NL00TEST0987654321</IBAN></Id></DbtrAcct></RltdPties>
+          <RmtInf><Ustrd>Betaling factuur 2026-0001</Ustrd></RmtInf>
+        </TxDtls></NtryDtls>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="EUR">12.50</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts>
+        <BookgDt><Dt>2026-03-17</Dt></BookgDt><ValDt><Dt>2026-03-17</Dt></ValDt>
+        <AcctSvcrRef>CAMT-REF-0002</AcctSvcrRef>
+        <AddtlNtryInf>Kosten zakelijke rekening maart</AddtlNtryInf>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="EUR">100.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts>
+        <BookgDt><Dt>2026-03-18</Dt></BookgDt><ValDt><Dt>2026-03-18</Dt></ValDt>
+        <AcctSvcrRef>CAMT-REF-0003</AcctSvcrRef>
+        <AddtlNtryInf>Batch salarissen test</AddtlNtryInf>
+        <NtryDtls>
+          <TxDtls><Refs><EndToEndId>E2E-B1</EndToEndId></Refs><RltdPties><Cdtr><Nm>Medewerker Een</Nm></Cdtr></RltdPties></TxDtls>
+          <TxDtls><Refs><EndToEndId>E2E-B2</EndToEndId></Refs><RltdPties><Cdtr><Nm>Medewerker Twee</Nm></Cdtr></RltdPties></TxDtls>
+        </NtryDtls>
+      </Ntry>
+      <Ntry>
+        <Amt Ccy="EUR">50.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>PDNG</Sts>
+        <BookgDt><Dt>2026-03-19</Dt></BookgDt><ValDt><Dt>2026-03-19</Dt></ValDt>
+        <AddtlNtryInf>Nog niet geboekt</AddtlNtryInf>
+      </Ntry>
+    </Stmt>
+  </BkToCstmrStmt>
+</Document>
