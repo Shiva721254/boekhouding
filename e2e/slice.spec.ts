@@ -44,13 +44,14 @@ test('invoice → partial bank receipt → allocation → reversal, in the Dutch
   await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'afschrift.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
   await page.getByRole('button', { name: '2 regel(s) verwerken' }).click();
   await expect(page.getByRole('status')).toContainText('2 transactie(s) verwerkt');
-  const receipt = page.getByRole('row').filter({ hasText: `Deelbetaling factuur ${number}` });
+  const receipt = page.getByTestId('transacties').getByRole('row').filter({ hasText: `Deelbetaling factuur ${number}` });
   await expect(receipt).toContainText('niet gekoppeld');
 
   // 3. Allocate it to the invoice via the suggestion (which explains why it matches).
   await receipt.getByRole('button', { name: 'Koppelen' }).click();
-  await expect(page.getByText(`Factuur ${number} – Klant Testbedrijf B.V.`)).toBeVisible();
-  await expect(page.getByText('hoog')).toBeVisible();
+  const suggestion = page.locator('td .card').filter({ hasText: `Factuur ${number} – Klant Testbedrijf B.V.` });
+  await expect(suggestion).toBeVisible();
+  await expect(suggestion.getByText('hoog')).toBeVisible();
   await expect(page.getByLabel('Bedrag toewijzen')).toHaveValue('484,00');
   await page.getByRole('button', { name: 'Bevestig koppeling' }).click();
   await expect(page.getByRole('status')).toContainText(`Betaling gekoppeld aan factuur ${number}`);
@@ -119,7 +120,7 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
     `${todayNl()};-121,00;NL00TEST0444444444;Kantoorartikelen Test;Betaling factuur KA-2026-17;REF-E2E-3`].join('\r\n');
   await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'afschrift-2.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
   await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
-  const row = page.getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' });
+  const row = page.getByTestId('transacties').getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' });
   await row.getByRole('button', { name: 'Koppelen' }).click();
   await expect(page.getByText('Inkoopfactuur KA-2026-17 – Kantoorartikelen Test')).toBeVisible();
   await page.getByRole('button', { name: 'Bevestig koppeling' }).click();
@@ -139,7 +140,7 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   await page.screenshot({ path: 'docs/evidence/4-inkoopbetaling-teruggedraaid.png', fullPage: true });
   await page.getByRole('link', { name: 'Bank' }).click();
   await expect(page.getByRole('heading', { name: 'Bank', exact: true })).toBeVisible();
-  await expect(page.getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' })).toContainText('niet gekoppeld');
+  await expect(page.getByTestId('transacties').getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' })).toContainText('niet gekoppeld');
 });
 
 test('partial credit note: credit 2 of 10 hours, then the rest', async ({ page }) => {
@@ -199,7 +200,7 @@ test('refund: credit part of a paid invoice and pay the customer back', async ({
   const csv = (rows: string[]) => ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie', ...rows].join('\r\n');
   await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'in.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};1210,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling ${number};REF-E2E-R1`])) });
   await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
-  await page.getByRole('row').filter({ hasText: `Betaling ${number}` }).getByRole('button', { name: 'Koppelen' }).click();
+  await page.getByTestId('transacties').getByRole('row').filter({ hasText: `Betaling ${number}` }).getByRole('button', { name: 'Koppelen' }).click();
   // Several open invoices may match 1.210: pick the card of this invoice.
   await page.locator('td .card').filter({ hasText: `Factuur ${number} – ` }).getByRole('button', { name: 'Bevestig koppeling' }).click();
   await expect(page.getByRole('status')).toContainText('Betaling gekoppeld');
@@ -220,7 +221,7 @@ test('refund: credit part of a paid invoice and pay the customer back', async ({
   await page.getByRole('link', { name: 'Bank' }).click();
   await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'out.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};-242,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Terugbetaling ${number};REF-E2E-R2`])) });
   await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
-  await page.getByRole('row').filter({ hasText: `Terugbetaling ${number}` }).getByRole('button', { name: 'Koppelen' }).click();
+  await page.getByTestId('transacties').getByRole('row').filter({ hasText: `Terugbetaling ${number}` }).getByRole('button', { name: 'Koppelen' }).click();
   const card = page.locator('td .card').filter({ hasText: `Terugbetaling factuur ${number} – Klant Testbedrijf B.V.` });
   await expect(card).toBeVisible();
   await card.getByRole('button', { name: 'Bevestig koppeling' }).click();
@@ -292,7 +293,7 @@ test('opening balance: open items from the old system, then the opening balance 
     `${todayNl()};605,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling factuur F-OUD-117;REF-E2E-O1`].join('\r\n');
   await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'oud.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
   await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
-  const receipt = page.getByRole('row').filter({ hasText: 'Betaling factuur F-OUD-117' });
+  const receipt = page.getByTestId('transacties').getByRole('row').filter({ hasText: 'Betaling factuur F-OUD-117' });
   await receipt.getByRole('button', { name: 'Koppelen' }).click();
   const oldCard = page.locator('td .card').filter({ hasText: 'F-OUD-117' });
   await expect(page.locator('td .card').first()).toContainText('F-OUD-117'); // best match first
@@ -551,4 +552,58 @@ test('kostenplaats: add one, use it on an invoice, see the result per kostenplaa
   const row = page.getByRole('row', { name: /ASSIST Shiva Assist/ });
   await expect(row).toContainText('€ 150,00');
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/2-resultaat-per-kostenplaats.png`, fullPage: true });
+});
+
+// Bank match suggestions: after an import the Bank page proposes the open invoice for each line,
+// explains why, and books nothing until the user ticks the proposal and confirms it.
+
+test('a receipt quoting the invoice number is proposed, explained and booked only after confirming', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord').fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await expect(page.getByRole('navigation', { name: 'Hoofdmenu' })).toBeVisible();
+
+  // An invoice of €500 + 21% btw = €605.
+  await page.getByRole('link', { name: 'Facturen' }).click();
+  await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
+  await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
+  await page.getByLabel('Omschrijving').fill('Onderhoud december');
+  await page.getByLabel('Aantal').fill('1');
+  await page.getByLabel('Prijs per stuk (excl. btw)').fill('500,00');
+  await page.getByRole('button', { name: 'Concept opslaan' }).click();
+  await page.getByRole('button', { name: 'Factuur uitreiken' }).click();
+  const issued = page.getByRole('status').filter({ hasText: 'is uitgereikt en geboekt' });
+  await expect(issued).toBeVisible();
+  const number = (await issued.textContent())!.match(/Factuur (\S+) is/)![1];
+  const invoiceUrl = page.url();
+
+  // The customer pays €605 and quotes the number without dashes.
+  await page.getByRole('link', { name: 'Bank' }).click();
+  const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
+    `${todayNl()};605,00;NL00TEST0987654321;KLANT TESTBEDRIJF BV;Factuur ${number.replace(/-/g, '')};REF-E2E-SUG-1`].join('\r\n');
+  await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'voorstel.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
+  await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
+  await expect(page.getByRole('status')).toContainText('1 transactie(s) verwerkt');
+
+  const proposals = page.getByTestId('voorstellen');
+  const row = proposals.getByRole('row').filter({ hasText: `Factuur ${number.replace(/-/g, '')}` });
+  await expect(row).toContainText(`Factuur ${number} – Klant Testbedrijf B.V.`);
+  await expect(row).toContainText('hoog');
+  await row.getByText('Waarom?').click();
+  await expect(row).toContainText(`Factuurnummer ${number} staat in de omschrijving`);
+  await expect(row).toContainText('Bedrag is gelijk aan het openstaande bedrag');
+  await page.screenshot({ path: 'test-results/bank-voorstellen.png', fullPage: true });
+
+  // Nothing is booked yet.
+  const transaction = page.getByTestId('transacties').getByRole('row').filter({ hasText: `Factuur ${number.replace(/-/g, '')}` }).filter({ has: page.getByRole('button', { name: 'Koppelen' }) });
+  await expect(transaction).toContainText('niet gekoppeld');
+
+  await page.getByLabel(`Voorstel ${number} kiezen`).check();
+  await page.getByRole('button', { name: '1 geselecteerde koppeling(en) bevestigen' }).click();
+  await expect(page.getByRole('status')).toContainText('1 koppeling(en) bevestigd.');
+  await expect(page.getByTestId('transacties').getByRole('row').filter({ hasText: `Factuur ${number.replace(/-/g, '')}` }).first()).toContainText('gekoppeld');
+
+  await page.goto(invoiceUrl);
+  await expect(page.getByTestId('invoice-status')).toHaveText('betaald');
 });
