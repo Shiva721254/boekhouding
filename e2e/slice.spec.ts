@@ -37,7 +37,7 @@ test('invoice → partial bank receipt → allocation → reversal, in the Dutch
   await expect(page.getByTestId('invoice-status')).toHaveText('openstaand');
 
   // 2. Import a bank statement with a €484 receipt (plus a bank fee).
-  await page.getByRole('link', { name: 'Bank' }).click();
+  await page.getByRole('link', { name: 'Bank', exact: true }).click();
   const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
     `${todayNl()};484,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Deelbetaling factuur ${number};REF-E2E-1`,
     `${todayNl()};-12,50;NL00TEST0555555555;Bank Test;Kosten zakelijke rekening;REF-E2E-2`].join('\r\n');
@@ -61,7 +61,7 @@ test('invoice → partial bank receipt → allocation → reversal, in the Dutch
   await expect(page.getByTestId('invoice-outstanding')).toContainText('726,00');
   await expect(page.getByTestId('invoice-status')).toHaveText('deels betaald');
   await page.screenshot({ path: 'docs/evidence/1-na-koppeling-726.png', fullPage: true });
-  await page.getByRole('link', { name: 'Overzicht' }).click();
+  await page.getByRole('link', { name: 'Overzicht', exact: true }).click();
   await expect(page.getByTestId('kpi-outstanding')).toContainText('726,00');
 
   // 4. Reverse the allocation with a reason: back to €1.210, the statement row stays.
@@ -76,7 +76,7 @@ test('invoice → partial bank receipt → allocation → reversal, in the Dutch
   await expect(page.getByText('teruggedraaid: Verkeerde factuur gekozen')).toBeVisible();
   await page.screenshot({ path: 'docs/evidence/2-na-terugdraaien-1210.png', fullPage: true });
 
-  await page.getByRole('link', { name: 'Bank' }).click();
+  await page.getByRole('link', { name: 'Bank', exact: true }).click();
   await expect(receipt).toContainText('484,00');
   await expect(receipt).toContainText('niet gekoppeld');
   await page.screenshot({ path: 'docs/evidence/3-bankregel-behouden.png', fullPage: true });
@@ -115,7 +115,7 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   await expect(page.getByTestId('bill-outstanding-KA-2026-17')).toContainText('121,00');
 
   // 2. Import the outgoing payment and link it via the suggestion.
-  await page.getByRole('link', { name: 'Bank' }).click();
+  await page.getByRole('link', { name: 'Bank', exact: true }).click();
   const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
     `${todayNl()};-121,00;NL00TEST0444444444;Kantoorartikelen Test;Betaling factuur KA-2026-17;REF-E2E-3`].join('\r\n');
   await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'afschrift-2.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
@@ -138,7 +138,7 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   await expect(page.getByTestId('bill-outstanding-KA-2026-17')).toContainText('121,00');
   await expect(page.getByText('teruggedraaid: Verkeerde inkoopfactuur')).toBeVisible();
   await page.screenshot({ path: 'docs/evidence/4-inkoopbetaling-teruggedraaid.png', fullPage: true });
-  await page.getByRole('link', { name: 'Bank' }).click();
+  await page.getByRole('link', { name: 'Bank', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Bank', exact: true })).toBeVisible();
   await expect(page.getByTestId('transacties').getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' })).toContainText('niet gekoppeld');
 });
@@ -196,7 +196,7 @@ test('refund: credit part of a paid invoice and pay the customer back', async ({
   const invoiceUrl = page.url();
 
   // The customer pays in full.
-  await page.getByRole('link', { name: 'Bank' }).click();
+  await page.getByRole('link', { name: 'Bank', exact: true }).click();
   const csv = (rows: string[]) => ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie', ...rows].join('\r\n');
   await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'in.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};1210,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling ${number};REF-E2E-R1`])) });
   await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
@@ -218,7 +218,7 @@ test('refund: credit part of a paid invoice and pay the customer back', async ({
   await expect(page.getByTestId('to-refund')).toContainText('242,00');
 
   // Pay it back and link the outgoing payment.
-  await page.getByRole('link', { name: 'Bank' }).click();
+  await page.getByRole('link', { name: 'Bank', exact: true }).click();
   await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'out.csv', mimeType: 'text/csv', buffer: Buffer.from(csv([`${todayNl()};-242,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Terugbetaling ${number};REF-E2E-R2`])) });
   await page.getByRole('button', { name: '1 regel(s) verwerken' }).click();
   await page.getByTestId('transacties').getByRole('row').filter({ hasText: `Terugbetaling ${number}` }).getByRole('button', { name: 'Koppelen' }).click();
@@ -288,7 +288,7 @@ test('opening balance: open items from the old system, then the opening balance 
   await expect(page.getByTestId('opening-complete')).toHaveText('sluit');
 
   // The old invoice is paid through the bank like any other.
-  await page.getByRole('link', { name: 'Bank' }).click();
+  await page.getByRole('link', { name: 'Bank', exact: true }).click();
   const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
     `${todayNl()};605,00;NL00TEST0987654321;Klant Testbedrijf B.V.;Betaling factuur F-OUD-117;REF-E2E-O1`].join('\r\n');
   await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'oud.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });
@@ -579,7 +579,7 @@ test('a receipt quoting the invoice number is proposed, explained and booked onl
   const invoiceUrl = page.url();
 
   // The customer pays €605 and quotes the number without dashes.
-  await page.getByRole('link', { name: 'Bank' }).click();
+  await page.getByRole('link', { name: 'Bank', exact: true }).click();
   const csv = ['Datum;Bedrag;Tegenrekening;Naam tegenpartij;Omschrijving;Referentie',
     `${todayNl()};605,00;NL00TEST0987654321;KLANT TESTBEDRIJF BV;Factuur ${number.replace(/-/g, '')};REF-E2E-SUG-1`].join('\r\n');
   await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles({ name: 'voorstel.csv', mimeType: 'text/csv', buffer: Buffer.from(csv, 'utf8') });

@@ -32,7 +32,7 @@ for host in "$DOMAIN" "www.$DOMAIN"; do check "$host" ahostsv4 A; check "$host" 
 
 echo
 if [ "$fail" = 0 ]; then
-  echo "DNS is ready. Start the app: cd /opt/boekhouding && docker compose -f deploy/compose.yaml up -d --build"
+  echo "DNS is ready. Start the app: cd /opt/boekhouding/deploy && docker compose up -d --build"
 else
   echo "DNS is not ready yet. Fix the records above in the registrar's DNS settings and try again later"
   echo "(changes can take up to 24 hours). Server addresses: $(echo $mine)"

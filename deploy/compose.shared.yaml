@@ -1,0 +1,36 @@
+# Overlay for a server that ALREADY runs its own reverse proxy (Caddy) for other sites, such as the owner's STRATO VPS
+# with the Shiva Computers websites. Used together with compose.yaml through deploy/.env:
+#   COMPOSE_FILE=compose.yaml:compose.shared.yaml
+# What changes compared to compose.yaml (see docs/DEPLOY.md, "Shared server"):
+# - no own Caddy: the existing Caddy reaches the app over one shared Docker network, `boekhouding-edge`
+#   (create it once: deploy/setup-shared.sh). That network holds only the app and that Caddy.
+# - the database stays on the `internal` network: no other container on the server has a route to it.
+# - memory and CPU limits, so a peak in Boekhouding cannot freeze the websites, and the other way round.
+services:
+  caddy:
+    # Switched off: the server's existing Caddy takes this role. (Only started with --profile own-caddy.)
+    profiles: [own-caddy]
+
+  app:
+    mem_limit: ${APP_MEM_LIMIT:-1g}
+    cpus: ${APP_CPUS:-1.0}
+    pids_limit: 512
+    environment:
+      # Only addresses on boekhouding-edge (the shared Caddy) may set X-Forwarded-For.
+      ReverseProxy__KnownProxies: ${EDGE_SUBNET:-10.89.0.0/24}
+    networks:
+      internal: {}
+      edge:
+        # The name the existing Caddy uses: reverse_proxy boekhouding-app:8080
+        aliases: [boekhouding-app]
+
+  db:
+    mem_limit: ${DB_MEM_LIMIT:-768m}
+    cpus: ${DB_CPUS:-1.0}
+    pids_limit: 512
+
+networks:
+  edge:
+    name: boekhouding-edge
+    external: true
+    ipam: !reset {}

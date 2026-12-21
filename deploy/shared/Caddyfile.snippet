@@ -1,0 +1,23 @@
+# Site blocks for Boekhouding, to ADD to the Caddyfile of a server's existing Caddy (shared-server mode,
+# docs/DEPLOY.md "Shared server"). That Caddy must also be on the Docker network `boekhouding-edge`.
+# Same behaviour as deploy/Caddyfile on an own server: HTTPS with an automatic certificate, www -> bare domain,
+# no query strings or cookies in the access log. Reload Caddy after adding (no restart needed for the other sites):
+#   docker exec <caddy-container> caddy reload --config /etc/caddy/Caddyfile
+
+shivaboekhouding.nl {
+	encode zstd gzip
+	reverse_proxy boekhouding-app:8080
+	log {
+		output stdout
+		format filter {
+			request>uri query {
+				delete *
+			}
+			request>headers>Cookie delete
+		}
+	}
+}
+
+www.shivaboekhouding.nl {
+	redir https://shivaboekhouding.nl{uri} permanent
+}
