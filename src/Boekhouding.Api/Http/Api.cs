@@ -220,6 +220,7 @@ public static class Api
         ws.MapGet("/members", H(async (HttpContext h) => J(await Identity.ListMembers(C(h)))));
         ws.MapPost("/members", async (HttpContext h, MemberInput b) => J(await Identity.Grant(C(h), b.Email, b.Role)));
         ws.MapDelete("/members/{userId:guid}", async (HttpContext h, Guid userId) => J(await Identity.Revoke(C(h), userId)));
+        ws.MapPost("/members/{userId:guid}/mfa-reset", async (HttpContext h, Guid userId, ReasonInput b) => J(await Identity.ResetMemberMfa(C(h), userId, b.Reason)));
         ws.MapGet("/invitations", H(async (HttpContext h) => J(await Invitations.List(C(h)))));
         ws.MapPost("/invitations", async (HttpContext h, InvitationInput b) => J(await Invitations.InviteMember(C(h), b), 201));
         ws.MapDelete("/invitations/{id:guid}", async (HttpContext h, Guid id) => J(await Invitations.Withdraw(C(h), id)));
@@ -311,6 +312,7 @@ public static class Api
 
 public sealed record LoginInput(string? Email, string? Password);
 public sealed record MemberInput(string? Email, string? Role);
+public sealed record ReasonInput(string? Reason);
 public sealed record YearInput(int Year);
 public sealed record PeriodStatusInput(string? Status, string? Reason);
 public sealed record ExportInput(string? From, string? To);

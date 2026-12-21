@@ -39,6 +39,17 @@ async function withdraw(id: string) {
   try { await api('DELETE', `/invitations/${id}`); inviteLink.value = ''; msg.value = { kind: 'ok', text: 'Uitnodiging ingetrokken.' }; await loadInvitations(); }
   catch (e) { fail(e); }
 }
+const mfaReset = ref<{ id: string; name: string } | null>(null);
+const mfaReason = ref('');
+async function resetMfa() {
+  if (!mfaReset.value) return;
+  try {
+    await api('POST', `/members/${mfaReset.value.id}/mfa-reset`, { reason: mfaReason.value });
+    msg.value = { kind: 'ok', text: `Inloggen in twee stappen van ${mfaReset.value.name} is gereset. Bij de volgende keer inloggen stelt diegene een nieuwe authenticator-app in.` };
+    mfaReset.value = null; mfaReason.value = '';
+    members.value = await api('GET', '/members');
+  } catch (e) { fail(e); }
+}
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
 async function load() {
@@ -176,7 +187,16 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
     </form>
   </div>
   <div class="card table-wrap"><h2>Toegang</h2>
-    <table><tbody><tr v-for="m in members" :key="m.id"><td>{{ m.display_name }}</td><td>{{ m.email }}</td><td>{{ roleNl[m.role] ?? m.role }}</td></tr></tbody></table>
+    <table><tbody><tr v-for="m in members" :key="m.id"><td>{{ m.display_name }}</td><td>{{ m.email }}</td><td>{{ roleNl[m.role] ?? m.role }}</td>
+      <td><span :class="['badge', m.mfa_enabled ? 'ok' : 'warn']">twee stappen {{ m.mfa_enabled ? 'aan' : 'uit' }}</span></td>
+      <td><button v-if="session.role === 'owner' && m.role !== 'owner' && m.mfa_enabled" class="secondary" @click="mfaReset = { id: m.id, name: m.display_name }; mfaReason = ''">Twee stappen resetten</button></td></tr></tbody></table>
+    <form v-if="mfaReset" class="card" data-testid="mfa-reset" @submit.prevent="resetMfa">
+      <h3>Inloggen in twee stappen resetten voor {{ mfaReset.name }}</h3>
+      <p class="hint">Alleen doen als je zeker weet dat je met deze persoon zelf spreekt (bijvoorbeeld telefonisch), en die telefoon en herstelcodes kwijt is.
+        Diegene wordt overal uitgelogd, houdt het wachtwoord en stelt daarna een nieuwe authenticator-app in. De reden komt in het logboek.</p>
+      <div class="field"><label for="mfa-reason">Reden</label><input id="mfa-reason" v-model="mfaReason" required minlength="5" maxlength="500" /></div>
+      <div class="row"><button type="submit" class="danger shrink">Resetten</button><button type="button" class="secondary shrink" @click="mfaReset = null">Annuleren</button></div>
+    </form>
     <template v-if="session.role === 'owner'">
       <h3>Iemand uitnodigen</h3>
       <form class="row" @submit.prevent="invite">
