@@ -1,0 +1,48 @@
+{
+  "_comment": "Booking bank lines without an invoice or bill. Derived by hand BEFORE implementation. Importing a line posts 1000 against 1090 Kruisposten; a booking moves it from 1090 to the chosen account, so 1090 returns to zero. No VAT is posted: a cost with VAT is a purchase bill. Do not regenerate from code output.",
+  "invoice": { "quantity": "10", "unitPrice": "100.00", "gross": "1210.00" },
+  "rows": {
+    "fee":     "16-03-2026;-12,50;NL00TEST0555555555;Bank Test;Kosten zakelijke rekening;REF-B-FEE",
+    "private": "17-03-2026;-500,00;NL00TEST0666666666;Eigenaar;Prive-opname;REF-B-PRIVATE",
+    "vat":     "18-03-2026;-189,00;NL00TEST0777777777;Belastingdienst;Btw eerste kwartaal;REF-B-VAT",
+    "feeBack": "19-03-2026;2,50;NL00TEST0555555555;Bank Test;Correctie kosten;REF-B-BACK",
+    "split":   "20-03-2026;-100,00;NL00TEST0888888888;Pas Test;Reis en papier;REF-B-SPLIT"
+  },
+  "bookings": [
+    { "row": "fee",     "account": "4900", "amount": "12.50",  "remaining": "0.00",  "lines": "fee" },
+    { "row": "private", "account": "0510", "amount": "500.00", "remaining": "0.00",  "lines": "private" },
+    { "row": "vat",     "account": "1830", "amount": "189.00", "remaining": "0.00",  "lines": "vat" },
+    { "row": "feeBack", "account": "4900", "amount": "2.50",   "remaining": "0.00",  "lines": "feeBack" },
+    { "row": "split",   "account": "4600", "amount": "60.00",  "remaining": "40.00", "lines": "splitTravel" },
+    { "row": "split",   "account": "4500", "amount": "40.00",  "remaining": "0.00",  "lines": "splitOffice" }
+  ],
+  "journals": {
+    "fee":         [["1090", "0.00", "12.50"], ["4900", "12.50", "0.00"]],
+    "private":     [["0510", "500.00", "0.00"], ["1090", "0.00", "500.00"]],
+    "vat":         [["1090", "0.00", "189.00"], ["1830", "189.00", "0.00"]],
+    "feeBack":     [["1090", "2.50", "0.00"], ["4900", "0.00", "2.50"]],
+    "splitTravel": [["1090", "0.00", "60.00"], ["4600", "60.00", "0.00"]],
+    "splitOffice": [["1090", "0.00", "40.00"], ["4500", "40.00", "0.00"]],
+    "feeReversal": [["1090", "12.50", "0.00"], ["4900", "0.00", "12.50"]]
+  },
+  "afterBookings": {
+    "_derivation": "bank -12.50 -500 -189 +2.50 -100 = -799; costs 12.50 -2.50 +60 +40 = 110; result 1000 - 110 = 890; assets 1210 - 799 = 411; liabilities 210 - 189 = 21; equity -500 + 890 = 390; 21 + 390 = 411",
+    "balances": { "1000": "-799.00", "1090": "0.00", "0510": "500.00", "1830": "189.00", "4900": "10.00", "4600": "60.00", "4500": "40.00" },
+    "balanceSheet20260331": { "assets": "411.00", "liabilities": "21.00", "equityIncludingResult": "390.00" },
+    "vatMarch1a": { "base": "1000.00", "vat": "210.00" }
+  },
+  "afterFeeReversal": { "balances": { "1000": "-799.00", "1090": "12.50", "4900": "-2.50" }, "itemState": "unmatched" },
+  "refusedAccounts": ["1000", "1090", "1300", "1600", "1810", "1820", "8000", "0500", "0900", "0990"],
+  "yearEnd2025": { "row": "30-12-2025;-12,50;NL00TEST0555555555;Bank Test;Kosten zakelijke rekening;REF-B-YE", "blocker": "BANK_ITEMS_OPEN", "result": "-12.50" },
+  "retention": {
+    "_derivation": "both lines are of 2025. 4900 keeps 7 years: erased from 2025+7+1 = 1 Jan 2033. 4100 is marked as real estate, 10 years: from 1 Jan 2036.",
+    "standardRow":   "10-04-2025;-12,50;NL00TEST0555555555;Bank Test;Kosten zakelijke rekening;REF-B-R7",
+    "realEstateRow": "11-04-2025;-200,00;NL00TEST0999999999;Verhuurder Test;Servicekosten pand;REF-B-R10",
+    "runs": [
+      { "today": "2032-12-31", "bankItems": 0 },
+      { "today": "2033-01-01", "bankItems": 1 },
+      { "today": "2035-12-31", "bankItems": 0 },
+      { "today": "2036-01-01", "bankItems": 1 }
+    ]
+  }
+}

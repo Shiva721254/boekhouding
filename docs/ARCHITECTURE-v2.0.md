@@ -98,6 +98,9 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Reverse bill payment | 1090 Kruisposten | 1600 Crediteuren (`reverses_entry_id` links back) |
 | Refund to customer (outgoing bank row, after a credit note on a paid invoice) | 1300 Debiteuren | 1090 Kruisposten |
 | Reverse refund | 1090 Kruisposten | 1300 Debiteuren (`reverses_entry_id` links back) |
+| Book bank line without invoice, paid (fee, private withdrawal, VAT paid) | chosen account: expense, 0510 Privé or 1830 Btw-afdracht | 1090 Kruisposten |
+| Book bank line without invoice, received (fee refunded, private deposit, VAT received) | 1090 Kruisposten | chosen account |
+| Reverse such a booking | mirror of the booking, same kostenplaats (`reverses_entry_id`) | |
 | Post purchase bill | expense (4xxx), 1820 Voorbelasting | 1600 Crediteuren |
 | Opening open item, customer (from the old system, no VAT) | 1300 Debiteuren | 0990 Tussenrekening beginbalans |
 | Opening open item, supplier (no VAT) | 0990 Tussenrekening beginbalans | 1600 Crediteuren |
@@ -105,6 +108,8 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Year-end close (last day of the year; ignored by the P&L report) | each revenue account; 0900 if a loss | each expense account; 0900 Resultaat lopend boekjaar if a profit |
 | Reopen a closed year (owner, with reason) | mirror of the closing entry (`reverses_entry_id`) | |
 | Credit note (whole or partial) | mirror of the credited lines (negative quantities, original price, VAT code and rounding) | |
+
+**Bank lines without an invoice (migration 019).** `POST /bank-bookings` moves (part of) a bank line from 1090 to an account. Allowed: expense accounts, 0510 and 1830. Refused (409 `ACCOUNT_NOT_ALLOWED`): control accounts, which have their own posting paths, and revenue, which needs an invoice with VAT facts. No VAT is posted; a cost with VAT is entered as a purchase bill. VAT paid to the Belastingdienst goes to 1830 and not to 1810/1820, because those two are reconciled with the VAT overview per period; on the balance sheet the three accounts together show what is still owed. Clearing 1810/1820 against 1830 after a filed return is not built (it depends on D-VAT-3).
 
 **Kostenplaatsen (migration 016).** One workspace is one ledger and one VAT return. Projects are kostenplaatsen: a label on revenue (8xxx) and expense (4xxx) lines only. An invoice posts revenue per VAT group *and* kostenplaats (the group base is the sum of line nets, so the split is exact and the VAT is unchanged). A bill posts its expense line on the chosen kostenplaats. A document line without one gets the workspace default (`ALG Algemeen` on signup and on upgrade). A credit note copies the kostenplaatsen of the original lines. Lines posted before 016 have none and show as "zonder kostenplaats" in `GET /reports/profit-and-loss-by-cost-centre`.
 
@@ -130,10 +135,11 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | No posting into a closed or locked period | Period trigger, and `FOR SHARE` on the period row during posting | `Closed_periods_block_…` |
 | Periods do not overlap | `btree_gist` exclusion constraint | schema |
 | Allocations and bill payments cannot be edited or deleted (only reversed once) | `allocation_guard` / `bill_payment_guard` triggers (migration 004) | `Database_refuses_changes_to_payments_and_allocations` |
+| The same for bookings without an invoice | `bank_booking_guard` trigger (migration 019) | `Competing_bookings_retries_…` |
 | Allocations ≤ bank amount, ≤ invoice outstanding | `check allocated_total ≤ |amount|`, and row locks (bank item first, then invoices by id) | both `Competing_allocations_…` tests |
 | Gapless invoice numbers | `number_series … FOR UPDATE`, number assigned inside the posting transaction | `Parallel_issuance_…` (15 concurrent) |
 | Tenant isolation | `workspace_id` in every query, and the route filter returns 404 | `Another_workspace_cannot_…` |
-| Tenant isolation, second layer | Row-level security (migration 011): workspace requests run as role `boekhouding_app` with `app.workspace_id` set (`Db.ForWorkspace`); the `workspace_isolation` policy on all tenant tables (23 since migration 016) hides and refuses other workspaces' rows | `RowLevelSecurityTests` (queries without a workspace filter; a schema guard that fails when a new tenant table lacks RLS; a check that API requests really run as the role) |
+| Tenant isolation, second layer | Row-level security (migration 011): workspace requests run as role `boekhouding_app` with `app.workspace_id` set (`Db.ForWorkspace`); the `workspace_isolation` policy on all tenant tables (24 since migration 019) hides and refuses other workspaces' rows | `RowLevelSecurityTests` (queries without a workspace filter; a schema guard that fails when a new tenant table lacks RLS; a check that API requests really run as the role) |
 | Every revenue/expense line has a kostenplaats; balance-sheet lines never have one | `check_line_cost_centre` trigger (P0004), composite FK to `cost_centre`; the default kostenplaats cannot be deactivated (P0005); cost centres are never deleted | `Database_requires_a_cost_centre_…`, `Cost_centre_rules_…` |
 
 ## 6. Operations

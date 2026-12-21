@@ -25,17 +25,21 @@ public class OperationsTests
             ws = await c.QuerySingleAsync<Guid>(
                 "insert into workspace (name, legal_name, address_line, postal_code, city, kvk_number, vat_number) values ('Oud','Oud','Weg 1','1000 AA','Delft','11112222','NL000011112B01') returning id", transaction: tx);
             await c.ExecuteAsync("insert into membership (workspace_id, user_id, role) values (@ws,@user,'owner')", new { ws, user }, tx);
-            foreach (var a in Ledger.DefaultChart)
+            foreach (var a in Ledger.DefaultChart.Where(a => a.Code != "1830")) // 1830 came with migration 019
                 await c.ExecuteAsync("insert into account (workspace_id, code, name, type, system_role) values (@ws,@Code,@Name,@Type,@Role)", new { ws, a.Code, a.Name, a.Type, a.Role }, tx);
             await Ledger.CreateFiscalYear(c, tx, ws, 2026);
             await c.ExecuteAsync("insert into number_series (workspace_id, kind, prefix) values (@ws,'sales','2026-')", new { ws }, tx);
             await c.ExecuteAsync("insert into party (workspace_id, kind, name, address_line, city) values (@ws,'customer','Oude Klant','Weg 1','Delft')", new { ws }, tx);
             await tx.CommitAsync();
         }
-        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql", "006_refund.sql", "007_opening_items.sql", "008_year_end_close.sql", "009_mfa.sql", "010_login_throttle.sql", "011_row_level_security.sql", "012_background_jobs.sql", "013_retention.sql", "014_invitations.sql", "015_password_reset.sql", "016_cost_centres.sql", "017_invitation_token_policy.sql", "018_workspace_logo.sql"], await db.MigrateAsync());
+        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql", "006_refund.sql", "007_opening_items.sql", "008_year_end_close.sql", "009_mfa.sql", "010_login_throttle.sql", "011_row_level_security.sql", "012_background_jobs.sql", "013_retention.sql", "014_invitations.sql", "015_password_reset.sql", "016_cost_centres.sql", "017_invitation_token_policy.sql", "018_workspace_logo.sql", "019_bank_booking.sql"], await db.MigrateAsync());
         Assert.Empty(await db.MigrateAsync()); // idempotent
         await using (var c = await TestDb.OpenAdmin().OpenAsync())
+        {
             Assert.Equal(30, await c.ExecuteScalarAsync<int>("select payment_terms_days from party where workspace_id=@ws", new { ws }));
+            Assert.Equal("vat_settlement", await c.ExecuteScalarAsync<string>("select system_role from account where workspace_id=@ws and code='1830'", new { ws }));
+            Assert.True(await c.ExecuteScalarAsync<bool>("select relforcerowsecurity from pg_class where oid='account'::regclass")); // lifted for the insert only
+        }
         await using var f = new AppFactory();
         var client = await Client.Login(f, "oud@voorbeeld.test", ws.ToString());
         var cust = (await client.Get("/customers")).S("0.id");

@@ -157,8 +157,16 @@ public static class Banking
               from bank_item where workspace_id=@ws and (@ba::uuid is null or bank_account_id=@ba)
              order by booking_date desc, row_no
             """, new { ws = ctx.WorkspaceId, ba = bankAccountId }));
+        var bookings = Rows.Many(await c.QueryAsync(
+            """
+            select b.id, b.bank_item_id, b.amount, b.description, b.journal_entry_id, b.reversed_at, b.reversal_reason, a.code as account_code, a.name as account_name, cc.code as cost_centre
+              from bank_booking b join account a on a.workspace_id=b.workspace_id and a.id=b.account_id
+              left join cost_centre cc on cc.workspace_id=b.workspace_id and cc.id=b.cost_centre_id
+             where b.workspace_id=@ws order by b.created_at
+            """, new { ws = ctx.WorkspaceId })).ToLookup(b => (Guid)b["bank_item_id"]!);
         foreach (var r in rows)
         {
+            r["bookings"] = bookings[(Guid)r["id"]!].ToList();
             var abs = Math.Abs((decimal)r["amount"]!);
             var alloc = (decimal)r["allocated_total"]!;
             r["unallocated"] = Money.Str(abs - alloc);

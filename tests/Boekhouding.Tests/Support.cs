@@ -209,6 +209,7 @@ public static class Fixture
 {
     public static readonly JsonNode Slice = Load("slice.expected.json");
     public static readonly JsonNode BillPayment = Load("bill-payment.expected.json");
+    public static readonly JsonNode BankBooking = Load("bank-booking.expected.json");
     public static readonly JsonNode PartialCredit = Load("partial-credit.expected.json");
     public static readonly JsonNode Refund = Load("refund.expected.json");
     public static readonly JsonNode OpeningItems = Load("opening-items.expected.json");
