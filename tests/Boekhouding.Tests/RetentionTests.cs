@@ -11,7 +11,9 @@ public class RetentionTests : IAsyncLifetime
 {
     AppFactory f = null!;
     NpgsqlDataSource source = null!;
-    Db root = null!;
+    Db root = null!;   // the app's own login, as the job runner uses it
+    NpgsqlDataSource adminSource = null!;
+    Db admin = null!;  // the tests' look behind the app
 
     public async Task InitializeAsync()
     {
@@ -19,14 +21,16 @@ public class RetentionTests : IAsyncLifetime
         f = new AppFactory();
         source = new NpgsqlDataSourceBuilder(TestDb.ConnString).Build();
         root = new Db(source);
+        adminSource = new NpgsqlDataSourceBuilder(TestDb.AdminConnString).Build();
+        admin = new Db(adminSource);
     }
-    public async Task DisposeAsync() { await f.DisposeAsync(); await source.DisposeAsync(); }
+    public async Task DisposeAsync() { await f.DisposeAsync(); await source.DisposeAsync(); await adminSource.DisposeAsync(); }
 
     static readonly JsonNode X = Fixture.Retention;
     static string F(string path) => Fixture.S(path, X);
     static Dictionary<string, object?> Year2025 => new() { ["fiscalYear"] = 2025 };
 
-    async Task<T> Scalar<T>(string sql, object? args = null) { await using var c = await root.OpenAsync(); return (await c.ExecuteScalarAsync<T>(sql, args))!; }
+    async Task<T> Scalar<T>(string sql, object? args = null) { await using var c = await admin.OpenAsync(); return (await c.ExecuteScalarAsync<T>(sql, args))!; }
 
     sealed record Ids(string InvoiceA, string InvoiceB, string BillC, string CustomerA, string CustomerB, string SupplierC, string BankA, string BankB, string BankC);
 
@@ -128,7 +132,7 @@ public class RetentionTests : IAsyncLifetime
 
     async Task<(string, string, string, string)> Row4(string sql, string id)
     {
-        await using var cn = await root.OpenAsync();
+        await using var cn = await admin.OpenAsync();
         var r = await cn.QuerySingleAsync(sql, new { id });
         var v = ((IDictionary<string, object>)r).Values.Select(x => (string)x).ToArray();
         return (v[0], v[1], v[2], v[3]);
@@ -138,7 +142,7 @@ public class RetentionTests : IAsyncLifetime
     public async Task Api_role_cannot_use_the_erasure_path()
     {
         var (c, ids) = await Scenario("retsec");
-        await using var cn = await root.OpenAsync();
+        await using var cn = await admin.OpenAsync();
         await using var tx = await cn.BeginTransactionAsync();
         // An API request runs as boekhouding_app; even with the flag set by hand, the triggers refuse.
         await cn.ExecuteAsync("set local role boekhouding_app; select set_config('app.workspace_id', @ws, true), set_config('boekhouding.retention_erase', 'on', true)", new { ws = c.WorkspaceId }, tx);

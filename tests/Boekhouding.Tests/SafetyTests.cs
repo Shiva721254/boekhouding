@@ -15,7 +15,7 @@ public class SafetyTests : IAsyncLifetime
         new { customerId = cust, invoiceDate = date, supplyDate = date, lines = new[] { new { description = "x", quantity = "1", unitPrice = price, vatCode = code } } };
     static async Task<int> Count(string sql, object? p = null)
     {
-        await using var c = new NpgsqlConnection(TestDb.ConnString); await c.OpenAsync();
+        await using var c = new NpgsqlConnection(TestDb.AdminConnString); await c.OpenAsync();
         return (int)(long)(await Dapper.SqlMapper.ExecuteScalarAsync(c, sql, p))!;
     }
 
@@ -237,7 +237,7 @@ public class SafetyTests : IAsyncLifetime
     {
         var c = await Client.NewOwner(f);
         var inv = await c.IssuedInvoice(await c.Customer());
-        await using var conn = new NpgsqlConnection(TestDb.ConnString);
+        await using var conn = new NpgsqlConnection(TestDb.AdminConnString);
         await conn.OpenAsync();
         async Task Refused(string sql, string pattern)
         {

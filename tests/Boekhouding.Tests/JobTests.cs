@@ -10,7 +10,9 @@ public class JobTests : IAsyncLifetime
 {
     AppFactory f = null!;
     NpgsqlDataSource source = null!;
-    Db root = null!;
+    Db root = null!;   // the app's own login, as the job runner uses it
+    NpgsqlDataSource adminSource = null!;
+    Db admin = null!;  // the tests' look behind the app
     static readonly JobOptions Options = new();
 
     public async Task InitializeAsync()
@@ -19,11 +21,13 @@ public class JobTests : IAsyncLifetime
         f = new AppFactory();
         source = new NpgsqlDataSourceBuilder(TestDb.ConnString).Build();
         root = new Db(source);
+        adminSource = new NpgsqlDataSourceBuilder(TestDb.AdminConnString).Build();
+        admin = new Db(adminSource);
     }
-    public async Task DisposeAsync() { await f.DisposeAsync(); await source.DisposeAsync(); }
+    public async Task DisposeAsync() { await f.DisposeAsync(); await source.DisposeAsync(); await adminSource.DisposeAsync(); }
 
-    async Task Sql(string sql, object? args = null) { await using var c = await root.OpenAsync(); await c.ExecuteAsync(sql, args); }
-    async Task<T> Scalar<T>(string sql, object? args = null) { await using var c = await root.OpenAsync(); return (await c.ExecuteScalarAsync<T>(sql, args))!; }
+    async Task Sql(string sql, object? args = null) { await using var c = await admin.OpenAsync(); await c.ExecuteAsync(sql, args); }
+    async Task<T> Scalar<T>(string sql, object? args = null) { await using var c = await admin.OpenAsync(); return (await c.ExecuteScalarAsync<T>(sql, args))!; }
 
     /// <summary>Simulates a PDF that failed at issue time (and optionally a broken snapshot), bypassing the freeze trigger as superuser.</summary>
     async Task BreakPdf(string invoiceId, bool breakSnapshot = false) => await Sql(
@@ -103,7 +107,7 @@ public class JobTests : IAsyncLifetime
         Assert.Equal(200, (await c.Get("/customers")).Code); // the live session still works
     }
 
-    async Task<string[]> QueryList(string sql) { await using var c = await root.OpenAsync(); return (await c.QueryAsync<string>(sql)).ToArray(); }
+    async Task<string[]> QueryList(string sql) { await using var c = await admin.OpenAsync(); return (await c.QueryAsync<string>(sql)).ToArray(); }
 
     [Fact]
     public async Task Only_one_instance_runs_a_job_at_a_time()

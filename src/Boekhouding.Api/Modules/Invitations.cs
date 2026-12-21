@@ -99,6 +99,11 @@ public static class Invitations
     {
         var h = Sha(token ?? "");
         var lockClause = forUpdate ? " for update of i" : "";
+        // Row-level security: the token reveals its own invitation only (policy invitation_by_token, migration 017);
+        // from then on the connection acts for that invitation's workspace, which also allows the lock and the updates.
+        await c.ExecuteAsync("select set_config('app.invitation_token_hash', @h, @local)", new { h, local = tx is not null }, tx);
+        var ws = await c.QuerySingleOrDefaultAsync<Guid?>("select workspace_id from invitation where token_hash=@h", new { h }, tx);
+        if (ws is { } w) await Db.ScopeAsync(c, tx, w);
         var m = await c.QuerySingleOrDefaultAsync(
             $"""
             select i.id, i.email, i.role, i.workspace_id, w.name as workspace_name, i.expires_at, i.accepted_at is not null as accepted, i.withdrawn_at is not null as withdrawn

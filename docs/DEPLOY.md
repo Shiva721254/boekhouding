@@ -64,7 +64,9 @@ Database migrations run automatically when the app starts. Take a backup first (
 `deploy/initdb/01-roles.sh` creates, on the first start of the database volume:
 
 - `boekhouding_app` – no login; every workspace request switches to it, and row-level security limits it to one workspace.
-- `boekhouding` – the app's login: **not** a superuser, owns the database, member of `boekhouding_app`, and has `BYPASSRLS` so that sign-up, invitations, migrations and background jobs can write rows before a workspace is chosen. Row-level security is checked against the role after `SET ROLE`, so workspace requests stay isolated.
+- `boekhouding` – the app's login: **not** a superuser, owns the database, member of `boekhouding_app`, and has **no** `BYPASSRLS`: row-level security applies to it as well. Until the code chooses a workspace it sees no workspace rows, so a forgotten workspace filter fails closed. Sign-up, invitations, the seed and background jobs choose the workspace they work on themselves; workspace requests switch to `boekhouding_app`. Backups run as `postgres`, because `pg_dump` must see every workspace.
+
+A database created before 2026-12-21 still has `BYPASSRLS` on this role. Remove it once, after updating the app: `docker compose -f deploy/compose.yaml exec db psql -U postgres -c "alter role boekhouding nobypassrls"`.
 
 CI runs the whole test suite a second time as such a role.
 
