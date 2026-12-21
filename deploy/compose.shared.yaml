@@ -12,7 +12,7 @@ services:
     profiles: [own-caddy]
 
   app:
-    mem_limit: ${APP_MEM_LIMIT:-1g}
+    mem_limit: ${APP_MEM_LIMIT:-768m}
     cpus: ${APP_CPUS:-1.0}
     pids_limit: 512
     environment:
@@ -25,7 +25,7 @@ services:
         aliases: [boekhouding-app]
 
   db:
-    mem_limit: ${DB_MEM_LIMIT:-768m}
+    mem_limit: ${DB_MEM_LIMIT:-512m}
     cpus: ${DB_CPUS:-1.0}
     pids_limit: 512
 
