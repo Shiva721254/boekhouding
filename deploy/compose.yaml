@@ -2,6 +2,14 @@
 # Secrets come from deploy/.env on the server (never committed). Start: docker compose -f deploy/compose.yaml up -d --build
 name: boekhouding
 
+# Docker keeps container logs without limit by default; this caps each container at 5 x 10 MB.
+x-logging: &logging
+  driver: local
+  options: { max-size: 10m, max-file: "5" }
+
+# WARNING: never add `ports:` to the db service. Docker writes its own firewall rules, so a published port is
+# reachable from the internet even though `ufw status` shows it as closed.
+
 services:
   db:
     image: postgres:16
@@ -13,6 +21,7 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./initdb:/docker-entrypoint-initdb.d:ro
     healthcheck: { test: ["CMD", "pg_isready", "-U", "postgres"], interval: 5s, retries: 30 }
+    logging: *logging
     networks: [internal]
 
   app:
@@ -35,12 +44,21 @@ services:
       Mail__SmtpPassword: ${SMTP_PASSWORD:-}
     volumes:
       - keys:/keys
+    # Healthy once /api/v1/health answers (after migrations). The image has bash but no curl, so this uses /dev/tcp;
+    # the Host header must be the real domain because of AllowedHosts.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /api/v1/health HTTP/1.0\\r\\nHost: %s\\r\\n\\r\\n' \"$$AllowedHosts\" >&3 && grep -q '\"ok\":true' <&3"]
+      interval: 10s
+      timeout: 5s
+      start_period: 60s
+      retries: 6
+    logging: *logging
     networks: [internal, edge]
 
   caddy:
     image: caddy:2
     restart: unless-stopped
-    depends_on: [app]
+    depends_on: { app: { condition: service_healthy } }
     ports: ["80:80", "443:443", "443:443/udp"]
     environment:
       DOMAIN: ${DOMAIN}
@@ -49,6 +67,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    logging: *logging
     networks: [edge]
 
 networks:

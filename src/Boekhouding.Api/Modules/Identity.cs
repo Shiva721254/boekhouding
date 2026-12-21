@@ -75,6 +75,7 @@ public static partial class Identity
                 new { name = b!.Name!.Trim(), legal = (b.LegalName ?? b.Name).Trim(), addr = (b.AddressLine ?? "").Trim(), pc = (b.PostalCode ?? "").Trim(), city = (b.City ?? "").Trim(),
                     kvk, vat, iban = (b.Iban ?? "").Replace(" ", "").ToUpperInvariant(), rounding = b.VatRounding == "per_line" ? "per_line" : "per_invoice" }, tx);
             await c.ExecuteAsync("insert into membership (workspace_id, user_id, role) values (@ws,@userId,'owner')", new { ws, userId }, tx);
+            await Db.ScopeAsync(c, tx, ws); // the rows below belong to the new workspace (row-level security)
             await Ledger.SeedChart(c, tx, ws);
             await Ledger.CreateFiscalYear(c, tx, ws, b.FiscalYear);
             await c.ExecuteAsync("insert into number_series (workspace_id, kind, prefix) values (@ws,'sales',@prefix)", new { ws, prefix = $"{b.FiscalYear}-" }, tx);

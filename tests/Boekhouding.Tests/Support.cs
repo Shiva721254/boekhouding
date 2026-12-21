@@ -20,6 +20,13 @@ public static class TestDb
     public static readonly string ConnString = Environment.GetEnvironmentVariable("TEST_CONNECTION_STRING")
         ?? "Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres;Database=boekhouding_test";
 
+    /// <summary>
+    /// For the tests' own look behind the app (counting rows, simulating damage, pg_dump): a role that sees every
+    /// workspace. In CI's second run the app connects as a login without BYPASSRLS (TEST_CONNECTION_STRING) and this
+    /// is the superuser on the same database (TEST_ADMIN_CONNECTION_STRING), as in production, where backups run as postgres.
+    /// </summary>
+    public static readonly string AdminConnString = Environment.GetEnvironmentVariable("TEST_ADMIN_CONNECTION_STRING") ?? ConnString;
+
     /// <summary>Fresh public schema on the real PostgreSQL engine.</summary>
     public static async Task ResetSchema(string? conn = null)
     {
@@ -30,6 +37,7 @@ public static class TestDb
     }
 
     public static Db Open(string? conn = null) => new(new NpgsqlDataSourceBuilder(conn ?? ConnString).Build());
+    public static Db OpenAdmin() => Open(AdminConnString);
 }
 
 /// <summary>The real ASP.NET Core app against the test database; migrations run at startup.</summary>

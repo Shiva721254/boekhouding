@@ -55,7 +55,7 @@ See [docs/DEPLOY.md](docs/DEPLOY.md) (STRATO VPS, Docker Compose, backups).
 
 ### Production database role
 
-Workspace requests run as the restricted PostgreSQL role `boekhouding_app` (row-level security, migration 011). Locally the app connects as `postgres`, which may switch to that role. In production, connect with a login role that is **not** a superuser, is a member of `boekhouding_app` and has `BYPASSRLS` (sign-up, invitations, migrations and jobs write rows before a workspace is chosen; workspace requests still switch to `boekhouding_app`, where RLS applies). `deploy/initdb/01-roles.sh` creates exactly this; CI runs the test suite as such a role.
+Workspace requests run as the restricted PostgreSQL role `boekhouding_app` (row-level security, migration 011). Locally the app connects as `postgres`, which may switch to that role. In production, connect with a login role that is **not** a superuser, has **no** `BYPASSRLS` and is a member of `boekhouding_app`. Row-level security then applies to the login itself: before a workspace is chosen it sees no workspace rows. Sign-up, invitations, the seed and jobs choose their workspace with `Db.ScopeAsync` or `Db.ForWorkspace`. `deploy/initdb/01-roles.sh` creates exactly this role; CI runs the test suite as such a role (with `TEST_ADMIN_CONNECTION_STRING` for the tests' own checks behind the app).
 
 ### Troubleshooting
 

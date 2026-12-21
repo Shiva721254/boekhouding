@@ -21,7 +21,7 @@ public class LoginThrottleTests : IAsyncLifetime
 
     static async Task Execute(string sql)
     {
-        await using var c = new NpgsqlConnection(TestDb.ConnString);
+        await using var c = new NpgsqlConnection(TestDb.AdminConnString);
         await c.ExecuteAsync(sql);
     }
 
@@ -60,7 +60,7 @@ public class LoginThrottleTests : IAsyncLifetime
         Assert.Equal(X["scenarios"]![2]!["eleventhStatus"]!.GetValue<int>(), (await Login(f, "bestaat-niet@voorbeeld.test", "fout-wachtwoord")).Code);
 
         // Keys are hashed: no e-mail address in the table.
-        await using var c = new NpgsqlConnection(TestDb.ConnString);
+        await using var c = new NpgsqlConnection(TestDb.AdminConnString);
         Assert.DoesNotContain((await c.QueryAsync<string>("select key from auth_throttle")), k => k.Contains('@'));
     }
 

@@ -179,7 +179,7 @@ public class PayablesTests : IAsyncLifetime
         var inv = await c.IssuedInvoice(await c.Customer());
         var rec = (await c.Receipt("10,00"))["id"]!.GetValue<string>();
         await c.Post("/bank-allocations", new { bankItemId = rec, allocations = new[] { new { invoiceId = inv.Id, amount = "10.00" } } });
-        await using var conn = new NpgsqlConnection(TestDb.ConnString);
+        await using var conn = new NpgsqlConnection(TestDb.AdminConnString);
         await conn.OpenAsync();
         foreach (var sql in new[] { "update bill_payment set amount = 1", "delete from bill_payment", "update allocation set amount = 1", "delete from allocation" })
         {

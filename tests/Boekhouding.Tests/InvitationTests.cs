@@ -43,7 +43,7 @@ public class InvitationTests : IAsyncLifetime
         var days = (DateTime.Parse(inv.S("expiresAt")).ToUniversalTime() - DateTime.UtcNow).TotalDays;
         Assert.InRange(days, mi["expiresInDays"]!.GetValue<int>() - 0.01, mi["expiresInDays"]!.GetValue<int>() + 0.01);
         // Only the hash is stored.
-        await using (var c = await TestDb.Open().OpenAsync())
+        await using (var c = await TestDb.OpenAdmin().OpenAsync())
             Assert.False(await c.ExecuteScalarAsync<bool>("select exists(select 1 from invitation where token_hash=@t)", new { t = TokenOf(path) }));
         Assert.Equal(X["openInvitationsListed"]!.GetValue<int>(), (await owner.Get("/invitations")).Body!.AsArray().Count);
 
@@ -85,7 +85,7 @@ public class InvitationTests : IAsyncLifetime
         Assert.Equal(Expect(X["withdrawn"]!["lookup"]!), SC(await Anon().Get($"/api/v1/invitations/{TokenOf(a.S("path"))}")));
 
         var b = await owner.Post("/invitations", new { email = "b@voorbeeld.test", role = "viewer" }, false);
-        await using (var c = await TestDb.Open().OpenAsync())
+        await using (var c = await TestDb.OpenAdmin().OpenAsync())
             await c.ExecuteAsync("update invitation set expires_at = now() - interval '1 minute' where id=@id::uuid", new { id = b.S("id") });
         Assert.Equal(Expect(X["expired"]!["lookup"]!), SC(await Anon().Get($"/api/v1/invitations/{TokenOf(b.S("path"))}")));
         var acc = await Anon().Send(HttpMethod.Post, "/api/v1/invitations/accept", new { token = TokenOf(b.S("path")), displayName = "B", password = "nieuw-wachtwoord-2026" });

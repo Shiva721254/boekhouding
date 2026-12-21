@@ -135,7 +135,7 @@ public class RefundTests : IAsyncLifetime
         Assert.Equal(404, (await other.Post("/refunds", new { bankItemId = otherOut, invoiceId = inv, amount = "1.00" })).Code);
 
         Assert.Equal(201, (await c.Post("/refunds", new { bankItemId = outItem, invoiceId = inv, amount = "242.00" })).Code);
-        await using var conn = new NpgsqlConnection(TestDb.ConnString);
+        await using var conn = new NpgsqlConnection(TestDb.AdminConnString);
         await conn.OpenAsync();
         foreach (var sql in new[] { "update refund set amount = 1", "delete from refund" })
         {
