@@ -298,6 +298,7 @@ public static class Api
         ws.MapPost("/bank-imports", async (HttpContext h, PreviewInput b) => J(await Banking.Preview(C(h), b)));
         ws.MapPost("/bank-imports/{id:guid}/commit", async (HttpContext h, Guid id) => R(h, await Banking.Commit(C(h), id, Idem(h))));
         ws.MapGet("/bank-items", H(async (HttpContext h) => J(await Banking.ListItems(C(h), Guid.TryParse(Q(h, "bankAccountId"), out var g) ? g : null))));
+        ws.MapGet("/bank-items/suggestions", H(async (HttpContext h) => J(await BankSuggestions.ForAccount(C(h), Guid.TryParse(Q(h, "bankAccountId"), out var g) ? g : null))));
         ws.MapGet("/bank-items/{id:guid}/suggestions", async (HttpContext h, Guid id) => J(await Banking.Suggest(C(h), id)));
         ws.MapPost("/bank-items/{id:guid}/resolve", async (HttpContext h, Guid id, ResolveInput b) => R(h, await Banking.Resolve(C(h), id, b.Decision, Idem(h))));
         ws.MapPost("/bank-allocations", async (HttpContext h, AllocateInput b) => R(h, await Banking.Allocate(C(h), b, Idem(h))));

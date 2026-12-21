@@ -168,48 +168,7 @@ public static class Banking
     }
 
     /// <summary>Suggested matches with the evidence behind each score. A suggestion never posts anything.</summary>
-    public static async Task<object> Suggest(Ctx ctx, Guid itemId)
-    {
-        ctx.Require(Permission.Read);
-        await using var c = await ctx.Db.OpenAsync();
-        var item = await c.QuerySingleOrDefaultAsync("select * from bank_item where workspace_id=@ws and id=@itemId", new { ws = ctx.WorkspaceId, itemId })
-            ?? throw AppError.NotFound("Banktransactie niet gevonden");
-        decimal amount = item.amount;
-        if ((string)item.review_status != "posted") return Array.Empty<object>();
-        if (amount < 0)
-        {
-            List<object> bills = await Payables.Suggest(ctx, item);
-            List<object> refunds = await Refunds.Suggest(ctx, item);
-            return bills.Concat(refunds).OrderByDescending(x => (int)x.GetType().GetProperty("score")!.GetValue(x)!).Take(5).ToList();
-        }
-        var open = await c.QueryAsync(
-            $"""
-            select i.id, i.number, i.gross_total, p.name as customer_name, o.outstanding
-              from sales_invoice i join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
-              join ({Sales.OutstandingSql}) o on o.id=i.id
-             where i.status='issued' and i.kind in ('invoice','opening_item') and o.outstanding > 0
-            """, new { ws = ctx.WorkspaceId });
-        var unallocated = amount - (decimal)item.allocated_total;
-        var text = $"{(string)item.description} {(string)item.bank_reference}".ToLowerInvariant();
-        var cp = ((string)item.counterparty_name).ToLowerInvariant();
-        var list = new List<(int Score, object Row)>();
-        foreach (var inv in open)
-        {
-            var reasons = new List<string>(); var score = 0;
-            decimal outst = inv.outstanding; string number = inv.number; string name = ((string)inv.customer_name).ToLowerInvariant();
-            if (text.Contains(number.ToLowerInvariant())) { score += 50; reasons.Add($"Factuurnummer {number} staat in de omschrijving"); }
-            if (outst == unallocated) { score += 30; reasons.Add("Bedrag is gelijk aan het openstaande bedrag"); }
-            else if (unallocated < outst) { score += 5; reasons.Add("Bedrag is lager dan het openstaande bedrag (deelbetaling?)"); }
-            if (cp.Length > 0 && (name.Contains(cp) || cp.Contains(name))) { score += 20; reasons.Add("Naam tegenpartij komt overeen met de klant"); }
-            if (score == 0) continue;
-            list.Add((score, new
-            {
-                kind = "invoice", invoiceId = (Guid)inv.id, number, customerName = (string)inv.customer_name, outstanding = Money.Str(outst), score,
-                confidence = score >= 70 ? "hoog" : score >= 30 ? "middel" : "laag", reasons, proposedAmount = Money.Str(Math.Min(outst, unallocated)),
-            }));
-        }
-        return list.OrderByDescending(x => x.Score).Take(5).Select(x => x.Row).ToList();
-    }
+    public static Task<object> Suggest(Ctx ctx, Guid itemId) => BankSuggestions.ForItem(ctx, itemId);
 
     /// <summary>
     /// Allocate an incoming bank item to one or more sales invoices, atomically. Locks the bank item first,
