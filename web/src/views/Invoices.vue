@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
-import { api, ApiError, datum, euro, toDecimal, today } from '../api';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 
 const props = defineProps<{ route: string }>();
 const list = ref<any[]>([]);
@@ -23,6 +23,7 @@ async function load() {
   detail.value = id ? await api('GET', `/sales-invoices/${id}`) : null;
 }
 onMounted(load);
+const canMail = computed(() => detail.value?.status === 'issued' && !detail.value.erased_at && detail.value.kind !== 'opening_item' && session.role !== 'viewer');
 
 const preview = computed(() => {
   // Display estimate only; the server calculates the authoritative amounts.
@@ -55,6 +56,34 @@ async function issue() {
     msg.value = late ? { kind: 'warn', text: `Factuur ${r.number} is uitgereikt en geboekt. ${late}` } : { kind: 'ok', text: `Factuur ${r.number} is uitgereikt en geboekt.` };
     await load();
   } catch (e) { fail(e); }
+}
+// Sending happens in the background: look again until the message is sent or failed.
+const mailConfirm = ref(false);
+const sending = ref(false);
+let poll: ReturnType<typeof setTimeout> | undefined;
+onUnmounted(() => clearTimeout(poll));
+const pending = (m: any) => m.status === 'queued' || m.status === 'sending';
+const mailStatus = (m: any) => m.status === 'sent' ? `verstuurd op ${new Date(m.finished_at).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam', dateStyle: 'short', timeStyle: 'short' })}`
+  : m.status !== 'failed' ? (m.attempts ? 'nog niet gelukt, we proberen het opnieuw' : 'wordt verstuurd')
+  : m.failure === 'unknown' ? 'onzeker: vraag je klant of de factuur is aangekomen voordat je hem opnieuw verstuurt'
+  : m.failure === 'refused' ? 'geweigerd door de mailserver: controleer het e-mailadres' : 'niet gelukt: de mailserver was niet bereikbaar';
+async function refreshMails(id: string, tries: number) {
+  try {
+    const d = await api('GET', `/sales-invoices/${id}`);
+    if (detail.value?.id !== id) return;
+    detail.value.emails = d.emails;
+    if (tries > 0 && d.emails.some(pending)) poll = setTimeout(() => refreshMails(id, tries - 1), 2000);
+  } catch { /* the list is refreshed the next time the page opens */ }
+}
+async function sendMail() {
+  if (sending.value) return;
+  sending.value = true;
+  try {
+    const { id, customer_email: to } = detail.value;
+    await api('POST', `/sales-invoices/${id}/email`, { to }, { idempotent: true });
+    msg.value = { kind: 'ok', text: `De e-mail aan ${to} staat klaar en wordt nu verstuurd.` };
+    mailConfirm.value = false; clearTimeout(poll); await refreshMails(id, 45);
+  } catch (e) { fail(e); } finally { sending.value = false; }
 }
 const reverseReason = ref('');
 async function reverse(a: any) {
@@ -118,7 +147,18 @@ async function credit(all: boolean) {
       <button v-if="detail.status === 'draft'" class="shrink" @click="issue">Factuur uitreiken</button>
       <a v-if="detail.status === 'issued' && !detail.erased_at" class="btn secondary shrink" :href="`/api/v1/workspaces/${detail.workspace_id}/sales-invoices/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
       <button v-if="detail.status === 'issued' && detail.kind === 'invoice' && creditable.length" class="secondary shrink" @click="credit(true)">Alles crediteren</button>
+      <button v-if="canMail && detail.customer_email && !mailConfirm" class="secondary shrink" :disabled="detail.emails.some(pending)" @click="mailConfirm = true">E-mailen naar klant</button>
     </div>
+    <p v-if="canMail && !detail.customer_email" class="muted">Wil je deze factuur e-mailen? Vul eerst het e-mailadres van de klant in bij <a href="#relaties">Relaties</a>.</p>
+    <div v-if="mailConfirm && canMail" class="card" data-testid="mail-confirm">
+      <p>{{ detail.kind === 'credit_note' ? 'Creditnota' : 'Factuur' }} {{ detail.number }} als PDF versturen naar <strong>{{ detail.customer_email }}</strong>?
+        <template v-if="detail.emails.some((m: any) => m.status === 'sent')"> Let op: deze is al eerder verstuurd.</template></p>
+      <div class="row"><button class="shrink" :disabled="sending" @click="sendMail">Nu versturen</button><button class="secondary shrink" @click="mailConfirm = false">Annuleren</button></div>
+    </div>
+    <template v-if="detail.emails.length">
+      <h2>E-mails</h2>
+      <ul data-testid="invoice-emails"><li v-for="m in detail.emails" :key="m.id">{{ m.recipient || 'adres verwijderd' }}: {{ mailStatus(m) }}</li></ul>
+    </template>
     <template v-if="detail.kind === 'invoice' && creditable.length && detail.status === 'issued'">
       <h2>Gedeeltelijk crediteren</h2>
       <p class="muted">Vul per regel het aantal in dat je wilt crediteren. Prijs, btw-tarief en afronding komen van de oorspronkelijke factuur.</p>

@@ -175,7 +175,7 @@ public static partial class Identity
         ctx.Require(Permission.Read);
         await using var c = await ctx.Db.OpenAsync();
         var d = Rows.One(await c.QuerySingleAsync(
-            "select id, name, legal_name, address_line, postal_code, city, kvk_number, vat_number, iban, vat_rounding, vat_basis, timezone, logo_document_id is not null as has_logo from workspace where id=@ws", new { ws = ctx.WorkspaceId }));
+            "select id, name, legal_name, address_line, postal_code, city, kvk_number, vat_number, iban, vat_rounding, vat_basis, timezone, logo_document_id is not null as has_logo, invoice_reply_to from workspace where id=@ws", new { ws = ctx.WorkspaceId }));
         d["role"] = ctx.Role;
         return d;
     }

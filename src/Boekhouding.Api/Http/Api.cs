@@ -263,6 +263,8 @@ public static class Api
         });
         ws.MapPost("/sales-invoices/{id:guid}/issue", async (HttpContext h, Guid id) => R(h, await Sales.Issue(C(h), id, Idem(h))));
         ws.MapPost("/sales-invoices/{id:guid}/credit", async (HttpContext h, Guid id, CreditInput b) => R(h, await Sales.Credit(C(h), id, b, Idem(h))));
+        ws.MapPost("/sales-invoices/{id:guid}/email", async (HttpContext h, Guid id, InvoiceEmailInput b, IMailer mailer) => R(h, await InvoiceMail.Send(C(h), id, b, mailer.Enabled, Idem(h))));
+        ws.MapPut("/invoice-reply-to", async (HttpContext h, InvoiceReplyToInput b) => J(await InvoiceMail.SetReplyTo(C(h), b)));
         ws.MapGet("/sales-invoices/{id:guid}/pdf", async (HttpContext h, Guid id) =>
         {
             var d = await Sales.GetPdf(C(h), id);

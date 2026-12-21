@@ -66,7 +66,9 @@ public sealed class AppFactory(string? connString = null, Dictionary<string, str
 public sealed class CapturingMailer : IMailer
 {
     public ConcurrentQueue<MailMessage> Sent { get; } = new();
-    public Task SendAsync(MailMessage m, CancellationToken ct) { Sent.Enqueue(m); return Task.CompletedTask; }
+    /// <summary>Set to simulate a mail server that does not accept the message.</summary>
+    public Exception? Fail { get; set; }
+    public Task SendAsync(MailMessage m, CancellationToken ct) { if (Fail is { } e) throw e; Sent.Enqueue(m); return Task.CompletedTask; }
 
     /// <summary>Mail goes out in the background: wait until at least n messages arrived (or the timeout passed).</summary>
     public async Task<List<MailMessage>> WaitFor(int n, int ms = 5000)
@@ -212,6 +214,7 @@ public static class Fixture
     public static readonly JsonNode BankBooking = Load("bank-booking.expected.json");
     public static readonly JsonNode LedgerAccounts = Load("ledger-accounts.expected.json");
     public static readonly JsonNode EditParty = Load("edit-party.expected.json");
+    public static readonly JsonNode InvoiceEmail = Load("invoice-email.expected.json");
     public static readonly JsonNode PartialCredit = Load("partial-credit.expected.json");
     public static readonly JsonNode Refund = Load("refund.expected.json");
     public static readonly JsonNode OpeningItems = Load("opening-items.expected.json");
