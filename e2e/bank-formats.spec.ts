@@ -8,7 +8,7 @@ test('an MT940 statement is recognised and refused for another account', async (
   await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
   await page.getByLabel('Wachtwoord', { exact: true }).fill('demo-wachtwoord-2026');
   await page.getByRole('button', { name: 'Inloggen' }).click();
-  await page.getByRole('link', { name: 'Bank' }).click();
+  await page.getByRole('link', { name: 'Bank', exact: true }).click();
 
   await page.getByLabel('Afschrift (CAMT.053, MT940 of CSV)').setInputFiles(join(process.cwd(), 'tests', 'fixtures', 'bank', 'mt940-ing.sta'));
   await expect(page.getByRole('heading', { name: /Voorbeeld: mt940-ing\.sta/ })).toContainText('MT940');
