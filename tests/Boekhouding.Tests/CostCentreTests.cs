@@ -91,6 +91,24 @@ public class CostCentreTests : IAsyncLifetime
         Assert.Equal(("ASSIST", "1000.00", "40.00", "960.00"), (assist.S("costCentre"), assist.S("revenue"), assist.S("expenses"), assist.S("result")));
         Assert.Equal(404, (await c.Get("/reports/profit-and-loss?from=2026-01-01&to=2026-12-31&costCentre=NOPE")).Code);
 
+        // General ledger and accountant export carry the kostenplaats on result lines, empty on balance-sheet lines.
+        var gl = (await c.Get("/reports/general-ledger?from=2026-01-01&to=2026-12-31&account=8000")).Body!["lines"]!.AsArray()
+            .Select(l => $"{l!["credit"]} {l["cost_centre"]} {l["cost_centre_name"]}").OrderBy(x => x, StringComparer.Ordinal).ToList();
+        Assert.Equal(new List<string> { "1000.00 ASSIST Shiva Assist", "500.00 WEB Websites" }, gl);
+        var exp = await c.Post("/exports", new { from = "2026-01-01", to = "2026-12-31" }, false);
+        Assert.Equal(200, exp.Code);
+        Assert.Equal("accountant-export-v2", exp.S("manifest.schemaVersion"));
+        var csv = exp.Path("files")!["grootboek.csv"]!.GetValue<string>().Trim().Split("\r\n");
+        Assert.Equal("boekingsnr;datum;omschrijving;bron;rekening;rekeningnaam;debet;credit;regelomschrijving;kostenplaats;kostenplaatsnaam", csv[0]);
+        var cells = csv.Skip(1).Select(l => l.Split(';')).ToList();
+        Assert.Equal(new List<string> { "8000 1000.00 ASSIST Shiva Assist", "8000 500.00 WEB Websites" },
+            cells.Where(x => x[4] == "8000").Select(x => $"{x[4]} {x[7]} {x[9]} {x[10]}").OrderBy(x => x, StringComparer.Ordinal).ToList());
+        Assert.All(cells.Where(x => x[4] is "1300" or "1600" or "1810" or "1820"), x => Assert.Equal(("", ""), (x[9], x[10])));
+        Assert.Contains(cells, x => x[4] == "4900" && x[9] == "ALG");
+        Assert.Equal(
+            new[] { "kostenplaats;naam;opbrengsten;kosten;resultaat", "ALG;Algemeen;0.00;10.00;-10.00", "ASSIST;Shiva Assist;1000.00;40.00;960.00", "WEB;Websites;500.00;0.00;500.00" },
+            exp.Path("files")!["kostenplaatsen.csv"]!.GetValue<string>().Trim().Split("\r\n"));
+
         var vat = (await c.Get("/reports/vat?from=2026-03-01&to=2026-03-31")).Body!.ToJsonString();
         Assert.Contains("1500", vat);
         Assert.Contains("315", vat);

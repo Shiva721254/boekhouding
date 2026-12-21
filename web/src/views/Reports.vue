@@ -79,12 +79,12 @@ const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
         <tfoot><tr><td colspan="3">Verschuldigd − voorbelasting</td><td class="num">{{ euro(data.netPayable) }}</td><td>{{ ok(data.reconciled) }} met grootboek</td></tr></tfoot></table>
     </template>
     <template v-else-if="tab === 'grootboek'">
-      <table><thead><tr><th>Nr</th><th>Datum</th><th>Omschrijving</th><th>Rekening</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>
-        <tbody><tr v-for="l in data.lines" :key="l.entry_id + l.line_no"><td>{{ l.entry_no }}</td><td>{{ datum(l.posting_date) }}</td><td>{{ l.entry_description }}</td><td>{{ l.code }} {{ l.name }}</td>
+      <table><thead><tr><th>Nr</th><th>Datum</th><th>Omschrijving</th><th>Rekening</th><th>Kostenplaats</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>
+        <tbody><tr v-for="l in data.lines" :key="l.entry_id + l.line_no"><td>{{ l.entry_no }}</td><td>{{ datum(l.posting_date) }}</td><td>{{ l.entry_description }}</td><td>{{ l.code }} {{ l.name }}</td><td>{{ l.cost_centre ?? '' }}</td>
           <td class="num">{{ l.debit !== '0.00' ? euro(l.debit) : '' }}</td><td class="num">{{ l.credit !== '0.00' ? euro(l.credit) : '' }}</td></tr></tbody></table>
     </template>
     <template v-else-if="tab === 'export'">
-      <p>Download grootboek, proefbalans, openstaande posten en btw als CSV (UTF-8, puntkomma) met een manifest met controlegetallen.</p>
+      <p>Download grootboek (met kostenplaats), proefbalans, openstaande posten, btw en resultaat per kostenplaats als CSV (UTF-8, puntkomma) met een manifest met controlegetallen.</p>
       <button @click="download">Export voor boekhouder downloaden</button>
       <pre v-if="data.manifest">{{ JSON.stringify(data.manifest.checks, null, 2) }}</pre>
     </template>

@@ -91,30 +91,37 @@ public static class Reporting
     /// Result per kostenplaats. Lines posted before kostenplaatsen existed appear as one "zonder kostenplaats" row,
     /// so the rows always add up to the total profit and loss of the period.
     /// </summary>
-    public static async Task<object> ProfitAndLossByCostCentre(Ctx ctx, string from, string to)
+    public static async Task<Dictionary<string, object?>> ProfitAndLossByCostCentre(Ctx ctx, string from, string to, NpgsqlConnection? conn = null, NpgsqlTransaction? tx = null)
     {
         ctx.Require(Permission.Read); Dates(from, to);
-        await using var c = await ctx.Db.OpenAsync();
-        var rows = (await c.QueryAsync(
-            """
-            select cc.code, cc.name,
-                   coalesce(sum(l.credit - l.debit) filter (where a.type = 'revenue'), 0) as revenue,
-                   coalesce(sum(l.debit - l.credit) filter (where a.type = 'expense'), 0) as expenses
-              from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
-              join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
-              left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
-             where l.workspace_id=@ws and a.type in ('revenue','expense') and e.posting_date between @from::date and @to::date and e.source_type <> 'year_end_close'
-             group by cc.code, cc.name order by cc.code nulls last
-            """, new { ws = ctx.WorkspaceId, from, to }))
-            .Select(r => new { code = (string?)r.code, name = (string?)r.name ?? "Zonder kostenplaats", revenue = (decimal)r.revenue, expenses = (decimal)r.expenses }).ToList();
-        var revenue = rows.Sum(r => r.revenue);
-        var expenses = rows.Sum(r => r.expenses);
-        return new
+        var own = conn is null; var c = conn ?? await ctx.Db.OpenAsync();
+        try
         {
-            from, to, ledgerCutoff = await Cutoff(c, ctx),
-            rows = rows.Select(r => new { r.code, r.name, revenue = Money.Str(r.revenue), expenses = Money.Str(r.expenses), result = Money.Str(r.revenue - r.expenses) }),
-            revenue = Money.Str(revenue), expenses = Money.Str(expenses), result = Money.Str(revenue - expenses),
-        };
+            var rows = (await c.QueryAsync(
+                """
+                select cc.code, cc.name,
+                       coalesce(sum(l.credit - l.debit) filter (where a.type = 'revenue'), 0) as revenue,
+                       coalesce(sum(l.debit - l.credit) filter (where a.type = 'expense'), 0) as expenses
+                  from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
+                  join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
+                  left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
+                 where l.workspace_id=@ws and a.type in ('revenue','expense') and e.posting_date between @from::date and @to::date and e.source_type <> 'year_end_close'
+                 group by cc.code, cc.name order by cc.code nulls last
+                """, new { ws = ctx.WorkspaceId, from, to }, tx))
+                .Select(r => (code: (string?)r.code, name: (string?)r.name ?? "Zonder kostenplaats", revenue: (decimal)r.revenue, expenses: (decimal)r.expenses)).ToList();
+            var revenue = rows.Sum(r => r.revenue);
+            var expenses = rows.Sum(r => r.expenses);
+            return new()
+            {
+                ["from"] = from, ["to"] = to, ["ledgerCutoff"] = await Cutoff(c, ctx, tx),
+                ["rows"] = rows.Select(r => new Dictionary<string, object?>
+                {
+                    ["code"] = r.code, ["name"] = r.name, ["revenue"] = Money.Str(r.revenue), ["expenses"] = Money.Str(r.expenses), ["result"] = Money.Str(r.revenue - r.expenses),
+                }).ToList(),
+                ["revenue"] = Money.Str(revenue), ["expenses"] = Money.Str(expenses), ["result"] = Money.Str(revenue - expenses),
+            };
+        }
+        finally { if (own) await c.DisposeAsync(); }
     }
 
     public static async Task<object> BalanceSheet(Ctx ctx, string asOf)
@@ -235,9 +242,11 @@ public static class Reporting
             var lines = Rows.Many(await c.QueryAsync(
                 """
                 select e.entry_no, e.id as entry_id, e.posting_date, e.description as entry_description, e.source_type, e.source_id, e.reverses_entry_id,
-                       a.code, a.name, l.line_no, l.debit, l.credit, l.description
+                       a.code, a.name, l.line_no, l.debit, l.credit, l.description,
+                       cc.code as cost_centre, cc.name as cost_centre_name
                   from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
                   join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
+                  left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
                  where l.workspace_id=@ws and e.posting_date between @from::date and @to::date and (@acc::text is null or a.code=@acc)
                  order by e.posting_date, e.entry_no, l.line_no
                 """, new { ws = ctx.WorkspaceId, from, to, acc = accountCode }, tx));
@@ -274,7 +283,7 @@ public static class Reporting
         return sb.ToString();
     }
 
-    public const string ExportSchemaVersion = "accountant-export-v1";
+    public const string ExportSchemaVersion = "accountant-export-v2";
 
     public static async Task<object> AccountantExport(Ctx ctx, string? from, string? to)
     {
@@ -287,12 +296,16 @@ public static class Reporting
         var tb = await TrialBalance(ctx, from!, to!, c, tx);
         var ar = await ReceivablesAgeing(ctx, to!, c, tx);
         var vat = await VatOverview(ctx, from!, to!, c, tx);
+        var kp = await ProfitAndLossByCostCentre(ctx, from!, to!, c, tx);
         await tx.CommitAsync();
         static IEnumerable<Dictionary<string, object?>> L(object? o) => (List<Dictionary<string, object?>>)o!;
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
-            ["grootboek.csv"] = ToCsv(["boekingsnr", "datum", "omschrijving", "bron", "rekening", "rekeningnaam", "debet", "credit", "regelomschrijving"],
-                L(gl["lines"]).Select(l => new[] { l["entry_no"], l["posting_date"], l["entry_description"], l["source_type"], l["code"], l["name"], l["debit"], l["credit"], l["description"] }), 0, 6, 7),
+            // v2: kostenplaats columns appended at the end, so v1 readers that go by position keep working.
+            ["grootboek.csv"] = ToCsv(["boekingsnr", "datum", "omschrijving", "bron", "rekening", "rekeningnaam", "debet", "credit", "regelomschrijving", "kostenplaats", "kostenplaatsnaam"],
+                L(gl["lines"]).Select(l => new[] { l["entry_no"], l["posting_date"], l["entry_description"], l["source_type"], l["code"], l["name"], l["debit"], l["credit"], l["description"], l["cost_centre"], l["cost_centre_name"] }), 0, 6, 7),
+            ["kostenplaatsen.csv"] = ToCsv(["kostenplaats", "naam", "opbrengsten", "kosten", "resultaat"],
+                L(kp["rows"]).Select(r => new[] { r["code"], r["name"], r["revenue"], r["expenses"], r["result"] }), 2, 3, 4),
             ["proefbalans.csv"] = ToCsv(["rekening", "naam", "type", "begin", "debet", "credit", "eind"],
                 L(tb["rows"]).Select(r => new[] { r["code"], r["name"], r["type"], r["opening"], r["debit"], r["credit"], r["closing"] }), 3, 4, 5, 6),
             ["openstaande_posten.csv"] = ToCsv(["factuur", "klant", "factuurdatum", "vervaldatum", "bedrag", "openstaand", "ouderdom"],
