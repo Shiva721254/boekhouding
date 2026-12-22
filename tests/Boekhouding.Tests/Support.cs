@@ -215,6 +215,7 @@ public static class Fixture
     public static readonly JsonNode LedgerAccounts = Load("ledger-accounts.expected.json");
     public static readonly JsonNode EditParty = Load("edit-party.expected.json");
     public static readonly JsonNode InvoiceEmail = Load("invoice-email.expected.json");
+    public static readonly JsonNode PaymentReminder = Load("payment-reminder.expected.json");
     public static readonly JsonNode PartialCredit = Load("partial-credit.expected.json");
     public static readonly JsonNode Refund = Load("refund.expected.json");
     public static readonly JsonNode OpeningItems = Load("opening-items.expected.json");
