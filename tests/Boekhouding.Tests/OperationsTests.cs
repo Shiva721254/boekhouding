@@ -32,7 +32,7 @@ public class OperationsTests
             await c.ExecuteAsync("insert into party (workspace_id, kind, name, address_line, city) values (@ws,'customer','Oude Klant','Weg 1','Delft')", new { ws }, tx);
             await tx.CommitAsync();
         }
-        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql", "006_refund.sql", "007_opening_items.sql", "008_year_end_close.sql", "009_mfa.sql", "010_login_throttle.sql", "011_row_level_security.sql", "012_background_jobs.sql", "013_retention.sql", "014_invitations.sql", "015_password_reset.sql", "016_cost_centres.sql", "017_invitation_token_policy.sql", "018_workspace_logo.sql", "019_bank_booking.sql", "020_ledger_accounts.sql"], await db.MigrateAsync());
+        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql", "006_refund.sql", "007_opening_items.sql", "008_year_end_close.sql", "009_mfa.sql", "010_login_throttle.sql", "011_row_level_security.sql", "012_background_jobs.sql", "013_retention.sql", "014_invitations.sql", "015_password_reset.sql", "016_cost_centres.sql", "017_invitation_token_policy.sql", "018_workspace_logo.sql", "019_bank_booking.sql", "020_ledger_accounts.sql", "021_invoice_email.sql"], await db.MigrateAsync());
         Assert.Empty(await db.MigrateAsync()); // idempotent
         await using (var c = await TestDb.OpenAdmin().OpenAsync())
         {

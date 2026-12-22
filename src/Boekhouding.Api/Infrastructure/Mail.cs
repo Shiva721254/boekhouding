@@ -5,10 +5,26 @@ using MimeKit;
 
 namespace Boekhouding.Api.Infrastructure;
 
-public sealed record MailMessage(string To, string Subject, string Body);
+public sealed record MailAttachment(string FileName, byte[] Pdf);
+
+/// <summary>FromName is only the name shown next to the configured sender address; ReplyTo replaces the configured Mail:ReplyTo.</summary>
+public sealed record MailMessage(string To, string Subject, string Body)
+{
+    public string? FromName { get; init; }
+    public string? ReplyTo { get; init; }
+    public MailAttachment? Attachment { get; init; }
+}
+
+/// <summary>The message was certainly not accepted by the mail server. Any other exception means: unknown.</summary>
+public sealed class MailNotAcceptedException(bool temporary, Exception inner) : Exception(inner.Message, inner) { public bool Temporary { get; } = temporary; }
 
 /// <summary>Sends one e-mail. Implementations must not log the body: it can hold a one-time link.</summary>
-public interface IMailer { Task SendAsync(MailMessage m, CancellationToken ct); }
+public interface IMailer
+{
+    Task SendAsync(MailMessage m, CancellationToken ct);
+    /// <summary>False when no mail is configured, so a caller can refuse instead of dropping the message.</summary>
+    bool Enabled => true;
+}
 
 /// <param name="ReplyTo">Optional Reply-To address: answers to a no-reply sender go here (for example the owner's own inbox).</param>
 public sealed record MailOptions(string? From, string? SmtpHost, int SmtpPort, string? SmtpUser, string? SmtpPassword, string? PickupDirectory, string? ReplyTo = null)
@@ -23,20 +39,37 @@ public sealed class SmtpMailer(MailOptions o) : IMailer
     {
         var msg = Build(o.From!, m, o.ReplyTo);
         using var smtp = new SmtpClient();
-        await smtp.ConnectAsync(o.SmtpHost, o.SmtpPort, o.SmtpPort == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls, ct);
-        if (!string.IsNullOrEmpty(o.SmtpUser)) await smtp.AuthenticateAsync(o.SmtpUser, o.SmtpPassword ?? "", ct);
-        await smtp.SendAsync(new MailKit.SendRequest(msg), ct);
-        await smtp.DisconnectAsync(true, ct);
+        try
+        {
+            await smtp.ConnectAsync(o.SmtpHost!, o.SmtpPort, o.SmtpPort == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls, ct);
+            if (!string.IsNullOrEmpty(o.SmtpUser)) await smtp.AuthenticateAsync(o.SmtpUser, o.SmtpPassword ?? "", ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException) { throw new MailNotAcceptedException(true, e); } // nothing was sent yet
+        try { await smtp.SendAsync(new MailKit.SendRequest(msg), ct); }
+        catch (SmtpCommandException e) { throw new MailNotAcceptedException((int)e.StatusCode is >= 400 and < 500, e); } // 4xx: try later, 5xx: refused
+        // The server has accepted the message: a problem while saying goodbye does not change that.
+        try { await smtp.DisconnectAsync(true, ct); } catch (Exception) { }
     }
 
     public static MimeMessage Build(string from, MailMessage m, string? replyTo = null)
     {
         var msg = new MimeMessage();
-        msg.From.Add(MailboxAddress.Parse(from));
-        if (!string.IsNullOrWhiteSpace(replyTo)) msg.ReplyTo.Add(MailboxAddress.Parse(replyTo));
+        var sender = MailboxAddress.Parse(from);
+        msg.From.Add(m.FromName is { Length: > 0 } name ? new MailboxAddress(name, sender.Address) : sender);
+        var answer = m.ReplyTo ?? replyTo;
+        if (!string.IsNullOrWhiteSpace(answer)) msg.ReplyTo.Add(MailboxAddress.Parse(answer));
         msg.To.Add(MailboxAddress.Parse(m.To));
         msg.Subject = m.Subject;
-        msg.Body = new TextPart("plain") { Text = m.Body };
+        var text = new TextPart("plain") { Text = m.Body };
+        msg.Body = m.Attachment is not { } a ? text : new Multipart("mixed")
+        {
+            text,
+            new MimePart("application", "pdf")
+            {
+                Content = new MimeContent(new MemoryStream(a.Pdf)), ContentDisposition = new ContentDisposition(ContentDisposition.Attachment),
+                ContentTransferEncoding = ContentEncoding.Base64, FileName = a.FileName,
+            },
+        };
         return msg;
     }
 }
@@ -55,6 +88,7 @@ public sealed class PickupMailer(MailOptions o) : IMailer
 /// <summary>No mail configured: nothing is sent. Logs only that a message was dropped, never its content.</summary>
 public sealed class NullMailer(ILogger<NullMailer> log) : IMailer
 {
+    public bool Enabled => false;
     public Task SendAsync(MailMessage m, CancellationToken ct)
     {
         log.LogWarning("E-mail not sent: Mail:SmtpHost and Mail:PickupDirectory are not configured.");

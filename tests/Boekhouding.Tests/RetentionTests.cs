@@ -45,6 +45,13 @@ public class RetentionTests : IAsyncLifetime
         var a = await c.IssuedInvoice(custA, F("scenario|caseA|invoiceDate"), F("scenario|caseA|net"));
         var b = await c.IssuedInvoice(custB, F("scenario|caseB|invoiceDate"), F("scenario|caseB|net"));
         Assert.Equal(200, (await c.Get($"/sales-invoices/{a.Id}/pdf")).Code);
+        // Invoice A was e-mailed once: the addresses on that record are personal data too.
+        await using (var cn = await admin.OpenAsync())
+            await cn.ExecuteAsync(
+                """
+                insert into invoice_email (workspace_id, invoice_id, recipient, reply_to, status, finished_at, requested_by)
+                select workspace_id, id, 'klant-a@klant.test', 'zzp@voorbeeld.test', 'sent', now(), issued_by from sales_invoice where id=@id::uuid
+                """, new { id = a.Id });
 
         // Case C: the owner marks 4100 as real estate before booking the bill.
         var mark = await c.Post("/accounts/4100/retention", new { years = X["settings"]!["realEstateYears"]!.GetValue<int>() }, false);
@@ -110,6 +117,7 @@ public class RetentionTests : IAsyncLifetime
              where e.id in (i.journal_entry_id, (select journal_entry_id from allocation where invoice_id=i.id), (select journal_entry_id from bank_item where id=@bank::uuid))
                and e.description <> @ph
             """, new { id = ids.InvoiceA, bank = ids.BankA, ph }));
+        Assert.Equal("sent||", await Scalar<string>("select status || '|' || recipient || '|' || reply_to from invoice_email where invoice_id=@id::uuid", new { id = ids.InvoiceA }));
         Assert.Equal(0, await Scalar<int>("select count(*)::int from audit_event where target_id=@id::uuid and data <> '{\"erased\":true}'::jsonb", new { id = ids.InvoiceA }));
 
         // Case B (paid in the open year 2026) and its customer are untouched.

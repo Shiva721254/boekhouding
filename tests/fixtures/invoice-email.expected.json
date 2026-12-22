@@ -1,0 +1,22 @@
+{
+  "_source": "Sending an issued invoice by e-mail. Derived by hand from the invoice in slice.expected.json (2026-03-02, 1000.00 + 21% = 1210.00, 30 days = 2026-04-01) before the code was written. Every fact in the message comes from the issued snapshot, never from today's details, so the message and the attached PDF cannot differ.",
+  "replyTo": "administratie@testzzp.test",
+  "customerEmail": "facturen@klant.test",
+  "invoice": {
+    "subject": "Factuur 2026-0001 van Test ZZP (synthetisch)",
+    "attachment": "2026-0001.pdf",
+    "bodyContains": ["Beste Klant Testbedrijf B.V.,", "Hierbij ontvangt u factuur 2026-0001 als PDF-bijlage.", "Factuurdatum: 02-03-2026", "Totaalbedrag: € 1.210,00", "Vervaldatum: 01-04-2026", "Rekeningnummer: NL00TEST0000000001", "Vermeld bij uw betaling: 2026-0001"]
+  },
+  "creditNote": {
+    "subject": "Creditnota 2026-0002 van Test ZZP (synthetisch)",
+    "attachment": "2026-0002.pdf",
+    "bodyContains": ["Hierbij ontvangt u creditnota 2026-0002 als PDF-bijlage.", "Correctie op factuur: 2026-0001"],
+    "bodyExcludes": ["Vervaldatum", "Rekeningnummer", "Vermeld bij uw betaling"]
+  },
+  "retry": {
+    "_rule": "Not delivered for certain and temporary: try again after 2, 4, 8 and 16 minutes; the fifth failure is final. Refused for good: no retry. Unknown whether it was delivered: no retry, because the customer could get the invoice twice; the user decides.",
+    "waitMinutes": [2, 4, 8, 16],
+    "maxAttempts": 5
+  },
+  "limits": { "perWorkspacePerDay": 100 }
+}

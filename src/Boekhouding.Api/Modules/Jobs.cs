@@ -18,12 +18,13 @@ public sealed record JobResult(string Job, int Processed, int Failed, string Det
 /// </summary>
 public static class Jobs
 {
-    public const string Cleanup = "cleanup", PdfRetry = "pdf_retry", Retention = "retention";
-    public static readonly string[] All = [PdfRetry, Cleanup, Retention];
+    public const string Cleanup = "cleanup", PdfRetry = "pdf_retry", Retention = "retention", InvoiceMail = "invoice_mail";
+    public static readonly string[] All = [PdfRetry, InvoiceMail, Cleanup, Retention];
 
     /// <summary>Runs one job now, or returns null if another instance holds its lock.</summary>
     /// <param name="today">Dutch date for the retention job; tests pass a date in the future.</param>
-    public static async Task<JobResult?> RunOnce(Db db, string job, JobOptions o, CancellationToken ct = default, DateOnly? today = null)
+    /// <param name="mailer">Needed by the invoice_mail job only.</param>
+    public static async Task<JobResult?> RunOnce(Db db, string job, JobOptions o, CancellationToken ct = default, DateOnly? today = null, IMailer? mailer = null)
     {
         await using var lockConn = await db.OpenAsync();
         if (!await lockConn.ExecuteScalarAsync<bool>("select pg_try_advisory_lock(hashtext('boekhouding.job.' || @job))", new { job })) return null;
@@ -36,6 +37,7 @@ public static class Jobs
                 Cleanup => await RunCleanup(db),
                 PdfRetry => await RunPdfRetry(db, o, ct),
                 Retention => await Modules.Retention.Run(db, today ?? Domain.InvoiceDeadline.DutchToday(), ct),
+                InvoiceMail => await Modules.InvoiceMail.Run(db, mailer ?? throw new ArgumentNullException(nameof(mailer)), ct),
                 _ => throw new ArgumentException($"Unknown job {job}"),
             };
             await lockConn.ExecuteAsync("update job_run set finished_at=now(), ok=@ok, processed=@p, failed=@f, detail=@d where id=@runId",
@@ -129,12 +131,12 @@ public static class Jobs
 }
 
 /// <summary>Runs the jobs on their intervals inside the web process. Disabled with Jobs:Enabled=false (tests run jobs directly).</summary>
-public sealed class JobRunner(Db db, JobOptions o, ILogger<JobRunner> log) : BackgroundService
+public sealed class JobRunner(Db db, JobOptions o, IMailer mailer, ILogger<JobRunner> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         var last = new Dictionary<string, DateTime>();
-        var every = new Dictionary<string, TimeSpan> { [Jobs.PdfRetry] = TimeSpan.FromMinutes(o.PdfRetryMinutes), [Jobs.Cleanup] = TimeSpan.FromMinutes(o.CleanupMinutes), [Jobs.Retention] = TimeSpan.FromMinutes(o.RetentionMinutes) };
+        var every = new Dictionary<string, TimeSpan> { [Jobs.PdfRetry] = TimeSpan.FromMinutes(o.PdfRetryMinutes), [Jobs.Cleanup] = TimeSpan.FromMinutes(o.CleanupMinutes), [Jobs.Retention] = TimeSpan.FromMinutes(o.RetentionMinutes), [Jobs.InvoiceMail] = TimeSpan.Zero };
         while (!stop.IsCancellationRequested)
         {
             foreach (var job in Jobs.All)
@@ -142,7 +144,9 @@ public sealed class JobRunner(Db db, JobOptions o, ILogger<JobRunner> log) : Bac
                 if (last.TryGetValue(job, out var t) && DateTime.UtcNow - t < every[job]) continue;
                 try
                 {
-                    var r = await Jobs.RunOnce(db, job, o, stop);
+                    // Every poll, but only a run with something to send is logged in job_run.
+                    if (job == Jobs.InvoiceMail && (!mailer.Enabled || !await InvoiceMail.HasWork(db))) continue;
+                    var r = await Jobs.RunOnce(db, job, o, stop, mailer: mailer);
                     last[job] = DateTime.UtcNow;
                     if (r is { Failed: > 0 }) log.LogWarning("Job {Job}: {Detail}", r.Job, r.Detail);
                     else if (r is { Processed: > 0 }) log.LogInformation("Job {Job}: {Detail}", r.Job, r.Detail);

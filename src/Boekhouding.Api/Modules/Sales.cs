@@ -554,7 +554,7 @@ public static class Sales
         await using var c = await ctx.Db.OpenAsync();
         var row = await c.QuerySingleOrDefaultAsync(
             $"""
-            select i.*, {CustomerNameSql} as customer_name, o.outstanding, o.credited, o.credited_total from sales_invoice i
+            select i.*, {CustomerNameSql} as customer_name, p.email as customer_email, o.outstanding, o.credited, o.credited_total from sales_invoice i
               join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
               join ({OutstandingSql}) o on o.id=i.id where i.id=@id
             """, new { ws = ctx.WorkspaceId, id }) ?? throw AppError.NotFound("Factuur niet gevonden");
@@ -573,6 +573,8 @@ public static class Sales
             d["credit_notes"] = Rows.Many(await c.QueryAsync(
                 "select id, number, invoice_date, gross_total from sales_invoice where workspace_id=@ws and credits_invoice_id=@id and status='issued' order by number", new { ws = ctx.WorkspaceId, id }));
         }
+        d["emails"] = Rows.Many(await c.QueryAsync(
+            "select id, recipient, status, failure, attempts, requested_at, finished_at from invoice_email where workspace_id=@ws and invoice_id=@id order by requested_at", new { ws = ctx.WorkspaceId, id }));
         d["refunds"] = Rows.Many(await c.QueryAsync(
             """
             select r.id, r.amount, r.created_at, r.reversed_at, r.reversal_reason, r.journal_entry_id, r.reversal_entry_id, b.booking_date, b.description as bank_description
