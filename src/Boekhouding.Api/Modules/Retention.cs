@@ -159,6 +159,7 @@ public static class Retention
             await c.ExecuteAsync("update sales_invoice_line set description=@ph where workspace_id=@ws and invoice_id = any(@ids)", new { ws, ph = Placeholder, ids }, tx);
             await c.ExecuteAsync("update allocation set reversal_reason=@ph where workspace_id=@ws and invoice_id = any(@ids) and reversal_reason is not null", new { ws, ph = Placeholder, ids }, tx);
             await c.ExecuteAsync("update refund set reversal_reason=@ph where workspace_id=@ws and invoice_id = any(@ids) and reversal_reason is not null", new { ws, ph = Placeholder, ids }, tx);
+            await c.ExecuteAsync("update invoice_email set recipient='', reply_to='' where workspace_id=@ws and invoice_id = any(@ids)", new { ws, ids }, tx);
             await c.ExecuteAsync("delete from document where workspace_id=@ws and id = any(@pdfs)", new { ws, pdfs }, tx);
             await EraseEntries(c, tx, ws, entries);
             await EraseAudit(c, tx, ws, [.. ids, .. links]);

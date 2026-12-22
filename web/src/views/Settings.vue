@@ -41,7 +41,12 @@ async function withdraw(id: string) {
 }
 const hasLogo = ref(false);
 const logoVersion = ref(0); // changes the preview URL after an upload, so the browser does not show the old image
-async function loadLogo() { hasLogo.value = (await api('GET', '/')).has_logo; }
+const replyTo = ref<string | null>(null); // null until loaded: the form appears then, so a late answer never overwrites what is typed
+async function loadLogo() { const w = await api('GET', '/'); hasLogo.value = w.has_logo; replyTo.value ??= w.invoice_reply_to; }
+async function saveReplyTo() {
+  try { const r = await api('PUT', '/invoice-reply-to', { replyTo: replyTo.value }); msg.value = { kind: 'ok', text: r.replyTo ? `Antwoorden van klanten gaan naar ${r.replyTo}.` : 'Antwoordadres verwijderd. Facturen e-mailen staat uit.' }; }
+  catch (e) { fail(e); }
+}
 async function uploadLogo(ev: Event) {
   const input = ev.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -240,6 +245,14 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
       <div class="field"><label for="logo-file">{{ hasLogo ? 'Ander logo kiezen' : 'Logo kiezen' }}</label><input id="logo-file" type="file" accept="image/png,image/jpeg" @change="uploadLogo" /></div>
       <div v-if="hasLogo" class="field"><button type="button" class="secondary shrink" @click="removeLogo">Logo verwijderen</button></div>
     </div>
+  </div>
+  <div class="card" data-testid="antwoordadres"><h2>Facturen e-mailen</h2>
+    <p class="hint">Je klant krijgt de factuur van een adres waarop niemand meeleest. Antwoorden gaan daarom naar het adres hieronder; je klant kan dit adres zien. Zolang het leeg is, kun je geen facturen e-mailen.</p>
+    <form v-if="session.role === 'owner' && replyTo !== null" class="row" @submit.prevent="saveReplyTo">
+      <div class="field"><label for="reply-to">Antwoordadres voor klanten</label><input id="reply-to" v-model="replyTo" type="email" maxlength="200" /></div>
+      <button type="submit" class="shrink">Antwoordadres opslaan</button>
+    </form>
+    <p v-else-if="session.role !== 'owner'">{{ replyTo || 'Nog niet ingesteld.' }}</p>
   </div>
   <div class="card table-wrap"><h2>Toegang</h2>
     <table><tbody><tr v-for="m in members" :key="m.id"><td>{{ m.display_name }}</td><td>{{ m.email }}</td><td>{{ roleNl[m.role] ?? m.role }}</td>

@@ -27,13 +27,17 @@ public static class Sales
     }
     static string Opt(string? s, int max) => (s ?? "").Trim() is var t && t.Length <= max ? t : throw AppError.Invalid("Veld is te lang.");
 
+    static int Terms(int days) => days is >= 0 and <= 365 ? days : throw AppError.Invalid("Betaaltermijn tussen 0 en 365 dagen.");
+    static string Country(string? s) => string.IsNullOrWhiteSpace(s) ? "NL" : s.Trim().ToUpperInvariant() is { Length: 2 } c ? c : throw AppError.Invalid("Landcode heeft 2 letters.");
+    static string Email(string? s)
+    {
+        var e = Opt(s, 200);
+        return e == "" || (e.IndexOf('@') is > 0 and var at && at < e.Length - 1 && !e.Any(char.IsWhiteSpace)) ? e : throw AppError.Invalid("Vul een geldig e-mailadres in, of laat het leeg.");
+    }
+
     public static async Task<object> CreateParty(Ctx ctx, string kind, PartyInput p)
     {
         ctx.Require(Permission.Post);
-        var terms = p.PaymentTermsDays ?? 30;
-        if (terms is < 0 or > 365) throw AppError.Invalid("Betaaltermijn tussen 0 en 365 dagen.");
-        var country = string.IsNullOrWhiteSpace(p.Country) ? "NL" : p.Country.Trim().ToUpperInvariant();
-        if (country.Length != 2) throw AppError.Invalid("Landcode heeft 2 letters.");
         return await Ledger.Command(ctx, async (c, tx) =>
         {
             var row = await c.QuerySingleAsync(
@@ -42,8 +46,52 @@ public static class Sales
                 values (@ws,@kind,@name,@addr,@pc,@city,@country,@kvk,@vat,@email,@terms) returning *
                 """,
                 new { ws = ctx.WorkspaceId, kind, name = Req(p.Name, "naam", 200), addr = Opt(p.AddressLine, 200), pc = Opt(p.PostalCode, 20), city = Opt(p.City, 100),
-                    country, kvk = Opt(p.KvkNumber, 20), vat = Opt(p.VatNumber, 20), email = Opt(p.Email, 200), terms }, tx);
+                    country = Country(p.Country), kvk = Opt(p.KvkNumber, 20), vat = Opt(p.VatNumber, 20), email = Email(p.Email), terms = Terms(p.PaymentTermsDays ?? 30) }, tx);
             await ctx.Audit(c, tx, $"{kind}.created", "party", (Guid)row.id, new { name = (string)row.name });
+            return (object)Rows.One(row);
+        });
+    }
+
+    /// <summary>
+    /// Changes the given fields; a field left out stays as it is, an empty text clears it. Issued invoices keep the details
+    /// in their snapshot; drafts and later credit notes take the new ones when they are issued.
+    /// </summary>
+    public static async Task<object> UpdateParty(Ctx ctx, string kind, Guid id, PartyInput p)
+    {
+        ctx.Require(Permission.Post);
+        return await Ledger.Command(ctx, async (c, tx) =>
+        {
+            var old = await c.QuerySingleOrDefaultAsync("select * from party where workspace_id=@ws and id=@id and kind=@kind for update", new { ws = ctx.WorkspaceId, id, kind }, tx)
+                ?? throw AppError.NotFound(kind == "customer" ? "Klant niet gevonden" : "Leverancier niet gevonden");
+            if (old.erased_at is not null)
+                throw AppError.Conflict("PARTY_ERASED", "De gegevens van deze relatie zijn na de bewaartermijn verwijderd en kunnen niet meer worden gewijzigd.");
+            var changes = new Dictionary<string, object>();
+            T Field<T>(string name, T current, bool given, Func<T> value) where T : notnull
+            {
+                if (!given) return current;
+                var next = value();
+                if (!next.Equals(current)) changes[name] = new { from = current, to = next };
+                return next;
+            }
+            var row = await c.QuerySingleAsync(
+                """
+                update party set name=@name, address_line=@addr, postal_code=@pc, city=@city, country=@country, kvk_number=@kvk, vat_number=@vat, email=@email, payment_terms_days=@terms
+                 where workspace_id=@ws and id=@id returning *
+                """,
+                new
+                {
+                    ws = ctx.WorkspaceId, id,
+                    name = Field("name", (string)old.name, p.Name is not null, () => Req(p.Name, "naam", 200)),
+                    addr = Field("addressLine", (string)old.address_line, p.AddressLine is not null, () => Opt(p.AddressLine, 200)),
+                    pc = Field("postalCode", (string)old.postal_code, p.PostalCode is not null, () => Opt(p.PostalCode, 20)),
+                    city = Field("city", (string)old.city, p.City is not null, () => Opt(p.City, 100)),
+                    country = Field("country", (string)old.country, p.Country is not null, () => Country(p.Country)),
+                    kvk = Field("kvkNumber", (string)old.kvk_number, p.KvkNumber is not null, () => Opt(p.KvkNumber, 20)),
+                    vat = Field("vatNumber", (string)old.vat_number, p.VatNumber is not null, () => Opt(p.VatNumber, 20)),
+                    email = Field("email", (string)old.email, p.Email is not null, () => Email(p.Email)),
+                    terms = Field("paymentTermsDays", (int)old.payment_terms_days, p.PaymentTermsDays is not null, () => Terms(p.PaymentTermsDays!.Value)),
+                }, tx);
+            if (changes.Count > 0) await ctx.Audit(c, tx, $"{kind}.updated", "party", id, changes);
             return (object)Rows.One(row);
         });
     }
@@ -482,6 +530,9 @@ public static class Sales
         return InvoiceDeadline.Evaluate(DateOnly.ParseExact(Rows.Date(r["supply_date"]), "yyyy-MM-dd"), DateOnly.ParseExact(Rows.Date(r["invoice_date"]), "yyyy-MM-dd"), day, issued);
     }
 
+    /// <summary>An issued invoice shows the name it was sent to, also after the customer record changed.</summary>
+    const string CustomerNameSql = "coalesce(i.snapshot->'customer'->>'name', p.name)";
+
     public static async Task<object> List(Ctx ctx, string? asOf)
     {
         ctx.Require(Permission.Read);
@@ -489,7 +540,7 @@ public static class Sales
         var rows = Rows.Many(await c.QueryAsync(
             $"""
             select i.id, i.kind, i.status, i.number, i.version, i.invoice_date, i.supply_date, i.issued_at, i.due_date, i.net_total, i.vat_total, i.gross_total, i.credits_invoice_id,
-                   p.name as customer_name, o.outstanding, o.credited, o.credited_total
+                   {CustomerNameSql} as customer_name, o.outstanding, o.credited, o.credited_total
               from sales_invoice i join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
               join ({OutstandingSql}) o on o.id=i.id order by i.created_at desc
             """, new { ws = ctx.WorkspaceId }));
@@ -503,7 +554,7 @@ public static class Sales
         await using var c = await ctx.Db.OpenAsync();
         var row = await c.QuerySingleOrDefaultAsync(
             $"""
-            select i.*, p.name as customer_name, o.outstanding, o.credited, o.credited_total from sales_invoice i
+            select i.*, {CustomerNameSql} as customer_name, p.email as customer_email, o.outstanding, o.credited, o.credited_total from sales_invoice i
               join party p on p.workspace_id=i.workspace_id and p.id=i.customer_id
               join ({OutstandingSql}) o on o.id=i.id where i.id=@id
             """, new { ws = ctx.WorkspaceId, id }) ?? throw AppError.NotFound("Factuur niet gevonden");
@@ -522,6 +573,8 @@ public static class Sales
             d["credit_notes"] = Rows.Many(await c.QueryAsync(
                 "select id, number, invoice_date, gross_total from sales_invoice where workspace_id=@ws and credits_invoice_id=@id and status='issued' order by number", new { ws = ctx.WorkspaceId, id }));
         }
+        d["emails"] = Rows.Many(await c.QueryAsync(
+            "select id, recipient, status, failure, attempts, requested_at, finished_at from invoice_email where workspace_id=@ws and invoice_id=@id order by requested_at", new { ws = ctx.WorkspaceId, id }));
         d["refunds"] = Rows.Many(await c.QueryAsync(
             """
             select r.id, r.amount, r.created_at, r.reversed_at, r.reversal_reason, r.journal_entry_id, r.reversal_entry_id, b.booking_date, b.description as bank_description
