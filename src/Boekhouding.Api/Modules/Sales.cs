@@ -574,7 +574,7 @@ public static class Sales
                 "select id, number, invoice_date, gross_total from sales_invoice where workspace_id=@ws and credits_invoice_id=@id and status='issued' order by number", new { ws = ctx.WorkspaceId, id }));
         }
         d["emails"] = Rows.Many(await c.QueryAsync(
-            "select id, recipient, status, failure, attempts, requested_at, finished_at from invoice_email where workspace_id=@ws and invoice_id=@id order by requested_at", new { ws = ctx.WorkspaceId, id }));
+            "select id, kind, amount_due, recipient, status, failure, attempts, requested_at, finished_at from invoice_email where workspace_id=@ws and invoice_id=@id order by requested_at", new { ws = ctx.WorkspaceId, id }));
         d["refunds"] = Rows.Many(await c.QueryAsync(
             """
             select r.id, r.amount, r.created_at, r.reversed_at, r.reversal_reason, r.journal_entry_id, r.reversal_entry_id, b.booking_date, b.description as bank_description
