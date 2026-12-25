@@ -34,6 +34,7 @@ jobs:
         run: |
           if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Host 'winget not available here: NOT CHECKED'; exit 0 }
           foreach ($id in 'Git.Git','Microsoft.DotNet.SDK.10','OpenJS.NodeJS.LTS','Docker.DockerDesktop','Google.Antigravity') {
-            winget show --exact --id $id --source winget --accept-source-agreements | Select-Object -First 3
+            $found = winget show --exact --id $id --source winget --accept-source-agreements # read it all: cutting the output off makes winget fail
             if ($LASTEXITCODE -ne 0) { throw "unknown package $id" }
+            Write-Host "$id exists"
           }
