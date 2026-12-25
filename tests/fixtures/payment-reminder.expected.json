@@ -1,0 +1,14 @@
+{
+  "_source": "Payment reminder by e-mail. Derived by hand from slice.expected.json before the code was written: invoice 2026-0001 of 1210.00, due 2026-04-01, receipt 484.00, so 1210.00 - 484.00 = 726.00 is still owed. Names, dates and the IBAN come from the issued snapshot; only the amount owed is today's.",
+  "receipt": "484.00",
+  "outstanding": "726.00",
+  "subject": "Betalingsherinnering factuur 2026-0001 van Test ZZP (synthetisch)",
+  "attachment": "2026-0001.pdf",
+  "bodyContains": ["Beste Klant Testbedrijf B.V.,", "Volgens onze administratie is factuur 2026-0001 van 02-03-2026 nog niet volledig betaald. De vervaldatum was 01-04-2026.", "Factuurbedrag: € 1.210,00", "Nog te betalen: € 726,00", "Rekeningnummer: NL00TEST0000000001", "Vermeld bij uw betaling: 2026-0001", "Hebt u al betaald? Dan kunt u deze e-mail als niet verzonden beschouwen."],
+  "bodyExcludes": ["Hierbij ontvangt u", "incassokosten", "rente"],
+  "rules": {
+    "overdue": "only from the day after the due date (Dutch date)",
+    "daysBetween": 7,
+    "changedBeforeSending": "a payment or credit note after the user confirmed means the amount is wrong: the reminder is not sent"
+  }
+}
