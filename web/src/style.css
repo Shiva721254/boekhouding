@@ -43,6 +43,8 @@ tfoot td { font-weight: 700; }
 .badge.ok { background: #dafbe1; color: var(--ok); } .badge.warn { background: #fff8c5; color: var(--warn); } .badge.bad { background: #ffebe9; color: var(--bad); }
 .alert { padding: 12px; border-radius: 6px; margin-bottom: 12px; border: 1px solid; }
 .alert.warn { background: #fff8c5; border-color: #d4a72c; } .alert.error { background: #ffebe9; border-color: #ff8182; } .alert.ok { background: #dafbe1; border-color: #4ac26b; } .alert.info { background: #ddf4ff; border-color: #54aeff; }
+/* A status message stays in view: forms further down the page (e.g. Facturen e-mailen) otherwise confirm out of sight. */
+.alert[role="status"] { position: sticky; top: 8px; z-index: 5; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
 .tabs button[aria-selected="false"] { background: #fff; color: var(--brand); }
 .muted { color: var(--muted); }
