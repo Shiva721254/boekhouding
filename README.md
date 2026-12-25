@@ -2,7 +2,7 @@
 
 .NET 10 API + PostgreSQL 16 + Vue 3 (Dutch UI). **Synthetic data only.** Do not connect real bank accounts or load real customer records without the owner's written authorization.
 
-Design: [docs/ARCHITECTURE-v2.0.md](docs/ARCHITECTURE-v2.0.md) · Status and next steps: [HANDOVER.md](HANDOVER.md) · Bank file formats (camt.053, MT940, CSV): [docs/BANK-CSV-FORMAT.md](docs/BANK-CSV-FORMAT.md)
+Design: [docs/ARCHITECTURE-v2.0.md](docs/ARCHITECTURE-v2.0.md) · Status and next steps: [HANDOVER.md](HANDOVER.md) · Rules for AI agents: [AGENTS.md](AGENTS.md) · Bank file formats (camt.053, MT940, CSV): [docs/BANK-CSV-FORMAT.md](docs/BANK-CSV-FORMAT.md)
 
 ## Prerequisites
 
@@ -83,7 +83,7 @@ Configuration keys (see `.env.example`): `ConnectionStrings:Default`, `Session:S
 ## Tests
 
 ```bash
-dotnet test tests/Boekhouding.Tests     # 50 tests on real PostgreSQL (boekhouding_test; override with TEST_CONNECTION_STRING)
+dotnet test tests/Boekhouding.Tests     # all API tests on real PostgreSQL (boekhouding_test; override with TEST_CONNECTION_STRING)
 npm run typecheck:web
 npm run test:e2e                         # Playwright: fresh seeded DB boekhouding_e2e on port 5199 (PW_CHANNEL=chromium if Chrome is absent)
 npm run verify                           # all of the above

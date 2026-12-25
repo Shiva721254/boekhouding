@@ -86,7 +86,7 @@ Then continue with Step 3 (smoke test), Step 4 (e-mail) and [First owner account
 
 ## What you need
 
-1. A domain with DNS **A records** for the domain itself (`@`) and for `www`, both pointing to the server's IPv4 address. An **AAAA record** (IPv6) is optional, but if one exists it must point to this server too. Caddy needs this to get the certificates. Production domain: **`shivaboekhouding.nl`** (bought at STRATO on 2026-12-21); see [Going live on shivaboekhouding.nl](#going-live-on-shivaboekhouding-nl).
+1. A domain with DNS **A records** for the domain itself (`@`) and for `www`, both pointing to the server's IPv4 address. An **AAAA record** (IPv6) is optional, but if one exists it must point to this server too. Caddy needs this to get the certificates. Production domain: **`shivaboekhouding.nl`** (bought at STRATO on 2026-12-21); see [Going live on shivaboekhouding.nl](#going-live-on-shivaboekhoudingnl).
 2. SSH access to the server as `root` with an **SSH key** (`ssh-copy-id root@<server-ip>` from your own PC). When root has a key, `setup-server.sh` turns password login off; without a key it leaves passwords on and warns.
 3. A plain Ubuntu server **without Plesk**: Plesk takes ports 80/443. `setup-server.sh` stops with a message if Plesk or another web server is found.
 4. Optional but recommended: a free check on [healthchecks.io](https://healthchecks.io) (or similar). Put its URL in `HEALTHCHECK_URL` in `deploy/.env` and you get an e-mail when a nightly backup fails or does not run.
@@ -114,6 +114,8 @@ curl -fsS https://<your-domain>/api/v1/health    # {"ok":true}
 ## Going live on shivaboekhouding.nl
 
 ### Step 1 – DNS at STRATO (do this first: it can take up to 24 hours)
+
+The menu names below are from the German STRATO panel. In the Dutch panel (strato.nl) they are for example *eigen IP-adres*, *Instellingen doorvoeren* and *Terug naar DNS-beheer*.
 
 In the STRATO customer login ([STRATO FAQ: DNS-Einträge verwalten](https://www.strato.de/faq/domains/wie-kann-ich-bei-strato-meine-dns-eintraege-verwalten/)):
 
@@ -206,6 +208,66 @@ bash /opt/boekhouding/deploy/update.sh
 
 **Run it at least once a month, even without a new app version.** Ubuntu's automatic updates patch the server itself, but not the software inside the containers: only a fresh image pull brings those security fixes. A plain `docker compose up -d --build` reuses the old cached images.
 
+## Test site: update, check and go back
+
+For the shared STRATO VPS, after a release pull request is merged into `main`. The owner runs these commands. `deploy/.env` is readable by root only, so use `sudo`. Never paste passwords, invitation links or the contents of `.env` into a chat.
+
+**1. Log in** from PowerShell on the PC. The server's address is in the STRATO panel; it is deliberately not in this public repository.
+
+```powershell
+ssh -i $env:USERPROFILE\.ssh\id_strato shiva@<server-ip>
+```
+
+**2. Note the current version** (all following blocks: in the server window). Write down the 7-character code; you need it to go back.
+
+```bash
+cd /opt/boekhouding/deploy
+sudo git -C /opt/boekhouding log --oneline -1
+```
+
+**3. Update.** This makes a backup first, then downloads, rebuilds and restarts. Migrations run when the app starts.
+
+```bash
+sudo bash update.sh
+```
+
+**4. Check.** Expected: the new commit, `app` and `db` healthy, an `applied NNN_...` line for a new migration, `{"ok":true}`, and 200 for each website.
+
+```bash
+sudo git -C /opt/boekhouding log --oneline -1
+sudo docker compose ps
+sudo docker compose logs app 2>&1 | grep -i "applied" | tail -n 3
+docker exec shiva-web-caddy-1 wget -qO- --header 'Host: shivaboekhouding.nl' http://boekhouding-app:8080/api/v1/health; echo
+for u in https://shivacomputers.nl/en https://assist.shivacomputers.nl/en https://rescue.shivacomputers.nl/en; do curl -s -o /dev/null -m 10 -w "%{http_code} $u\n" $u; done
+```
+
+**5. Go back** if something is wrong. This works only while the new migrations are expand-only (they add, and never remove or rename); check that before the release. Data entered after the update stays.
+
+```bash
+cd /opt/boekhouding/deploy
+sudo git -C /opt/boekhouding checkout <code from step 2>
+sudo docker compose up -d --build app
+sudo docker compose ps
+```
+
+Before the next normal update: `sudo git -C /opt/boekhouding checkout main`. Restoring a backup replaces all data, so do that only if the database itself is damaged.
+
+Switching the site off, or connecting it again, happens in the `shivacomputers` repository: `sites/vps-hosting/BOOKKEEPING-PREVIEW.md`. Never run plain `site-deploy main-web` for this: without the pin file `sources/main-web.env` it replaces the live website with an older one.
+
+### First real e-mail test
+
+1. Open `https://shivaboekhouding.nl` and log in: first the preview password, then your own account.
+2. Go to **Periodes en logboek**, card **Facturen e-mailen**. Fill in **Antwoordadres voor klanten** with your own inbox and click **Antwoordadres opslaan**.
+3. Create a test customer with your own e-mail address, and issue a small made-up invoice for it.
+4. Open the invoice, click **E-mailen naar klant** and confirm.
+5. Within about a minute the e-mail should arrive from `noreply@shivaboekhouding.nl`. Check that it is not in spam, that the PDF opens, and that "Reply" goes to the address from step 2.
+
+If it does not arrive, this shows the reason without passwords:
+
+```bash
+cd /opt/boekhouding/deploy && sudo docker compose logs --since 15m app 2>&1 | grep -iE "mail|smtp" | tail -n 20
+```
+
 ## Backups and restore
 
 - `deploy/backup.sh` (daily via `boekhouding-backup.timer`): `pg_dump` of the database plus the Data Protection keys, both encrypted with AES-256 (`gpg`), 14 days kept in `deploy/backups/`.
@@ -238,4 +300,5 @@ CI runs the whole test suite a second time as such a role.
 - 768 MB / 512 MB limits: app and database start healthy (idle use 44 MB / 77 MB), backup + restore test OK (2026-12-21).
 - Shared-server mode simulated on 2026-12-21 with Docker: a separate "websites" compose project with its own Caddy (ports 80/443) plus `setup-shared.sh` and `docker compose up`: `/api/v1/health` through the existing Caddy gives `{"ok":true}`, `www` gives 301, HSTS present, the website still served, a website container has no route to the database or the app, limits applied (then 1 GB / 768 MB; lowered to 768 MB / 512 MB after measuring the real VPS), backup + restore test OK, `update.sh` skips the Caddy image.
 - `Mail:ReplyTo` covered by `MailTests` (header present when set, absent when empty).
-- **Not yet done on the real server:** `setup-server.sh`, a real Let's Encrypt certificate for `shivaboekhouding.nl`, mail through STRATO SMTP, off-site backup.
+- On the real shared server (2026-12-22): installed behind the preview password with a valid certificate, updated to `36fae7d` with `update.sh`, backup and restore test OK, the other websites still answer 200.
+- **Not yet done on the real server:** mail through STRATO SMTP, off-site backup, backup alerts. `setup-server.sh` has not run on a real server and must not run on the shared one.
