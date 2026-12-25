@@ -122,9 +122,20 @@ function Initialize-App {
     Invoke-Checked 'The application could not be built.' { dotnet build src/Boekhouding.Api -v quiet }
 }
 
+# On its first start PostgreSQL restarts once after creating the databases; only then does it answer on TCP.
+function Wait-Database {
+    for ($i = 0; $i -lt 30; $i++) {
+        docker compose exec -T postgres pg_isready -q -h 127.0.0.1 -U postgres
+        if ($LASTEXITCODE -eq 0) { return }
+        Start-Sleep -Seconds 2
+    }
+    throw 'The local database does not answer. Run: docker compose logs postgres'
+}
+
 function Initialize-Database {
     Start-Docker
     Invoke-Checked 'The local database did not start. Is another PostgreSQL using port 5432?' { docker compose up -d --wait }
+    Wait-Database
     $env:ASPNETCORE_ENVIRONMENT = 'Development'
     $env:ConnectionStrings__Default = 'Host=127.0.0.1;Port=5432;Username=postgres;Password=postgres;Database=boekhouding'
     Invoke-Checked 'The demo data could not be created. See "Troubleshooting" in README.md.' {
