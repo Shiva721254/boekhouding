@@ -1,0 +1,39 @@
+# Runs scripts/setup-windows.ps1 in real Windows PowerShell 5.1. GitHub's Windows machines cannot run Linux
+# containers, so the database step is not covered here.
+name: setup-windows
+on:
+  push:
+    paths: [scripts/setup-windows.ps1, .github/workflows/setup-windows.yml]
+jobs:
+  setup:
+    runs-on: windows-latest
+    defaults: { run: { shell: powershell } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: first run, downloaded and started the way the owner does it
+        run: |
+          $script = Get-Content scripts/setup-windows.ps1 -Raw
+          & ([scriptblock]::Create($script)) -Folder "$env:RUNNER_TEMP\bk" -SkipInstall -SkipDatabase
+          if ((git -C "$env:RUNNER_TEMP\bk" branch --show-current) -ne 'develop') { throw 'not on develop' }
+          if (-not (Test-Path "$env:RUNNER_TEMP\bk\web\dist\index.html")) { throw 'website not built' }
+          if ((Get-Clipboard -Raw) -notmatch 'You are taking over') { throw 'prompt not on the clipboard' }
+      - name: second run works, and unsaved work is never overwritten
+        run: |
+          $script = [scriptblock]::Create((Get-Content scripts/setup-windows.ps1 -Raw))
+          & $script -Folder "$env:RUNNER_TEMP\bk" -SkipInstall -SkipDatabase
+          Add-Content "$env:RUNNER_TEMP\bk\README.md" 'my own change'
+          $refused = $false
+          try { & $script -Folder "$env:RUNNER_TEMP\bk" -SkipInstall -SkipDatabase } catch { $refused = $_.Exception.Message -match 'unsaved work' }
+          if (-not $refused) { throw 'unsaved work was not protected' }
+          if ((Get-Content "$env:RUNNER_TEMP\bk\README.md" -Raw) -notmatch 'my own change') { throw 'change lost' }
+      - name: the winget package names exist
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Host 'winget not available here: NOT CHECKED'; exit 0 }
+          foreach ($id in 'Git.Git','Microsoft.DotNet.SDK.10','OpenJS.NodeJS.LTS','Docker.DockerDesktop','Google.Antigravity') {
+            winget show --exact --id $id --source winget --accept-source-agreements | Select-Object -First 3
+            if ($LASTEXITCODE -ne 0) { throw "unknown package $id" }
+          }

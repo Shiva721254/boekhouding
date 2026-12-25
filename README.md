@@ -38,6 +38,14 @@ Set `App__BaseUrl` (for example `http://127.0.0.1:5080`) to print the full link.
 
 ### Windows (PowerShell)
 
+**Quick setup:** paste this line in PowerShell. [`scripts/setup-windows.ps1`](scripts/setup-windows.ps1) installs what is missing, gets the code in `Desktop\boekhouding`, fills the demo database and copies the prompt for Google Antigravity to the clipboard. It is safe to run again.
+
+```powershell
+irm https://raw.githubusercontent.com/Shiva721254/boekhouding/develop/scripts/setup-windows.ps1 | iex
+```
+
+Or by hand:
+
 Same steps; set environment variables with `$env:` instead of `export`:
 
 ```powershell
