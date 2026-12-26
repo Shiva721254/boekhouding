@@ -11,6 +11,7 @@ namespace Boekhouding.Api.Modules;
 public sealed record PartyInput(string? Name, string? AddressLine, string? PostalCode, string? City, string? Country, string? KvkNumber, string? VatNumber, string? Email, int? PaymentTermsDays);
 public sealed record DraftLineInput(string? Description, string? Quantity, string? UnitPrice, string? VatCode, string? CostCentre = null);
 public sealed record DraftInput(Guid CustomerId, string? InvoiceDate, string? SupplyDate, string? DueDate, List<DraftLineInput>? Lines);
+public sealed record CopyDraftInput(string? InvoiceDate = null, string? SupplyDate = null, string? DueDate = null);
 public sealed record CreditLineInput(int LineNo, string? Quantity);
 /// <summary>Lines null or empty: credit everything that is still creditable.</summary>
 /// <summary>Refund true: the customer has paid more than remains due after this credit; the difference is to be paid back.</summary>
@@ -199,6 +200,69 @@ public static class Sales
             await WriteLines(c, tx, ctx, id, k, await ResolveCostCentres(c, tx, ctx, input.Lines!));
             await ctx.Audit(c, tx, "invoice.draft_updated", "sales_invoice", id, new { version = expectedVersion + 1 });
             return (object)new { id, version = expectedVersion + 1 };
+        });
+    }
+
+    /// <summary>
+    /// Copies an earlier invoice (draft or issued) into a brand-new draft with fresh dates and no invoice number.
+    /// Frozen/issued metadata is never copied; inactive cost centres fall back to the workspace default.
+    /// </summary>
+    public static async Task<Recorded> CopyDraft(Ctx ctx, Guid id, CopyDraftInput? input, string? idemKey)
+    {
+        ctx.Require(Permission.Post);
+        var invoiceDate = string.IsNullOrWhiteSpace(input?.InvoiceDate) ? Today() : input!.InvoiceDate!.Trim();
+        var supplyDate = string.IsNullOrWhiteSpace(input?.SupplyDate) ? invoiceDate : input!.SupplyDate!.Trim();
+        var dueDate = string.IsNullOrWhiteSpace(input?.DueDate) ? null : input!.DueDate!.Trim();
+        if (!IsDate(invoiceDate) || !IsDate(supplyDate) || (dueDate != null && !IsDate(dueDate)))
+            throw AppError.Invalid("Datums als jjjj-mm-dd.");
+
+        return await Idempotency.Run(ctx, idemKey, "sales_invoice.copy", new { id, invoiceDate, supplyDate, dueDate }, async (c, tx) =>
+        {
+            var src = await c.QuerySingleOrDefaultAsync(
+                "select id, kind, status, number, customer_id, series_id, erased_at from sales_invoice where workspace_id=@ws and id=@id",
+                new { ws = ctx.WorkspaceId, id }, tx) ?? throw AppError.NotFound("Factuur niet gevonden");
+            if ((string)src.kind == "credit_note")
+                throw AppError.Conflict("NOT_COPYABLE", "Een creditnota kan niet worden gekopieerd. Kopieer een gewone factuur of maak een nieuw concept.");
+            if ((string)src.kind != "invoice")
+                throw AppError.Conflict("NOT_COPYABLE", "Een openstaande post uit uw vorige administratie kan niet worden gekopieerd.");
+            if (src.erased_at is not null)
+                throw AppError.Conflict("INVOICE_ERASED", "De inhoud van deze factuur is na de bewaartermijn verwijderd en kan niet meer worden gekopieerd.");
+
+            var cust = await c.QuerySingleOrDefaultAsync(
+                "select payment_terms_days, erased_at from party where workspace_id=@ws and id=@cid and kind='customer'",
+                new { ws = ctx.WorkspaceId, cid = (Guid)src.customer_id }, tx) ?? throw AppError.NotFound("Klant niet gevonden");
+            if (cust.erased_at is not null)
+                throw AppError.Conflict("PARTY_ERASED", "De gegevens van deze klant zijn na de bewaartermijn verwijderd en kunnen niet meer voor een nieuwe factuur worden gebruikt.");
+
+            var srcLines = (await c.QueryAsync(
+                """
+                select l.description, l.quantity, l.unit_price, l.vat_code, l.cost_centre_id, cc.is_active as cost_centre_active
+                  from sales_invoice_line l
+                  left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
+                 where l.workspace_id=@ws and l.invoice_id=@id
+                 order by l.line_no
+                """, new { ws = ctx.WorkspaceId, id }, tx)).ToList();
+            if (srcLines.Count == 0)
+                throw AppError.Invalid("De bronfactuur heeft geen regels.");
+
+            var lines = srcLines.Select(l => new LineInput((string)l.description, (decimal)l.quantity, (decimal)l.unit_price, (string)l.vat_code)).ToList();
+            var defCc = await CostCentres.Default(c, tx, ctx.WorkspaceId);
+            var costCentres = srcLines.Select(l => l.cost_centre_id is Guid ccId && l.cost_centre_active is true ? (Guid?)ccId : defCc).ToList();
+
+            var method = Vat.ParseMethod(await c.QuerySingleAsync<string>("select vat_rounding from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx));
+            var k = Calc(lines, method);
+            var due = dueDate ?? DateOnly.ParseExact(invoiceDate, "yyyy-MM-dd").AddDays((int)cust.payment_terms_days).ToString("yyyy-MM-dd");
+
+            var row = await c.QuerySingleAsync(
+                """
+                insert into sales_invoice (workspace_id, customer_id, series_id, invoice_date, supply_date, due_date, net_total, vat_total, gross_total)
+                values (@ws,@cust,@series,@inv::date,@sup::date,@due::date,@net,@vat,@gross) returning id, version
+                """,
+                new { ws = ctx.WorkspaceId, cust = (Guid)src.customer_id, series = (Guid)src.series_id, inv = invoiceDate, sup = supplyDate, due, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
+            Guid newId = row.id;
+            await WriteLines(c, tx, ctx, newId, k, costCentres);
+            await ctx.Audit(c, tx, "invoice.draft_copied", "sales_invoice", newId, new { sourceInvoiceId = id, sourceNumber = (string?)src.number, gross = Money.Str(k.Gross) });
+            return (201, (object)new { id = newId, version = (int)row.version, copiedFromId = id, totals = new { net = k.Net, vat = k.Vat, gross = k.Gross } });
         });
     }
 
