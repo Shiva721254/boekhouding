@@ -164,13 +164,17 @@ public class InvoiceEmailTests : IAsyncLifetime
         var m = await LastMail(c, inv);
         Assert.Equal(("failed", "temporary", X["retry"]!["maxAttempts"]!.GetValue<int>()), (m["status"]!.GetValue<string>(), m["failure"]!.GetValue<string>(), m["attempts"]!.GetValue<int>()));
 
-        foreach (var (error, failure) in new (Exception, string)[] { (new MailNotAcceptedException(false, new IOException("no such mailbox")), "refused"), (new IOException("connection lost while sending"), "unknown") })
+        foreach (var (error, failure) in new (Exception, string)[] { (new MailNotAcceptedException(false, new IOException("no such mailbox")), "refused"),
+                     (new MailNotAcceptedException(true, new MailKit.Security.AuthenticationException("535: Authentication credentials invalid"), login: true), "login"), (new IOException("connection lost while sending"), "unknown") })
         {
             f.Mail.Fail = error;
             Assert.Equal(202, (await Mail(c, inv)).Code);
             Assert.Equal(1, (await RunJob()).Failed);
             Assert.Equal(failure, (await LastMail(c, inv))["failure"]!.GetValue<string>());
         }
+        // A wrong mailbox password is not retried for half an hour, and the logbook says why it failed.
+        var failed = (await c.Get("/audit-events")).Body!.AsArray().Where(e => e!["action"]!.GetValue<string>() == "invoice.email_failed").Select(e => e!.ToJsonString()).ToList();
+        Assert.Contains(failed, e => e.Contains("Authentication credentials invalid") && e.Contains("\"login\""));
 
         // The app stopped while sending: never sent again by itself.
         f.Mail.Fail = null;
