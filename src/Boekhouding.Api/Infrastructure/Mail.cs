@@ -15,8 +15,14 @@ public sealed record MailMessage(string To, string Subject, string Body)
     public MailAttachment? Attachment { get; init; }
 }
 
-/// <summary>The message was certainly not accepted by the mail server. Any other exception means: unknown.</summary>
-public sealed class MailNotAcceptedException(bool temporary, Exception inner) : Exception(inner.Message, inner) { public bool Temporary { get; } = temporary; }
+/// <summary>The message was certainly not accepted by the mail server. Any other exception means: unknown.
+/// Login: the server refused our own sign-in (wrong mailbox password or user), so retrying will not help until the
+/// configuration is fixed.</summary>
+public sealed class MailNotAcceptedException(bool temporary, Exception inner, bool login = false) : Exception(inner.Message, inner)
+{
+    public bool Temporary { get; } = temporary && !login;
+    public bool Login { get; } = login;
+}
 
 /// <summary>Sends one e-mail. Implementations must not log the body: it can hold a one-time link.</summary>
 public interface IMailer
@@ -44,6 +50,7 @@ public sealed class SmtpMailer(MailOptions o) : IMailer
             await smtp.ConnectAsync(o.SmtpHost!, o.SmtpPort, o.SmtpPort == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTls, ct);
             if (!string.IsNullOrEmpty(o.SmtpUser)) await smtp.AuthenticateAsync(o.SmtpUser, o.SmtpPassword ?? "", ct);
         }
+        catch (AuthenticationException e) { throw new MailNotAcceptedException(false, e, login: true); } // nothing was sent yet
         catch (Exception e) when (e is not OperationCanceledException) { throw new MailNotAcceptedException(true, e); } // nothing was sent yet
         try { await smtp.SendAsync(new MailKit.SendRequest(msg), ct); }
         catch (SmtpCommandException e) { throw new MailNotAcceptedException((int)e.StatusCode is >= 400 and < 500, e); } // 4xx: try later, 5xx: refused
