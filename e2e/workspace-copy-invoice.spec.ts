@@ -8,9 +8,7 @@ test('invoice: copy an issued invoice into a new draft and edit the draft', asyn
   await page.getByRole('link', { name: 'Facturen' }).click();
 
   await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
-  const custSelect = page.getByLabel('Klant');
-  const firstCustomer = await custSelect.locator('option:not([disabled])').first().getAttribute('value');
-  await custSelect.selectOption(firstCustomer!);
+  await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
   await page.getByLabel('Omschrijving').fill('Maandelijks onderhoud maart');
   await page.getByLabel('Aantal').fill('2');
   await page.getByLabel('Prijs per stuk (excl. btw)').fill('100,00');
