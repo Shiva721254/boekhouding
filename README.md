@@ -2,7 +2,7 @@
 
 .NET 10 API + PostgreSQL 16 + Vue 3 (Dutch UI). **Synthetic data only.** Do not connect real bank accounts or load real customer records without the owner's written authorization.
 
-Design: [docs/ARCHITECTURE-v2.0.md](docs/ARCHITECTURE-v2.0.md) · Status and next steps: [HANDOVER.md](HANDOVER.md) · Bank file formats (camt.053, MT940, CSV): [docs/BANK-CSV-FORMAT.md](docs/BANK-CSV-FORMAT.md)
+Design: [docs/ARCHITECTURE-v2.0.md](docs/ARCHITECTURE-v2.0.md) · Status and next steps: [HANDOVER.md](HANDOVER.md) · Rules for AI agents: [AGENTS.md](AGENTS.md) · Bank file formats (camt.053, MT940, CSV): [docs/BANK-CSV-FORMAT.md](docs/BANK-CSV-FORMAT.md)
 
 ## Prerequisites
 
@@ -37,6 +37,14 @@ dotnet run --project src/Boekhouding.Api -- --invite-owner nieuwe-ondernemer@voo
 Set `App__BaseUrl` (for example `http://127.0.0.1:5080`) to print the full link. For local experiments only, `Auth__OpenSignup=true` brings back the *Nieuw account* button.
 
 ### Windows (PowerShell)
+
+**Quick setup:** paste this line in PowerShell. [`scripts/setup-windows.ps1`](scripts/setup-windows.ps1) installs what is missing, gets the code in `Desktop\boekhouding`, fills the demo database and copies the prompt for Google Antigravity to the clipboard. It is safe to run again.
+
+```powershell
+irm https://raw.githubusercontent.com/Shiva721254/boekhouding/develop/scripts/setup-windows.ps1 | iex
+```
+
+Or by hand:
 
 Same steps; set environment variables with `$env:` instead of `export`:
 
@@ -83,7 +91,7 @@ Configuration keys (see `.env.example`): `ConnectionStrings:Default`, `Session:S
 ## Tests
 
 ```bash
-dotnet test tests/Boekhouding.Tests     # 50 tests on real PostgreSQL (boekhouding_test; override with TEST_CONNECTION_STRING)
+dotnet test tests/Boekhouding.Tests     # all API tests on real PostgreSQL (boekhouding_test; override with TEST_CONNECTION_STRING)
 npm run typecheck:web
 npm run test:e2e                         # Playwright: fresh seeded DB boekhouding_e2e on port 5199 (PW_CHANNEL=chromium if Chrome is absent)
 npm run verify                           # all of the above

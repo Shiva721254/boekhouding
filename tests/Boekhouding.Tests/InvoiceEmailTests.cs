@@ -44,6 +44,71 @@ public class InvoiceEmailTests : IAsyncLifetime
         return (c, cust, (await c.IssuedInvoice(cust)).Id);
     }
 
+    static Task<Res> Remind(Client c, string invoiceId, string amount, string? key = null) => c.Post($"/sales-invoices/{invoiceId}/reminder", new { to = To, amountDue = amount }, key);
+
+    async Task Pay(Client c, string invoiceId, string amount)
+    {
+        var item = await c.Receipt(amount.Replace('.', ','));
+        Assert.Equal(201, (await c.Post("/bank-allocations", new { bankItemId = item["id"]!.GetValue<string>(), allocations = new[] { new { invoiceId, amount } } })).Code);
+    }
+
+    [Fact]
+    public async Task Reminder_states_what_is_still_owed_and_waits_a_week()
+    {
+        var x = Fixture.PaymentReminder;
+        var (c, _, inv) = await Ready();
+        await Pay(c, inv, Fixture.S("receipt", x));
+        Assert.Equal("AMOUNT_CHANGED", (await Remind(c, inv, "1210.00")).S("code")); // the screen was open before the payment
+        var r = await Remind(c, inv, Fixture.S("outstanding", x));
+        Assert.True(r.Code == 202, r.Body?.ToJsonString());
+        Assert.Equal("1 sent, 0 to retry, 0 failed", (await RunJob()).Detail);
+        AssertMessage(Assert.Single(f.Mail.Sent), x, (await c.Get($"/sales-invoices/{inv}/pdf")).Raw);
+        var m = await LastMail(c, inv);
+        Assert.Equal(("reminder", "sent", Fixture.S("outstanding", x)), (m["kind"]!.GetValue<string>(), m["status"]!.GetValue<string>(), m["amount_due"]!.GetValue<string>()));
+        Assert.Contains((await c.Get("/audit-events")).Body!.AsArray(), e => e!["action"]!.GetValue<string>() == "invoice.reminded");
+
+        Assert.Equal("REMINDER_TOO_SOON", (await Remind(c, inv, "726.00")).S("code"));
+        Assert.Equal(202, (await Mail(c, inv)).Code); // the invoice itself may still be sent again
+        await RunJob();
+        async Task Age(int days) => await Sql("alter table invoice_email disable trigger invoice_email_guard; update invoice_email set requested_at = now() - make_interval(days => @days) + interval '1 minute'; alter table invoice_email enable trigger invoice_email_guard", new { days });
+        await Age(x["rules"]!["daysBetween"]!.GetValue<int>());
+        Assert.Equal("REMINDER_TOO_SOON", (await Remind(c, inv, "726.00")).S("code"));
+        await Age(x["rules"]!["daysBetween"]!.GetValue<int>() + 1);
+        Assert.Equal(202, (await Remind(c, inv, "726.00")).Code);
+    }
+
+    [Fact]
+    public async Task Reminder_is_not_sent_when_the_customer_paid_in_the_meantime()
+    {
+        var (c, _, inv) = await Ready();
+        Assert.Equal(202, (await Remind(c, inv, "1210.00")).Code);
+        await Pay(c, inv, "1210.00");
+        Assert.Equal(1, (await RunJob()).Failed);
+        Assert.Empty(f.Mail.Sent);
+        Assert.Equal("changed", (await LastMail(c, inv))["failure"]!.GetValue<string>());
+        Assert.Equal("NOTHING_DUE", (await Remind(c, inv, "0.00")).S("code"));
+    }
+
+    [Fact]
+    public async Task Reminder_only_after_the_due_date_and_only_for_invoices()
+    {
+        var today = Sales.Today();
+        var c = await Client.NewOwner(f, biz: new() { ["fiscalYear"] = int.Parse(today[..4]) });
+        var cust = await c.Customer();
+        Assert.Equal(200, (await c.Send(HttpMethod.Patch, $"/customers/{cust}", new { email = To, paymentTermsDays = 0 })).Code);
+        Assert.Equal(200, (await c.Send(HttpMethod.Put, "/invoice-reply-to", new { replyTo = ReplyTo })).Code);
+        var inv = (await c.IssuedInvoice(cust, today)).Id;
+        Assert.Equal(today, (await c.Get($"/sales-invoices/{inv}")).S("due_date"));
+        Assert.Equal("NOT_OVERDUE", (await Remind(c, inv, "1210.00")).S("code")); // due today is not late yet
+        var credit = (await c.Post($"/sales-invoices/{inv}/credit", new { date = today, reason = "Niet geleverd" })).S("id");
+        Assert.Equal("NOT_REMINDABLE", (await Remind(c, credit, "-1210.00")).S("code"));
+
+        var other = await Client.NewOwner(f, "remother");
+        Assert.Equal(404, (await Remind(other, inv, "1210.00")).Code);
+        Assert.Equal(200, (await c.Post("/members", new { email = "eigenaar-remother@voorbeeld.test", role = "viewer" }, false)).Code);
+        Assert.Equal(403, (await Remind(other.As(c.WorkspaceId), inv, "1210.00")).Code);
+    }
+
     static void AssertMessage(MailMessage m, JsonNode expected, byte[] pdf)
     {
         Assert.Equal((To, ReplyTo, expected["subject"]!.GetValue<string>()), (m.To, m.ReplyTo, m.Subject));
