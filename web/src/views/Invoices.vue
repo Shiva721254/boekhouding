@@ -1,3 +1,7 @@
+<script lang="ts">
+let nextMsg: { kind: string; text: string } | null = null;
+</script>
+
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
@@ -22,8 +26,63 @@ async function load() {
   const id = props.route.split('/')[1];
   detail.value = id ? await api('GET', `/sales-invoices/${id}`) : null;
 }
-onMounted(load);
+onMounted(() => {
+  if (nextMsg) { msg.value = nextMsg; nextMsg = null; }
+  load();
+});
 const canMail = computed(() => detail.value?.status === 'issued' && !detail.value.erased_at && detail.value.kind !== 'opening_item' && session.role !== 'viewer');
+const canCopy = computed(() => detail.value?.kind === 'invoice' && !detail.value.erased_at && session.role !== 'viewer');
+const canEditDraft = computed(() => detail.value?.status === 'draft' && detail.value?.kind === 'invoice' && session.role !== 'viewer');
+const copying = ref(false);
+const editing = ref(false);
+const editDraft = reactive({ customerId: '', invoiceDate: '', supplyDate: '', dueDate: '', lines: [] as { description: string; quantity: string; unitPrice: string; vatCode: string; costCentre: string }[] });
+
+const trimQty = (v: string) => v.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+const trimPrice = (v: string) => v.replace(/(\.\d{2}\d*?)0+$/, '$1');
+
+async function copyInvoice() {
+  if (copying.value) return;
+  copying.value = true;
+  msg.value = null;
+  try {
+    const sourceLabel = detail.value.number ? `factuur ${detail.value.number}` : 'het eerdere concept';
+    const r = await api('POST', `/sales-invoices/${detail.value.id}/copy`, {}, { idempotent: true });
+    nextMsg = { kind: 'ok', text: `Concept gemaakt op basis van ${sourceLabel}. Controleer de gegevens en reik de factuur uit.` };
+    location.hash = `facturen/${r.id}`;
+  } catch (e) { fail(e); } finally { copying.value = false; }
+}
+
+function startEdit() {
+  msg.value = null;
+  editDraft.customerId = detail.value.customer_id;
+  editDraft.invoiceDate = detail.value.invoice_date.slice(0, 10);
+  editDraft.supplyDate = detail.value.supply_date.slice(0, 10);
+  editDraft.dueDate = detail.value.due_date.slice(0, 10);
+  editDraft.lines = detail.value.lines.map((l: any) => ({
+    description: l.description,
+    quantity: trimQty(String(l.quantity)),
+    unitPrice: trimPrice(String(l.unit_price)),
+    vatCode: l.vat_code,
+    costCentre: l.cost_centre ?? '',
+  }));
+  editing.value = true;
+}
+
+async function saveEdit() {
+  msg.value = null;
+  try {
+    await api('PUT', `/sales-invoices/${detail.value.id}`, {
+      customerId: editDraft.customerId,
+      invoiceDate: editDraft.invoiceDate,
+      supplyDate: editDraft.supplyDate,
+      dueDate: editDraft.dueDate || undefined,
+      lines: editDraft.lines.map((l) => ({ ...l, quantity: toDecimal(l.quantity), unitPrice: toDecimal(l.unitPrice), costCentre: l.costCentre || undefined })),
+    }, { headers: { 'if-match': `"${detail.value.version}"` } });
+    editing.value = false;
+    msg.value = { kind: 'ok', text: 'Concept is opgeslagen.' };
+    await load();
+  } catch (e) { fail(e); }
+}
 
 const preview = computed(() => {
   // Display estimate only; the server calculates the authoritative amounts.
@@ -148,11 +207,40 @@ async function credit(all: boolean) {
       <input id="reason" v-model="reverseReason" /><div class="hint">Wordt vastgelegd in het logboek.</div></div>
     <div class="row" style="margin-top: 12px">
       <button v-if="detail.status === 'draft'" class="shrink" @click="issue">Factuur uitreiken</button>
+      <button v-if="canEditDraft && !editing" class="secondary shrink" @click="startEdit">Concept bewerken</button>
+      <button v-if="canCopy" class="secondary shrink" :disabled="copying" @click="copyInvoice">Kopiëren naar concept</button>
       <a v-if="detail.status === 'issued' && !detail.erased_at" class="btn secondary shrink" :href="`/api/v1/workspaces/${detail.workspace_id}/sales-invoices/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
       <button v-if="detail.status === 'issued' && detail.kind === 'invoice' && creditable.length" class="secondary shrink" @click="credit(true)">Alles crediteren</button>
       <button v-if="canMail && detail.customer_email && !mailConfirm" class="secondary shrink" :disabled="detail.emails.some(pending)" @click="mailConfirm = 'invoice'">E-mailen naar klant</button>
       <button v-if="canRemind && detail.customer_email && !mailConfirm" class="secondary shrink" :disabled="detail.emails.some(pending)" @click="mailConfirm = 'reminder'">Herinnering sturen</button>
     </div>
+    <form v-if="editing && canEditDraft" class="card" style="margin-top: 12px" data-testid="edit-draft-form" @submit.prevent="saveEdit">
+      <h3>Concept bewerken</h3>
+      <div class="field"><label for="edit-cust">Klant</label>
+        <select id="edit-cust" v-model="editDraft.customerId" required><option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
+      <div class="row">
+        <div class="field"><label for="edit-idate">Factuurdatum</label><input id="edit-idate" v-model="editDraft.invoiceDate" type="date" required /></div>
+        <div class="field"><label for="edit-sdate">Leverdatum</label><input id="edit-sdate" v-model="editDraft.supplyDate" type="date" required /></div>
+        <div class="field"><label for="edit-ddate">Vervaldatum</label><input id="edit-ddate" v-model="editDraft.dueDate" type="date" required /></div>
+      </div>
+      <fieldset v-for="(l, i) in editDraft.lines" :key="i" class="card"><legend>Regel {{ i + 1 }}</legend>
+        <div class="field"><label :for="`edit-desc${i}`">Omschrijving</label><input :id="`edit-desc${i}`" v-model="l.description" required /></div>
+        <div class="row">
+          <div><label :for="`edit-qty${i}`">Aantal</label><input :id="`edit-qty${i}`" v-model="l.quantity" inputmode="decimal" required /></div>
+          <div><label :for="`edit-price${i}`">Prijs per stuk (excl. btw)</label><input :id="`edit-price${i}`" v-model="l.unitPrice" inputmode="decimal" required /></div>
+          <div><label :for="`edit-vat${i}`">Btw</label><select :id="`edit-vat${i}`" v-model="l.vatCode">
+            <option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}{{ t.enabled ? '' : ' – nog niet beschikbaar' }}</option></select></div>
+          <div><label :for="`edit-cc${i}`">Kostenplaats</label><select :id="`edit-cc${i}`" v-model="l.costCentre"><option value="">Standaard</option>
+            <option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.code" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div>
+          <button v-if="editDraft.lines.length > 1" type="button" class="secondary shrink" @click="editDraft.lines.splice(i, 1)">Verwijderen</button>
+        </div>
+      </fieldset>
+      <div class="row">
+        <button type="button" class="secondary shrink" @click="editDraft.lines.push({ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21', costCentre: '' })">Regel toevoegen</button>
+        <button type="submit" class="shrink">Wijzigingen opslaan</button>
+        <button type="button" class="secondary shrink" @click="editing = false">Annuleren</button>
+      </div>
+    </form>
     <p v-if="canMail && !detail.customer_email" class="muted">Wil je deze factuur e-mailen? Vul eerst het e-mailadres van de klant in bij <a href="#relaties">Relaties</a>.</p>
     <div v-if="mailConfirm && canMail" class="card" data-testid="mail-confirm">
       <template v-if="mailConfirm === 'reminder'">

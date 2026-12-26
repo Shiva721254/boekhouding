@@ -261,6 +261,13 @@ public static class Api
                 throw new AppError(428, "PRECONDITION_REQUIRED", "Header If-Match (versie) ontbreekt.");
             return J(await Sales.UpdateDraft(C(h), id, v, b));
         });
+        ws.MapPost("/sales-invoices/{id:guid}/copy", async (HttpContext h, Guid id) =>
+        {
+            var b = h.Request.HasJsonContentType() && (h.Request.ContentLength is null or > 0)
+                ? await h.Request.ReadFromJsonAsync<CopyDraftInput>(JsonOptions)
+                : null;
+            return R(h, await Sales.CopyDraft(C(h), id, b, Idem(h)));
+        });
         ws.MapPost("/sales-invoices/{id:guid}/issue", async (HttpContext h, Guid id) => R(h, await Sales.Issue(C(h), id, Idem(h))));
         ws.MapPost("/sales-invoices/{id:guid}/credit", async (HttpContext h, Guid id, CreditInput b) => R(h, await Sales.Credit(C(h), id, b, Idem(h))));
         ws.MapPost("/sales-invoices/{id:guid}/email", async (HttpContext h, Guid id, InvoiceEmailInput b, IMailer mailer) => R(h, await InvoiceMail.Send(C(h), id, b, mailer.Enabled, Idem(h))));

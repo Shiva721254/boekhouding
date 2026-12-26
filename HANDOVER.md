@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #43 (`36fae7d`, 22 December 2026): everything up to e-mailing invoices, migration 021 |
-| `develop` | `main` plus payment reminders (PR #44, migration 022), save confirmations that stay in view (PR #45) and this documentation |
+| `develop` | `main` plus payment reminders (PR #44, migration 022), save confirmations that stay in view (PR #45), copying invoices into a new draft, and this documentation |
 | Test site `shivaboekhouding.nl` | `36fae7d`, updated 22 December 2026. Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
@@ -65,7 +65,6 @@ The review pack with worked examples is [docs/BOOKKEEPER-REVIEW.md](docs/BOOKKEE
 
 **5. Ideas that need no outside answer (the owner chooses)**
 
-- Copy an earlier invoice into a new draft (offered on 22 December; the owner chose payment reminders first).
 - Dependabot alerts for vulnerable packages (recommended by the security review).
 - A QR code when setting up two-step login (now a key and a link).
 
