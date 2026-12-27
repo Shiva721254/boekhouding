@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `036_fixed_asset.sql` (on `develop`); the next one is 037 |
+| Latest migration | `036_fixed_asset.sql` (on `main` and `develop`); the next one is 037 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -18,15 +18,15 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #82 (`f121e87`, 27 December 2026), migration 029. New since PR #73: invoice totals under the right column (PR #75); a stored receipt can be downloaded on the page Inkoop (PR #76); a wrongly booked purchase bill can be reversed and booked again (PR #77, migration 027); the message after issuing an invoice appears once the page is up to date (PR #78); search and filter in the lists of invoices, quotes and purchase bills (PR #79); recurring invoices: an issued invoice can be repeated as a draft every month, quarter or year (PR #80, migration 028); a list of products and services to fill in invoice and quote lines (PR #81, migration 029) |
-| `develop` | Same as `main`, plus: VAT return rounded per box in the entrepreneur's favour (D-VAT-3, answered from the published rule); a VAT return can be marked as filed, which clears 1810/1820 against 1830 (migration 030); VAT of a filed return can be corrected, with a suppletie above € 1,000 (migration 031); purchases from abroad and with reverse-charged VAT (boxes 2a, 4a, 4b; migration 032); reverse-charged sales and services to EU businesses, with the ICP list (boxes 1e, 3b); the KOR, with its dates and turnover limit (migration 033); rent on 4100 kept 10 years (migration 034); the result and private withdrawals of a closed year to equity, for a sole trader (migration 035); business assets with depreciation, page Bedrijfsmiddelen (migration 036) |
-| Test site `shivaboekhouding.nl` | `f121e87`, updated and checked on 27 December 2026 (migration 029). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
+| `main` | Release PR #93 (`d9dcf0f`, 27 December 2026), migration 036. New since PR #82: VAT return rounded per box in the entrepreneur's favour (D-VAT-3, answered from the published rule); a VAT return can be marked as filed, which clears 1810/1820 against 1830 (migration 030); VAT of a filed return can be corrected, with a suppletie above € 1,000 (migration 031); purchases from abroad and with reverse-charged VAT (boxes 2a, 4a, 4b; migration 032); reverse-charged sales and services to EU businesses, with the ICP list (boxes 1e, 3b); the KOR, with its dates and turnover limit (migration 033); rent on 4100 kept 10 years (migration 034); the result and private withdrawals of a closed year to equity, for a sole trader (migration 035); business assets with depreciation, page Bedrijfsmiddelen (migration 036) |
+| `develop` | Same as `main`, plus this page |
+| Test site `shivaboekhouding.nl` | Release PR #93, updated by the owner and checked in the browser on 27 December 2026 (migration 036). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
 
 **1. Release of 27 December 2026: done**
 
-Release PR #82 is merged and the test site runs it. Checked there with made-up data: add a product and use it in a draft invoice, search and filter, start, pause, resume and stop a recurring invoice, book a purchase bill with a receipt, open the receipt and reverse the bill. Not seen there yet: a recurring draft made by the server on its date (covered by the automated tests). The earlier releases of that day (PR #57 and #73) were checked too, except the QR code for two-step login (covered by the browser tests).
+Release PR #93 is merged and the test site runs it. Checked there with made-up data: a laptop of € 1,500 booked as a business asset and depreciated (€ 150 for 2026, book value € 1,350); a service from Germany (box 4b, € 21, deducted in 5b); an invoice to a German business without VAT (box 3b and the ICP list); the VAT report agrees with the ledger; the KOR block; rent on 4100 kept 10 years. Not seen there: marking a return as filed and a suppletie (the quarter was still running), closing a year to equity (the year was still running), and an active KOR. The automated tests cover these. The commit on the server was not read back; the new pages and rules show that the release runs. A recurring draft made by the server on its date has not been seen there either.
 
 **2. Owner actions**
 
@@ -44,7 +44,7 @@ The review pack with worked examples is [docs/BOOKKEEPER-REVIEW.md](docs/BOOKKEE
 
 | # | Question | What waits for it |
 |---|---|---|
-| V1 | Year result to 0900, or straight to 0500? | Profit appropriation |
+| V1 | The result of a closed year goes to 0900 and the owner moves it to 0500 (built for a sole trader) | Confirmation |
 | V3, V4 | Retention of 7 and 10 years, and what counts as real estate | Confirmation of the built rules |
 | V5 | The last credit note takes the VAT rounding difference | Confirmation |
 | V6 | Opening items without VAT through 0990 | Confirmation |
@@ -75,6 +75,7 @@ The review pack with worked examples is [docs/BOOKKEEPER-REVIEW.md](docs/BOOKKEE
 | 21 Dec 2026 | Same VPS as the owner's websites, isolated, for synthetic data only. Dedicated VPS before the first real customer. |
 | 21 Dec 2026 | E-mail from `noreply@shivaboekhouding.nl` through the STRATO mailbox, with a reply address. |
 | 27 Dec 2026 | One pull request per functionality, merged with a merge commit instead of a squash. |
+| 27 Dec 2026 | The business is a sole trader (eenmanszaak). Rent (4100) is kept 10 years, which replaces the default of 11 December. The open rule questions are answered from official Dutch sources instead of waiting for the bookkeeper. |
 | 22 Dec 2026 | The old PHP bookkeeping app is removed from the `shivacomputers` repository. This repository is the only active one. |
 
 The plan is to keep all Shiva Computers bookkeeping in this app from 1 April 2027.
