@@ -15,6 +15,7 @@ const detail = ref<any>(null);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const busy = ref(false);
 const canPost = computed(() => session.role !== 'viewer');
+const canDecide = computed(() => detail.value && detail.value.status !== 'draft' && !detail.value.invoice_id && canPost.value);
 const isDraft = computed(() => detail.value?.status === 'draft' && canPost.value);
 
 const emptyLine = () => ({ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21', costCentre: '' });
@@ -22,7 +23,7 @@ const formOpen = ref(false);
 const form = reactive({ customerId: '', quoteDate: today(), validUntil: '', lines: [emptyLine()] });
 const confirming = ref<'' | 'delete' | 'final'>('');
 
-const statusClass = (s: string) => (s === 'definitief' ? 'ok' : s === 'verlopen' ? 'warn' : '');
+const statusClass = (s: string) => (({ geaccepteerd: 'ok', verlopen: 'warn', afgewezen: 'bad' } as Record<string, string>)[s] ?? '');
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message + (e.detail?.problems ? ' ' + e.detail.problems.join(' ') : '') : 'Er ging iets mis.' }; };
 /** Runs one action at a time, so a double click cannot start it twice. */
 async function act(work: () => Promise<void>) {
@@ -86,6 +87,15 @@ const finalize = () => act(async () => {
   await load();
   msg.value = { kind: 'ok', text: `Offerte ${r.number} is definitief. Download de PDF voor de klant.` };
 });
+const decide = (accepted: boolean) => act(async () => {
+  await api('POST', `/quotes/${detail.value.id}/${accepted ? 'accept' : 'decline'}`, {}, { headers: version() });
+  await load();
+  msg.value = { kind: 'ok', text: accepted ? 'Offerte is geaccepteerd. Je kunt er nu een conceptfactuur van maken.' : 'Offerte is afgewezen.' };
+});
+const toInvoice = () => act(async () => {
+  const r = await api('POST', `/quotes/${detail.value.id}/invoice`, {}, { idempotent: true, headers: version() });
+  location.hash = `facturen/${r.invoiceId}`;
+});
 </script>
 
 <template>
@@ -107,11 +117,17 @@ const finalize = () => act(async () => {
       </tfoot>
     </table></div>
     <p class="muted">Een offerte wordt niet geboekt en telt niet mee in de omzet of de btw.</p>
+    <p v-if="detail.invoice_id" data-testid="quote-invoice">Van deze offerte is een factuur gemaakt: <a :href="`#facturen/${detail.invoice_id}`">{{ detail.invoice_number ?? 'concept' }}</a>.</p>
     <div v-if="!confirming" class="row">
       <template v-if="isDraft">
         <button class="shrink" @click="confirming = 'final'">Offerte definitief maken</button>
         <button class="secondary shrink" @click="startEdit">Offerte bewerken</button>
         <button class="danger shrink" @click="confirming = 'delete'">Offerte verwijderen</button>
+      </template>
+      <template v-if="canDecide">
+        <button v-if="detail.status === 'accepted'" class="shrink" :disabled="busy" @click="toInvoice">Conceptfactuur maken</button>
+        <button v-if="detail.status !== 'accepted'" class="shrink" :disabled="busy" @click="decide(true)">Klant heeft geaccepteerd</button>
+        <button v-if="detail.status !== 'declined'" class="secondary shrink" :disabled="busy" @click="decide(false)">Klant heeft afgewezen</button>
       </template>
       <a v-if="detail.status !== 'draft'" class="btn secondary shrink" :href="`/api/v1/workspaces/${session.workspaceId}/quotes/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
     </div>
