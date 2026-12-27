@@ -18,15 +18,15 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #49 (`eb95287`): everything up to payment reminders and copying invoices, migration 022 |
-| `develop` | `main` plus the clearer mail login error (PR #50, migration 023), the QR code for two-step login, reset and invitation links while logged in, erasure of unused customers and suppliers, and monthly Dependabot updates |
+| `main` | Release PR #49 (`eb95287`): everything up to payment reminders and copying invoices, migration 022. The release of 27 December 2026 adds everything in the next row. |
+| `develop` | The clearer mail login error (PR #50, migration 023); the QR code for two-step login, reset and invitation links while logged in, erasure of unused customers and suppliers, and monthly Dependabot updates (PR #51); the creditors report (PR #53); deleting a draft invoice (PR #54) |
 | Test site `shivaboekhouding.nl` | `eb95287`. Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
 
-**1. Next small release (needs the owner's OK)**
+**1. Release of 27 December 2026 (needs the owner's OK)**
 
-1. Open a release pull request `develop` to `main` and wait for green CI.
+1. The owner merges the release pull request `develop` to `main` with **Create a merge commit**.
 2. After the owner merges it, the owner updates the test site: [docs/DEPLOY.md, "Test site: update, check and go back"](docs/DEPLOY.md#test-site-update-check-and-go-back). Migration 023 is applied at start-up.
 
 **2. Owner actions**
@@ -64,7 +64,7 @@ The review pack with worked examples is [docs/BOOKKEEPER-REVIEW.md](docs/BOOKKEE
 
 **5. Ideas that need no outside answer (the owner chooses)**
 
-- None left. The last two, a creditors report (PR #53) and deleting a draft invoice (PR #54), have their own pull requests.
+- None left.
 
 ## Owner decisions that stand
 
@@ -102,4 +102,4 @@ The plan is to keep all Shiva Computers bookkeeping in this app from 1 April 202
 
 ## Tests
 
-CI (`.github/workflows/ci.yml`) runs all API tests twice (as superuser and as the restricted production role), the typecheck, the browser tests and the Docker build. Last full run: 201 API tests and 29 browser tests passed. Commands: [AGENTS.md](AGENTS.md#commands).
+CI (`.github/workflows/ci.yml`) runs all API tests twice (as superuser and as the restricted production role), the typecheck, the browser tests and the Docker build. Last full run: 205 API tests and 29 browser tests passed. Commands: [AGENTS.md](AGENTS.md#commands).
