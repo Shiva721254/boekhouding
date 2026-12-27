@@ -202,7 +202,7 @@ Daarna verwijdert de software automatisch de persoonsgegevens en omschrijvingen 
 
 Een bewaarstop (bijv. bij een controle of geschil) houdt het wissen tegen.
 
-Standaard is geen enkele rekening gemarkeerd als onroerend goed; de eigenaar kan een rekening markeren.
+Standaard is alleen 4100 Huisvestingskosten gemarkeerd (10 jaar); de eigenaar kan dit per rekening wijzigen.
 
 ## Open vragen voor de reviewer
 
@@ -212,7 +212,7 @@ Standaard is geen enkele rekening gemarkeerd als onroerend goed; de eigenaar kan
 
 **V3 – Bewaartermijn 7/10 jaar en automatisch anonimiseren.** Is 7 jaar (10 jaar voor onroerende zaken) vanaf het einde van het jaar van laatste boeking juist? Is anonimiseren met behoud van bedragen voldoende, of moeten er stukken (pdf's van facturen) langer of korter bewaard blijven?
 
-**V4 – Wat valt onder “onroerende zaken”?** De eigenaar heeft besloten dat huur (4100) niet als onroerende zaak telt. Welke rekeningen of dossiers zou u wel zo markeren (bijv. aankoop of verbouwing van een pand)?
+**V4 – Wat valt onder “onroerende zaken”?** De eigenaar heeft op 27 december 2026 besloten huur (4100) uit voorzichtigheid 10 jaar te bewaren. Welke andere rekeningen of dossiers zou u wel zo markeren (bijv. aankoop of verbouwing van een pand)?
 
 **V5 – Afronding per factuur of per regel.** De standaard is per factuur. Is de regel “laatste creditnota neemt het afrondingsverschil” (voorbeeld 5) voor u acceptabel?
 
