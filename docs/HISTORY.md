@@ -66,6 +66,10 @@ Migration `022_payment_reminder.sql`, API `POST /sales-invoices/{id}/reminder`, 
 - **Unused customers and suppliers.** The retention job erases them 7 years after the year of their last change, the same count as for the records (D-REC-1). A party on an existing draft is kept, also when all its older invoices are erased. Fixture `retention.expected.json`, `unusedParties`. No migration.
 - **Dependabot.** `.github/dependabot.yml`: monthly update proposals into `develop`.
 
+## Deleting a draft invoice (27 December 2026)
+
+Button *Concept verwijderen* with a confirmation, API `DELETE /sales-invoices/{id}`. Rules in [ARCHITECTURE](ARCHITECTURE-v2.0.md) §4.1. No migration.
+
 ## Features 9 to 13 December 2026
 
 - **Deployment to the STRATO VPS** (PR #17; D-HOST-1 decided 2026-12-13). `Dockerfile`, `deploy/compose.yaml` (app + PostgreSQL 16 + Caddy), `deploy/setup-server.sh`, encrypted daily `deploy/backup.sh` and `deploy/restore-test.sh`; guide in [docs/DEPLOY.md](DEPLOY.md). The app's database login is not a superuser (member of `boekhouding_app`; `BYPASSRLS` was removed in PR #23); CI now runs the test suite a second time as that role and builds the image.

@@ -178,6 +178,27 @@ public static class Sales
         });
     }
 
+    static async Task LockDraft(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid id, int expectedVersion)
+    {
+        var cur = await c.QuerySingleOrDefaultAsync("select status, version from sales_invoice where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id }, tx)
+            ?? throw AppError.NotFound("Factuur niet gevonden");
+        if ((string)cur.status != "draft") throw AppError.Conflict("IMMUTABLE", "Een uitgereikte factuur kan niet worden gewijzigd. Maak een creditnota.");
+        if ((int)cur.version != expectedVersion) throw AppError.Conflict("STALE_VERSION", "De factuur is intussen gewijzigd. Vernieuw de pagina.", new { currentVersion = (int)cur.version });
+    }
+
+    /// <summary>A draft has no number and no postings, so it may be deleted for good. The audit log keeps that it existed.</summary>
+    public static async Task<object> DeleteDraft(Ctx ctx, Guid id, int expectedVersion)
+    {
+        ctx.Require(Permission.Post);
+        return await Ledger.Command(ctx, async (c, tx) =>
+        {
+            await LockDraft(c, tx, ctx, id, expectedVersion);
+            var gross = await c.QuerySingleAsync<decimal>("delete from sales_invoice where workspace_id=@ws and id=@id returning gross_total", new { ws = ctx.WorkspaceId, id }, tx);
+            await ctx.Audit(c, tx, "invoice.draft_deleted", "sales_invoice", id, new { gross = Money.Str(gross) });
+            return (object)new { id, deleted = true };
+        });
+    }
+
     public static async Task<object> UpdateDraft(Ctx ctx, Guid id, int expectedVersion, DraftInput input)
     {
         ctx.Require(Permission.Post);
@@ -185,10 +206,7 @@ public static class Sales
         var lines = ParseLines(input.Lines);
         return await Ledger.Command(ctx, async (c, tx) =>
         {
-            var cur = await c.QuerySingleOrDefaultAsync("select status, version from sales_invoice where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id }, tx)
-                ?? throw AppError.NotFound("Factuur niet gevonden");
-            if ((string)cur.status != "draft") throw AppError.Conflict("IMMUTABLE", "Een uitgereikte factuur kan niet worden gewijzigd. Maak een creditnota.");
-            if ((int)cur.version != expectedVersion) throw AppError.Conflict("STALE_VERSION", "De factuur is intussen gewijzigd. Vernieuw de pagina.", new { currentVersion = (int)cur.version });
+            await LockDraft(c, tx, ctx, id, expectedVersion);
             var method = Vat.ParseMethod(await c.QuerySingleAsync<string>("select vat_rounding from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx));
             var k = Calc(lines, method);
             await c.ExecuteAsync(
