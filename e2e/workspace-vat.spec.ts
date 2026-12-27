@@ -23,5 +23,21 @@ test('VAT overview: whole euros per box and the exact amounts next to them', asy
   await expect(table.locator('tbody')).toHaveText('5b11€ 10,50');
   await expect(table.locator('tfoot')).toContainText('Terug te vragen');
   await expect(page.getByRole('tabpanel')).toContainText('Controle met het grootboek: Sluit aan');
+
+  // Mark January as filed: 1820 is cleared, and a bill in January is refused from then on.
+  const filing = page.getByTestId('vat-filing');
+  await filing.getByLabel('Ingediend op').fill('2026-02-10');
+  await filing.getByRole('button', { name: 'Als ingediend markeren' }).click();
+  await expect(filing.getByRole('status')).toContainText('€ 11 terug te krijgen');
+  await expect(filing.locator('tbody')).toContainText('01-01-2026 t/m 31-01-2026');
+  await expect(page.getByRole('tabpanel')).toContainText('Controle met het grootboek: Sluit aan');
   await page.screenshot({ path: '/tmp/vat.png', fullPage: true });
+  await page.getByRole('link', { name: 'Inkoop' }).click();
+  await page.getByLabel('Leverancier', { exact: true }).selectOption({ index: 1 });
+  await page.getByLabel('Factuurnummer leverancier').fill('BTW-2');
+  await page.getByLabel('Factuurdatum').fill('2026-01-20');
+  await page.getByLabel('Omschrijving', { exact: true }).fill('Papier');
+  await page.getByLabel('Bedrag excl. btw').fill('10,00');
+  await page.getByRole('button', { name: 'Boeken' }).click();
+  await expect(page.getByText('De btw-aangifte over deze datum is al ingediend')).toBeVisible();
 });

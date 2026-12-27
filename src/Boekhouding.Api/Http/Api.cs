@@ -237,6 +237,10 @@ public static class Api
         ws.MapPatch("/cost-centres/{id:guid}", async (HttpContext h, Guid id, CostCentrePatch b) => J(await CostCentres.Update(C(h), id, b)));
         ws.MapGet("/periods", H(async (HttpContext h) => J(await Ledger.ListPeriods(C(h)))));
         ws.MapPost("/fiscal-years", async (HttpContext h, YearInput b) => J(await Ledger.CreateYear(C(h), b.Year)));
+        ws.MapGet("/vat-returns", H(async (HttpContext h) => J(await VatReturns.List(C(h)))));
+        ws.MapGet("/vat-returns/preview", H(async (HttpContext h) => J(await VatReturns.Preview(C(h), Q(h, "from"), Q(h, "to")))));
+        ws.MapPost("/vat-returns", async (HttpContext h, VatReturnInput b) => R(h, await VatReturns.File(C(h), b, Idem(h))));
+        ws.MapPost("/vat-returns/{id:guid}/undo", async (HttpContext h, Guid id, VatReturnUndoInput b) => R(h, await VatReturns.Undo(C(h), id, b, Idem(h))));
         ws.MapGet("/fiscal-years", H(async (HttpContext h) => J(await YearEnd.List(C(h)))));
         ws.MapGet("/fiscal-years/{year:int}/close", async (HttpContext h, int year) => J(await YearEnd.Preview(C(h), year)));
         ws.MapPost("/fiscal-years/{year:int}/close", async (HttpContext h, int year) => R(h, await YearEnd.Close(C(h), year, Idem(h))));

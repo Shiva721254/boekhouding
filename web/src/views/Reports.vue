@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
 import { api, datum, euro, today } from '../api';
+import VatReturns from './VatReturns.vue';
 
 const tab = ref('proefbalans');
 const from = ref(`${today().slice(0, 4)}-01-01`);
@@ -100,6 +101,7 @@ const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
         <tbody><tr v-for="r in data.rubrics" :key="r.rubric + r.vat_code"><td>{{ r.rubric }}</td><td>{{ r.vat_code }}</td><td class="num">{{ euro(r.base) }}</td><td class="num">{{ euro(r.vat) }}</td></tr></tbody>
         <tfoot><tr><td colspan="3">Verschuldigd − voorbelasting</td><td class="num">{{ euro(data.netPayable) }}</td></tr></tfoot></table>
       <p>Controle met het grootboek: {{ ok(data.reconciled) }}</p>
+      <VatReturns :from="from" :to="to" />
     </template>
     <template v-else-if="tab === 'grootboek'">
       <table><thead><tr><th>Nr</th><th>Datum</th><th>Omschrijving</th><th>Rekening</th><th>Kostenplaats</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>

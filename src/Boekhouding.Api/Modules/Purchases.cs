@@ -84,7 +84,7 @@ public static class Purchases
             if (b.DocumentId is Guid docId && !await c.ExecuteScalarAsync<bool>("select exists(select 1 from document where workspace_id=@ws and id=@docId and kind='receipt')", new { ws = ctx.WorkspaceId, docId }, tx))
                 throw AppError.NotFound("Document niet gevonden");
             var expense = await Ledger.AccountByCode(c, tx, ctx.WorkspaceId, b.ExpenseAccountCode ?? "");
-            if (expense.Type != "expense") throw AppError.Invalid("Kies een kostenrekening.");
+            if (expense.Type != "expense" || expense.SystemRole is not null) throw AppError.Invalid("Kies een kostenrekening.");
             var cc = await CostCentres.ResolveForNewLine(c, tx, ctx.WorkspaceId, b.CostCentre) ?? await CostCentres.Default(c, tx, ctx.WorkspaceId);
             var id = Guid.NewGuid();
             var gross = net + vat;
