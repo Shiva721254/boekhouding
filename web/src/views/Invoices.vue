@@ -8,6 +8,7 @@ import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import { mailStatus, pending } from '../mail';
 import ListFilter from '../components/ListFilter.vue';
 import ProductPicker from '../components/ProductPicker.vue';
+import ReverseChargeHint from '../components/ReverseChargeHint.vue';
 import RecurringForm from '../components/RecurringForm.vue';
 import RecurringList from '../components/RecurringList.vue';
 import { useListFilter } from '../listFilter';
@@ -260,6 +261,7 @@ async function credit(all: boolean) {
         </div>
       </fieldset>
       <div class="row">
+        <ReverseChargeHint :lines="editDraft.lines" :treatments="treatments" />
         <button type="button" class="secondary shrink" @click="editDraft.lines.push({ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21', costCentre: '' })">Regel toevoegen</button>
         <button type="submit" class="shrink">Wijzigingen opslaan</button>
         <button type="button" class="secondary shrink" @click="editing = false">Annuleren</button>
@@ -345,6 +347,7 @@ async function credit(all: boolean) {
             <option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.code" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div></div>
       </fieldset>
       <div class="row"><button type="button" class="secondary shrink" @click="draft.lines.push({ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21', costCentre: '' })">Regel toevoegen</button></div>
+      <ReverseChargeHint :lines="draft.lines" :treatments="treatments" />
       <p class="muted">Schatting: {{ euro(preview.net) }} + {{ euro(preview.vat) }} btw. Het definitieve bedrag wordt bij opslaan exact berekend.</p>
       <button type="submit">Concept opslaan</button>
     </form>

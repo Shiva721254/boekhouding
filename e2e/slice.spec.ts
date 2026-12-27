@@ -96,7 +96,7 @@ test('unsupported VAT treatments are visible but cannot be chosen', async ({ pag
   await page.getByRole('link', { name: 'Facturen' }).click();
   await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
   await expect(page.locator('#vat0 option', { hasText: 'nog niet beschikbaar' }).first()).toBeDisabled();
-  await expect(page.locator('#vat0 option:not([disabled])')).toHaveCount(2);
+  await expect(page.locator('#vat0 option:not([disabled])')).toHaveCount(5);
 });
 
 test('supplier bill → outgoing bank payment → allocation → reversal', async ({ page }) => {

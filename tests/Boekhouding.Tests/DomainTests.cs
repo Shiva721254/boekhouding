@@ -77,7 +77,7 @@ public class VatTests
     }
 
     [Theory]
-    [InlineData("KOR")] [InlineData("EXEMPT")] [InlineData("NL_ZERO_0")] [InlineData("REVERSE_CHARGE_NL")] [InlineData("EU_B2B_SERVICES")] [InlineData("OSS")] [InlineData("NOPE")]
+    [InlineData("KOR")] [InlineData("EXEMPT")] [InlineData("NL_ZERO_0")] [InlineData("EU_SERVICES_21")] [InlineData("OSS")] [InlineData("NOPE")]
     public void Unsupported_treatments_are_blocked(string code) =>
         Assert.Throws<VatBlockedException>(() => Vat.Calculate(Lines(1, 10m, code), RoundingMethod.PerInvoice));
 
