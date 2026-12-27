@@ -1,16 +1,16 @@
 namespace Boekhouding.Api.Domain;
 
-/// <summary>Purchases where the buyer calculates the VAT: which countries fit a treatment, and in which period it counts.</summary>
-public static class ForeignPurchase
+/// <summary>Trade where the buyer accounts for the VAT: which countries fit a treatment, and in which period it counts.</summary>
+public static class CrossBorder
 {
     /// <summary>ISO codes of the EU member states. Greece is GR here; only its VAT number starts with EL.</summary>
     static readonly HashSet<string> Eu = ["AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK"];
 
-    public static bool Fits(SupplierRegion region, string country) => region switch
+    public static bool Fits(PartyRegion region, string country) => region switch
     {
-        SupplierRegion.Netherlands => country == "NL",
-        SupplierRegion.OtherEu => country != "NL" && Eu.Contains(country),
-        SupplierRegion.OutsideEu => !Eu.Contains(country),
+        PartyRegion.Netherlands => country == "NL",
+        PartyRegion.OtherEu => country != "NL" && Eu.Contains(country),
+        PartyRegion.OutsideEu => !Eu.Contains(country),
         _ => true,
     };
 

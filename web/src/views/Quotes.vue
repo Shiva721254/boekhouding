@@ -8,6 +8,7 @@ import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import { mailStatus, pending } from '../mail';
 import ListFilter from '../components/ListFilter.vue';
 import ProductPicker from '../components/ProductPicker.vue';
+import ReverseChargeHint from '../components/ReverseChargeHint.vue';
 import { useListFilter } from '../listFilter';
 
 const props = defineProps<{ route: string }>();
@@ -204,6 +205,7 @@ const toInvoice = () => act(async () => {
         <button v-if="form.lines.length > 1" type="button" class="secondary shrink" @click="form.lines.splice(i, 1)">Verwijderen</button>
       </div>
     </fieldset>
+    <ReverseChargeHint :lines="form.lines" :treatments="treatments" />
     <div class="row">
       <button type="button" class="secondary shrink" @click="form.lines.push(emptyLine())">Regel toevoegen</button>
       <button type="submit" class="shrink" :disabled="busy">Offerte opslaan</button>

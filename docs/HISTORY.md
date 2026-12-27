@@ -43,6 +43,10 @@ The rules come from the published pages of the Belastingdienst, because the book
 
 A purchase bill can now be a service or goods from another EU country (box 4b), a service from outside the EU (4a) or reverse-charged in the Netherlands (2a). The supplier is owed the net amount; the VAT is booked as due and as deductible at once, so nothing is paid on balance. The landcode of the supplier must fit the choice. Not covered: goods from outside the EU (customs), foreign VAT charged by the supplier, other rates, Northern Ireland, and businesses that may not deduct all VAT. Migration `032_bill_supply_date.sql`, fixture `purchases-abroad.expected.json`.
 
+## Reverse-charged sales and the ICP list (27 December 2026)
+
+An invoice line can be reverse-charged in the Netherlands (box 1e) or be a service to a business in another EU country (box 3b). The invoice carries "btw verlegd" and the customer's VAT number. *Rapporten → Btw* shows the ICP list per VAT number; it comes from the same facts as box 3b, so the totals agree. The user checks the number on the VIES site; the app does not call it. No migration. Fixture `reverse-charge-sales.expected.json`.
+
 ## Kostenplaatsen (14 December 2026)
 
 Migration `016_cost_centres.sql` (renumbered from 004 when main and develop were reunited; it adds row-level security to `cost_centre`), API `GET/POST /cost-centres`, `PATCH /cost-centres/{id}`, kostenplaats on invoice lines and bills, `GET /reports/profit-and-loss?costCentre=CODE` and `GET /reports/profit-and-loss-by-cost-centre`, UI in Instellingen, Facturen, Inkoop and Rapporten. Tests: 4 new xUnit tests + 1 Playwright test. Part of the plan to keep all Shiva Computers bookkeeping in this app (switch planned 1 April 2027). The general ledger report and the accountant export (`accountant-export-v2`) show the kostenplaats per line; the export also has `kostenplaatsen.csv` (result per kostenplaats).

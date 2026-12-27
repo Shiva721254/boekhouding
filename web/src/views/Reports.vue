@@ -99,6 +99,12 @@ const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
         <tbody><tr v-for="b in data.boxes" :key="b.rubric"><td>{{ b.rubric }}</td><td class="num">{{ b.baseWholeEuros ?? '' }}</td><td class="num">{{ b.vatWholeEuros }}</td><td class="num">{{ euro(b.vat) }}</td></tr></tbody>
         <tfoot><tr><td colspan="2">{{ Number(data.payableWholeEuros) < 0 ? 'Terug te vragen' : 'Te betalen' }}</td><td class="num">{{ data.payableWholeEuros.replace('-', '') }}</td><td class="num">{{ euro(data.netPayable) }}</td></tr></tfoot></table>
       <p class="muted">Afgerond in het voordeel van de onderneming, zoals de Belastingdienst toestaat: verschuldigde btw naar beneden, voorbelasting naar boven.</p>
+      <template v-if="data.icp.length">
+        <h2>Opgaaf ICP: diensten aan ondernemers in andere EU-landen</h2>
+        <table data-testid="icp"><thead><tr><th>Btw-id</th><th>Klant</th><th class="num">Diensten</th></tr></thead>
+          <tbody><tr v-for="r in data.icp" :key="r.vat_number"><td>{{ r.vat_number }}</td><td>{{ r.customer_name }}</td><td class="num">{{ euro(r.services) }}</td></tr></tbody></table>
+        <p class="muted">Doe deze opgaaf zelf bij de Belastingdienst, naast de btw-aangifte. Het totaal hoort gelijk te zijn aan rubriek 3b over dezelfde periode.</p>
+      </template>
       <h2>Opbouw per btw-code</h2>
       <table><thead><tr><th>Rubriek</th><th>Btw-code</th><th class="num">Grondslag</th><th class="num">Btw</th></tr></thead>
         <tbody><tr v-for="r in data.rubrics" :key="r.rubric + r.vat_code"><td>{{ r.rubric }}</td><td>{{ r.vat_code }}</td><td class="num">{{ euro(r.base) }}</td><td class="num">{{ euro(r.vat) }}</td></tr></tbody>

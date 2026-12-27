@@ -81,14 +81,14 @@ public static class Purchases
         if (selfAssessed && b.Vat is not null) throw AppError.Invalid("Bij deze btw-behandeling rekent de leverancier geen btw. Laat het btw-bedrag leeg; de app berekent het.");
         if (b.SupplyDate is not null && (!selfAssessed || !Sales.IsDate(b.SupplyDate))) throw AppError.Invalid("Een leverdatum (jjjj-mm-dd) hoort alleen bij inkoop waarover je zelf de btw berekent.");
         var charged = selfAssessed ? 0 : vat;
-        var taxDate = ForeignPurchase.TaxDate(t, DateOnly.ParseExact(b.BillDate!, "yyyy-MM-dd"), b.SupplyDate is null ? null : DateOnly.ParseExact(b.SupplyDate, "yyyy-MM-dd")).ToString("yyyy-MM-dd");
+        var taxDate = CrossBorder.TaxDate(t, DateOnly.ParseExact(b.BillDate!, "yyyy-MM-dd"), b.SupplyDate is null ? null : DateOnly.ParseExact(b.SupplyDate, "yyyy-MM-dd")).ToString("yyyy-MM-dd");
 
         return await Idempotency.Run(ctx, idemKey, "purchase_bill.post", b, async (c, tx) =>
         {
             var supplier = await c.QuerySingleOrDefaultAsync("select name, country from party where workspace_id=@ws and id=@id and kind='supplier'", new { ws = ctx.WorkspaceId, id = b.SupplierId }, tx)
                 ?? throw AppError.NotFound("Leverancier niet gevonden");
             string supName = supplier.name, country = supplier.country;
-            if (!ForeignPurchase.Fits(t.Region, country))
+            if (!CrossBorder.Fits(t.Region, country))
                 throw AppError.Conflict("SUPPLIER_COUNTRY", $"\"{t.Label}\" past niet bij het land van deze leverancier ({country}). Kies een andere btw-behandeling, of pas de landcode aan bij Relaties.");
             var dup = await c.QuerySingleOrDefaultAsync<Guid?>("select id from purchase_bill where workspace_id=@ws and supplier_id=@s and supplier_reference=@r and reversal_entry_id is null",
                 new { ws = ctx.WorkspaceId, s = b.SupplierId, r = reference }, tx);

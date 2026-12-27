@@ -270,6 +270,21 @@ public static class Reporting
         return new(facts, calc, led.GetValueOrDefault("vat_output"), -led.GetValueOrDefault("vat_input"));
     }
 
+    /// <summary>
+    /// Services to businesses in other EU countries per VAT number, for the ICP statement. The total equals box 3b, because
+    /// both come from the same facts. The number is the one on the invoice; a credit note follows the invoice it credits.
+    /// </summary>
+    static async Task<List<Dictionary<string, object?>>> Icp(NpgsqlConnection c, NpgsqlTransaction? tx, Guid ws, string from, string to) => Rows.Many(await c.QueryAsync(
+        $"""
+        select x.vat_number, max(x.country) as country, max(x.name) as customer_name, sum(x.base)::numeric(19,2) as services
+          from (select t.base, s->>'vat' as vat_number, s->>'country' as country, s->>'name' as name
+                  from tax_fact t join sales_invoice i on i.workspace_id=t.workspace_id and i.id=t.source_id
+                  left join sales_invoice o on o.workspace_id=i.workspace_id and o.id=i.credits_invoice_id
+                  cross join lateral (select coalesce(o.snapshot, i.snapshot)->'customer' as s) snap
+                 where t.workspace_id=@ws and t.source_type='sales_invoice' and t.rubric='3b' and t.tax_date between @from::date and @to::date and not {VatCorrections.InSupplementSql}) x
+         group by x.vat_number order by x.vat_number
+        """, new { ws, from, to }, tx));
+
     /// <summary>VAT per return rubric, reconciled to the VAT control accounts over the same dates.</summary>
     public static async Task<Dictionary<string, object?>> VatOverview(Ctx ctx, string from, string to, NpgsqlConnection? conn = null, NpgsqlTransaction? tx = null)
     {
@@ -282,7 +297,7 @@ public static class Reporting
             return new()
             {
                 ["from"] = from, ["to"] = to, ["ledgerCutoff"] = await Cutoff(c, ctx, tx), ["basis"] = "factuurstelsel", ["rubrics"] = v.Facts,
-                ["boxes"] = VatReturns.Boxes(r),
+                ["boxes"] = VatReturns.Boxes(r), ["icp"] = await Icp(c, tx, ctx.WorkspaceId, from, to),
                 ["outputVat"] = Money.Str(r.OutputVat), ["inputVat"] = Money.Str(r.InputVat), ["netPayable"] = Money.Str(r.NetPayable),
                 ["payableWholeEuros"] = r.PayableWholeEuros.ToString("0"), ["roundingAdvantage"] = Money.Str(r.RoundingAdvantage),
                 ["ledger"] = new { outputVat = Money.Str(v.LedgerOutput), inputVat = Money.Str(v.LedgerInput) },

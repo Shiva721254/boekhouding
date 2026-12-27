@@ -60,7 +60,9 @@ Elke bankregel gaat eerst naar **1090 Kruisposten**. Pas bij het koppelen gaat h
 
 Ingeschakeld: 21% (rubriek 1a, voorbelasting 5b) en 9% (rubriek 1b, voorbelasting 5b).
 
-Geblokkeerd met uitleg: KOR, vrijgesteld, 0%, btw verlegd, EU-diensten en OSS. De software weigert deze tot de regels zijn gecontroleerd.
+Sinds 27 december 2026 ook ingeschakeld, op basis van de gepubliceerde regels van de Belastingdienst en nog te controleren: inkoop uit het buitenland en naar ons verlegde btw (2a, 4a, 4b), btw verlegd bij verkoop (1e) en diensten aan ondernemers in de EU (3b, met ICP-lijst).
+
+Geblokkeerd met uitleg: KOR, vrijgesteld, 0% en OSS. De software weigert deze tot de regels zijn gecontroleerd.
 
 **Afronding:** rekenkundig op 2 decimalen (0,005 gaat omhoog). Per administratie wordt één keer gekozen: afronden **per factuur** (op het totaal) of **per regel**. Die keuze ligt daarna vast en wordt op elke uitgereikte factuur bewaard; een creditnota gebruikt de methode van de oorspronkelijke factuur. Bron: [Belastingdienst – Btw-bedrag afronden](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken/btw-bedrag_afronden).
 
@@ -237,7 +239,7 @@ Vul per regel in of u akkoord bent en zet eventuele opmerkingen erbij. U kunt oo
 | 13 | V2: hele euro's in de btw-aangifte |  |  |
 | 14 | V3: bewaartermijn 7/10 jaar en anonimiseren |  |  |
 | 15 | V4: wat telt als onroerende zaak |  |  |
-| 16 | Geblokkeerde gevallen (KOR, vrijgesteld, verlegd, EU, OSS) terecht geblokkeerd |  |  |
+| 16 | Geblokkeerde gevallen (KOR, vrijgesteld, 0%, OSS) terecht geblokkeerd |  |  |
 
 **Naam reviewer:** …………………………
 
