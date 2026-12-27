@@ -6,7 +6,7 @@ test('a service to a business in another EU country: no VAT, box 3b and the ICP 
   await page.getByLabel('Wachtwoord', { exact: true }).fill('demo-wachtwoord-2026');
   await page.getByRole('button', { name: 'Inloggen' }).click();
   await page.getByRole('link', { name: 'Relaties' }).click();
-  await page.getByTestId('customers').getByRole('button', { name: 'Nieuwe klant' }).click();
+  await page.getByTestId('customers').getByRole('button', { name: 'Nieuwe klant', exact: true }).click();
   await page.getByLabel('Naam', { exact: true }).fill('Berlin Beratung GmbH');
   await page.getByLabel('Adres', { exact: true }).fill('Teststrasse 1');
   await page.getByLabel('Plaats').fill('Berlin');
