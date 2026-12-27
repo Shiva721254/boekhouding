@@ -53,9 +53,6 @@ public static partial class Money
         return (v < 0 ? "-" : "") + "€ " + s;
     }
 
-    /// <summary>Whole euros for the VAT return presentation: truncated toward minus infinity (open decision D-VAT-3).</summary>
-    public static decimal WholeEurosDown(decimal v) => Math.Floor(v);
-
     [GeneratedRegex(@"^(-)?(\d+)(?:\.(\d+))?$")] private static partial Regex CanonicalRe();
     [GeneratedRegex(@"^-?(\d{1,3}(\.\d{3})+|\d+)(,\d{1,2})?$")] private static partial Regex DutchRe();
 }

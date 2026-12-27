@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #82 (`f121e87`, 27 December 2026), migration 029. New since PR #73: invoice totals under the right column (PR #75); a stored receipt can be downloaded on the page Inkoop (PR #76); a wrongly booked purchase bill can be reversed and booked again (PR #77, migration 027); the message after issuing an invoice appears once the page is up to date (PR #78); search and filter in the lists of invoices, quotes and purchase bills (PR #79); recurring invoices: an issued invoice can be repeated as a draft every month, quarter or year (PR #80, migration 028); a list of products and services to fill in invoice and quote lines (PR #81, migration 029) |
-| `develop` | Same as `main`, plus the update of this page |
+| `develop` | Same as `main`, plus: VAT return rounded per box in the entrepreneur's favour (D-VAT-3, answered from the published rule) |
 | Test site `shivaboekhouding.nl` | `f121e87`, updated and checked on 27 December 2026 (migration 029). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
@@ -45,7 +45,6 @@ The review pack with worked examples is [docs/BOOKKEEPER-REVIEW.md](docs/BOOKKEE
 | # | Question | What waits for it |
 |---|---|---|
 | V1 | Year result to 0900, or straight to 0500? | Profit appropriation |
-| V2 | Whole-euro rounding on the VAT return (D-VAT-3) | Filing any return; clearing 1810/1820 against 1830 |
 | V3, V4 | Retention of 7 and 10 years, and what counts as real estate | Confirmation of the built rules |
 | V5 | The last credit note takes the VAT rounding difference | Confirmation |
 | V6 | Opening items without VAT through 0990 | Confirmation |
@@ -85,7 +84,7 @@ The plan is to keep all Shiva Computers bookkeeping in this app from 1 April 202
 - Profit appropriation (moving 0900 into equity or reserves after the year), depreciation and accruals.
 - Two-step login is required for everyone (D-SEC-1). The owner can reset a member's two-step login (Periodes en logboek → Toegang, with a reason in the audit log), but only for a member of that workspace alone; a person with access to several workspaces, or an owner, still needs a database action by an administrator.
 - Retention: which accounts hold data on real estate (10 years) is marked by the owner; a bookkeeper should confirm. OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet.
-- Chart of accounts not yet mapped to RGS (D-COA-1). Whole-euro rounding on the VAT return not confirmed (D-VAT-3).
+- Chart of accounts not yet mapped to RGS (D-COA-1).
 - Bank match suggestions (docs/BANK-MATCHING.md): invoice number, amount, earlier IBAN and name are scored; partial and combined payments are proposed; nothing is booked without the user confirming. Not yet tried on a real bank export.
 - Bank files: camt.053 and MT940 are read next to our CSV template (docs/BANK-CSV-FORMAT.md). Tested with synthetic fixtures only: import one real export per bank in a test workspace before relying on it. No live bank connection (PSD2, D-BANK-1).
 - E-mail: a bounce arrives in the sender mailbox and is not read by the app. Reminders carry no collection costs or interest and are never sent automatically.

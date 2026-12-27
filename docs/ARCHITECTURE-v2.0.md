@@ -54,7 +54,7 @@ All sources were checked on **2026-12-09**. "Product status" says what the code 
 |---|---|---|---|
 | R-VAT-1 | Rubric 1a: domestic supplies at the high rate. Enter turnover excluding VAT and the VAT amount. Rubric 5b: deductible input VAT (voorbelasting). | [Belastingdienst – Hoe vul ik de btw-aangifte in](https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/ik-moet-btw-aangifte-doen-hoe-vul-ik-die-in) | **Enforced.** Every posting writes `tax_fact` rows with a rubric. The VAT overview is built from these rows and reconciled with the ledger (1810/1820). |
 | R-VAT-2 | Rubric 1b: domestic supplies at the low rate (9%). | Same form. That page does not explain 1b, so it was checked against the official instructions for the return (`toelichting bij btw-aangifte`). | **Enforced** for NL_LOW_9. The fixture still needs sign-off from a bookkeeper. |
-| R-VAT-3 | Amounts on the return are in whole euros. | **Not confirmed** on the pages checked. | The overview shows whole euros, rounded down, as a **concept** only. This is open decision D-VAT-3. Nothing is filed. |
+| R-VAT-3 | VAT amounts on the return are in whole euros and may be rounded in the entrepreneur's own favour. | [Belastingdienst – Btw-bedrag afronden](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken/btw-bedrag_afronden) (checked 2026-12-27). The direction for turnover comes from the [page for associations](https://stichtingenvereniging.belastingdienst.nl/aangifte/aangifte-omzetbelasting/invullen-rubrieken/). | **Enforced** in `Domain/VatReturn.cs`: add up per box over all rates, then round once; due VAT and turnover down, deductible VAT (5b) up. Fixture `vat-rounding.expected.json`. Nothing is filed by the app. |
 | R-VAT-4 | KOR (small business scheme): turnover of at most €20,000 per calendar year, business established in NL. Participants do not charge VAT. | [Belastingdienst – KOR voorwaarden](https://belastingdienst.nl/wps/wcm/connect/nl/btw/content/kor-voorwaarden) | **Blocked** (§3.3). |
 
 ### 3.3 Supported and blocked VAT treatments (rule version `nl-vat-2026.1`)
@@ -212,7 +212,7 @@ The table below is the state of 2026-12-10. Later totals are in [HANDOVER.md](..
 | ID | Question | Owner | Recommended |
 |---|---|---|---|
 | D-COA-1 | Map the chart of accounts to RGS (Referentie Grootboekschema) now, or at milestone E? | Owner + bookkeeper | Map at E. Keep the current codes stable. |
-| D-VAT-3 | Whole-euro rounding on the return: confirm the official rule and direction | Bookkeeper | Confirm before anything is filed |
+| D-VAT-3 | Whole-euro rounding on the return | **Decided 2026-12-27** from the published rule (R-VAT-3) | In the entrepreneur's favour: due down, deductible up, per box |
 | D-REC-1 | Retention and erasure policy (7 and 10 years, GDPR) | Owner | **Decided 2026-12-11:** 7 years, 10 for real estate, then automatic erasure of personal data and content; amounts stay. |
 | D-SEC-1 | Make two-step login mandatory (for owners, or for every member of a workspace) before any real users | Owner | **Decided 2026-12-12:** required for everyone, set up at first login. |
 | D-HOST-1 | Hosting region and subprocessors | Owner | **Decided 2026-12-13 and 2026-12-21:** the owner's STRATO VPS in the EU, shared with other sites for synthetic data only; a dedicated VPS and processing agreements before real data. |

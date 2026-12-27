@@ -90,9 +90,16 @@ const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
     </template>
     <template v-else-if="tab === 'btw'">
       <div class="alert info">{{ data.note }} Basis: {{ data.basis }}.</div>
-      <table><thead><tr><th>Rubriek</th><th>Btw-code</th><th class="num">Grondslag</th><th class="num">Btw</th><th class="num">Aangifte (hele euro's)</th></tr></thead>
-        <tbody><tr v-for="r in data.rubrics" :key="r.rubric + r.vat_code"><td>{{ r.rubric }}</td><td>{{ r.vat_code }}</td><td class="num">{{ euro(r.base) }}</td><td class="num">{{ euro(r.vat) }}</td><td class="num">{{ r.vatWholeEuros }}</td></tr></tbody>
-        <tfoot><tr><td colspan="3">Verschuldigd − voorbelasting</td><td class="num">{{ euro(data.netPayable) }}</td><td>{{ ok(data.reconciled) }} met grootboek</td></tr></tfoot></table>
+      <h2>In te vullen op de aangifte</h2>
+      <table data-testid="vat-return"><thead><tr><th>Rubriek</th><th class="num">Omzet (hele euro's)</th><th class="num">Btw (hele euro's)</th><th class="num">Btw exact</th></tr></thead>
+        <tbody><tr v-for="b in data.boxes" :key="b.rubric"><td>{{ b.rubric }}</td><td class="num">{{ b.baseWholeEuros ?? '' }}</td><td class="num">{{ b.vatWholeEuros }}</td><td class="num">{{ euro(b.vat) }}</td></tr></tbody>
+        <tfoot><tr><td colspan="2">{{ Number(data.payableWholeEuros) < 0 ? 'Terug te vragen' : 'Te betalen' }}</td><td class="num">{{ data.payableWholeEuros.replace('-', '') }}</td><td class="num">{{ euro(data.netPayable) }}</td></tr></tfoot></table>
+      <p class="muted">Afgerond in het voordeel van de onderneming, zoals de Belastingdienst toestaat: verschuldigde btw naar beneden, voorbelasting naar boven.</p>
+      <h2>Opbouw per btw-code</h2>
+      <table><thead><tr><th>Rubriek</th><th>Btw-code</th><th class="num">Grondslag</th><th class="num">Btw</th></tr></thead>
+        <tbody><tr v-for="r in data.rubrics" :key="r.rubric + r.vat_code"><td>{{ r.rubric }}</td><td>{{ r.vat_code }}</td><td class="num">{{ euro(r.base) }}</td><td class="num">{{ euro(r.vat) }}</td></tr></tbody>
+        <tfoot><tr><td colspan="3">Verschuldigd − voorbelasting</td><td class="num">{{ euro(data.netPayable) }}</td></tr></tfoot></table>
+      <p>Controle met het grootboek: {{ ok(data.reconciled) }}</p>
     </template>
     <template v-else-if="tab === 'grootboek'">
       <table><thead><tr><th>Nr</th><th>Datum</th><th>Omschrijving</th><th>Rekening</th><th>Kostenplaats</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>

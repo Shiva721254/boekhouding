@@ -84,13 +84,6 @@ public class VatTests
     [Fact]
     public void Credit_note_mirrors_signs() =>
         Assert.Equal(-1210m, Vat.Calculate([new LineInput("x", -1, 1000m, "NL_HIGH_21")], RoundingMethod.PerInvoice).Gross);
-
-    [Fact]
-    public void Whole_euro_return_presentation()
-    {
-        Assert.Equal(210m, Money.WholeEurosDown(210.99m));
-        Assert.Equal(-1m, Money.WholeEurosDown(-0.50m));
-    }
 }
 
 public class BankCsvTests
