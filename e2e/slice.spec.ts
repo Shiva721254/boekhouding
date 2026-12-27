@@ -146,7 +146,7 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   // 3. Reverse with a reason: open again, the bank row stays.
   await page.getByRole('row').filter({ hasText: 'KA-2026-17' }).getByRole('button', { name: 'Betalingen' }).click();
   await page.getByLabel('Reden voor terugdraaien').fill('Verkeerde inkoopfactuur');
-  await page.getByRole('button', { name: 'Terugdraaien' }).click();
+  await page.getByRole('button', { name: 'Terugdraaien', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Betaling teruggedraaid');
   await expect(page.getByTestId('bill-outstanding-KA-2026-17')).toContainText('121,00');
   await expect(page.getByText('teruggedraaid: Verkeerde inkoopfactuur')).toBeVisible();
@@ -154,6 +154,28 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   await page.getByRole('link', { name: 'Bank', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Bank', exact: true })).toBeVisible();
   await expect(page.getByTestId('transacties').getByRole('row').filter({ hasText: 'Betaling factuur KA-2026-17' })).toContainText('niet gekoppeld');
+
+  // 4. A wrongly booked bill: reverse it, then book the same number again with the right amount.
+  await page.getByRole('link', { name: 'Inkoop' }).click();
+  const book = async (net: string) => {
+    await page.getByLabel('Leverancier', { exact: true }).selectOption({ label: 'Kantoorartikelen Test' });
+    await page.getByLabel('Factuurnummer leverancier').fill('KA-FOUT-1');
+    await page.getByLabel('Omschrijving', { exact: true }).fill('Pennen');
+    await page.getByLabel('Bedrag excl. btw').fill(net);
+    await page.getByRole('button', { name: 'Boeken' }).click();
+    await expect(page.getByRole('status')).toContainText('Inkoopfactuur geboekt');
+  };
+  await book('100,00');
+  await page.getByRole('row').filter({ hasText: 'KA-FOUT-1' }).getByRole('button', { name: 'Betalingen' }).click();
+  await page.getByLabel('Reden voor terugdraaien').fill('Bedrag was 10 euro');
+  await page.getByRole('button', { name: 'Inkoopfactuur terugdraaien' }).click();
+  await expect(page.getByRole('status')).toContainText('Inkoopfactuur KA-FOUT-1 teruggedraaid');
+  await expect(page.getByTestId('bill-status-KA-FOUT-1')).toHaveText('teruggedraaid');
+  await expect(page.getByTestId('bill-outstanding-KA-FOUT-1')).toContainText('0,00');
+  await expect(page.getByRole('button', { name: 'Inkoopfactuur terugdraaien' })).toHaveCount(0);
+  await page.screenshot({ path: '/tmp/reverse.png', fullPage: true });
+  await book('10,00');
+  await expect(page.getByTestId('bill-outstanding-KA-FOUT-1').filter({ hasText: '12,10' })).toHaveCount(1);
 });
 
 test('partial credit note: credit 2 of 10 hours, then the rest', async ({ page }) => {

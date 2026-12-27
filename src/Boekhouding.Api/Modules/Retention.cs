@@ -54,6 +54,7 @@ public static class Retention
         with roots as (select b.id from purchase_bill b where b.workspace_id = @ws and b.erased_at is null),
         case_entries as (
           select b.id as root, b.journal_entry_id as entry_id from purchase_bill b where b.workspace_id = @ws and b.id in (select id from roots)
+          union all select b.id, b.reversal_entry_id from purchase_bill b where b.workspace_id = @ws and b.id in (select id from roots) and b.reversal_entry_id is not null
           union all select p.bill_id, p.journal_entry_id from bill_payment p where p.workspace_id = @ws and p.bill_id in (select id from roots)
           union all select p.bill_id, p.reversal_entry_id from bill_payment p where p.workspace_id = @ws and p.bill_id in (select id from roots) and p.reversal_entry_id is not null
         )
@@ -174,10 +175,11 @@ public static class Retention
             var entries = (await c.QueryAsync<Guid>(
                 """
                 select journal_entry_id from purchase_bill where workspace_id=@ws and id = any(@bills)
+                union select reversal_entry_id from purchase_bill where workspace_id=@ws and id = any(@bills) and reversal_entry_id is not null
                 union select journal_entry_id from bill_payment where workspace_id=@ws and bill_id = any(@bills)
                 union select reversal_entry_id from bill_payment where workspace_id=@ws and bill_id = any(@bills) and reversal_entry_id is not null
                 """, new { ws, bills }, tx)).ToArray();
-            await c.ExecuteAsync("update purchase_bill set description=@ph, document_id=null, erased_at=now() where workspace_id=@ws and id = any(@bills)", new { ws, ph = Placeholder, bills }, tx);
+            await c.ExecuteAsync("update purchase_bill set description=@ph, reversal_reason=case when reversal_reason is null then null else @ph end, document_id=null, erased_at=now() where workspace_id=@ws and id = any(@bills)", new { ws, ph = Placeholder, bills }, tx);
             await c.ExecuteAsync("update bill_payment set reversal_reason=@ph where workspace_id=@ws and bill_id = any(@bills) and reversal_reason is not null", new { ws, ph = Placeholder, bills }, tx);
             await c.ExecuteAsync("delete from document where workspace_id=@ws and id = any(@docs)", new { ws, docs }, tx);
             await EraseEntries(c, tx, ws, entries);

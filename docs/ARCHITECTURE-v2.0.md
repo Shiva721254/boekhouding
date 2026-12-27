@@ -102,6 +102,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Book bank line without invoice, received (fee refunded, private deposit, VAT received) | 1090 Kruisposten | chosen account |
 | Reverse such a booking | mirror of the booking, same kostenplaats (`reverses_entry_id`) | |
 | Post purchase bill | expense (4xxx), 1820 Voorbelasting | 1600 Crediteuren |
+| Reverse a wrongly booked purchase bill (on the bill date) | 1600 Crediteuren | expense (4xxx), 1820 Voorbelasting |
 | Opening open item, customer (from the old system, no VAT) | 1300 Debiteuren | 0990 Tussenrekening beginbalans |
 | Opening open item, supplier (no VAT) | 0990 Tussenrekening beginbalans | 1600 Crediteuren |
 | Opening balance (other balance accounts; 1300/1600/1090 refused) | assets, 0990 if it has a credit balance | equity, liabilities; 0990 if it has a debit balance |
@@ -112,6 +113,8 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 **Bank lines without an invoice (migration 019).** `POST /bank-bookings` moves (part of) a bank line from 1090 to an account. Allowed: expense accounts, 0510, 1830 and the user's own accounts. Refused (409 `ACCOUNT_NOT_ALLOWED`): control accounts, which have their own posting paths, and turnover (8000), which needs an invoice with VAT facts. No VAT is posted; a cost with VAT is entered as a purchase bill. VAT paid to the Belastingdienst goes to 1830 and not to 1810/1820, because those two are reconciled with the VAT overview per period; on the balance sheet the three accounts together show what is still owed. Clearing 1810/1820 against 1830 after a filed return is not built (it depends on D-VAT-3).
 
 **Own ledger accounts (migration 020).** `POST /accounts` and `PATCH /accounts/{id}`. The first digit has to fit the type: balance sheet 0–3, expenses 4–7 or 9, other income without VAT 9. Own accounts in the 8000 series are refused, because turnover is invoiced and must reach the VAT overview. Code and type are fixed, accounts are switched off instead of deleted (trigger `account_guard`), and system accounts always stay on (`account_system_active`).
+
+**Reversing a purchase bill (migration 027).** `POST /purchase-bills/{id}/reverse` corrects an input mistake. It posts the exact mirror of the bill's entry and a negated `tax_fact`, both on the bill's own date, so the period and the VAT overview end at zero for that bill. The bill stays visible as *teruggedraaid*, and the supplier's number can be booked again. Refused: a bill with an active payment (reverse that first), an opening item, and a bill in a closed period (409 `PERIOD_CLOSED`), because its VAT may already have been filed and correcting a filed return is a question for the bookkeeper. The database guard allows these four reversal fields to be set once and nothing else. Fixture `reverse-bill.expected.json`.
 
 **Editing customers and suppliers.** `PATCH /customers/{id}` and `PATCH /suppliers/{id}` change only the fields that are sent (an empty text clears a field). An issued invoice keeps the name and address in its snapshot, on screen and in the PDF; drafts and later credit notes take the current details when they are issued. The audit event `customer.updated` / `supplier.updated` holds the old and new value per field, and the retention job blanks it together with the relation. Erased relations are refused (409 `PARTY_ERASED`).
 
@@ -146,7 +149,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Invariant | Mechanism | Test |
 |---|---|---|
 | Journal entries balance | Deferred constraint trigger (`UNBALANCED`, P0003) | `Database_refuses_edits_…` (raw SQL) |
-| Posted data is append-only | `forbid_change` triggers on journal_entry, journal_line, document, purchase_bill, tax_fact, audit_event | same |
+| Posted data is append-only | `forbid_change` triggers on journal_entry, journal_line, document, purchase_bill (except its one-time reversal, 027), tax_fact, audit_event | same |
 | Issued invoices are frozen | Trigger on sales_invoice and its lines | same, plus `Issued_invoices_are_frozen_…` |
 | No posting into a closed or locked period | Period trigger, and `FOR SHARE` on the period row during posting | `Closed_periods_block_…` |
 | Periods do not overlap | `btree_gist` exclusion constraint | schema |

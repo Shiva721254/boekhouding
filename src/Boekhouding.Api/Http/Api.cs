@@ -318,6 +318,7 @@ public static class Api
         ws.MapPost("/opening-items/import", async (HttpContext h, OpeningImportInput b) => R(h, await OpeningItemsImport.Commit(C(h), b, Idem(h))));
         ws.MapPost("/refunds", async (HttpContext h, RefundInput b) => R(h, await Refunds.Refund(C(h), b, Idem(h))));
         ws.MapPost("/refunds/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Refunds.Reverse(C(h), id, b, Idem(h))));
+        ws.MapPost("/purchase-bills/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Purchases.ReverseBill(C(h), id, b, Idem(h))));
         ws.MapPost("/bill-payments", async (HttpContext h, PayBillsInput b) => R(h, await Payables.Pay(C(h), b, Idem(h))));
         ws.MapPost("/bill-payments/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Payables.Reverse(C(h), id, b, Idem(h))));
         ws.MapPost("/purchase-bills", async (HttpContext h, BillInput b) => R(h, await Purchases.PostBill(C(h), b, Idem(h))));

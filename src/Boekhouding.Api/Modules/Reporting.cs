@@ -198,10 +198,10 @@ public static class Reporting
         finally { if (own) await c.DisposeAsync(); }
     }
 
-    // A bill counts from its posting date, a payment until its reversal is posted: the same dates as account 1600.
+    // A bill counts from its posting date until its reversal (on the same date), a payment until its reversal is posted: the same dates as account 1600.
     const string PayablesAsOfSql = """
         select b.id, b.supplier_reference, b.supplier_id, b.bill_date, b.due_date, b.gross, p.name as supplier_name,
-          (b.gross
+          (case when b.reversal_entry_id is not null then 0 else b.gross end
            - coalesce((select sum(x.amount) from bill_payment x join journal_entry e on e.workspace_id=x.workspace_id and e.id=x.journal_entry_id
                         where x.workspace_id=b.workspace_id and x.bill_id=b.id and e.posting_date <= @asOf::date),0)
            + coalesce((select sum(x.amount) from bill_payment x join journal_entry e on e.workspace_id=x.workspace_id and e.id=x.reversal_entry_id

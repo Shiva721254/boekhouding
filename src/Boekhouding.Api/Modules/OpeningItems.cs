@@ -109,7 +109,7 @@ public static class OpeningItems
             var sup = await c.QuerySingleOrDefaultAsync("select id, name from party where workspace_id=@ws and id=@id and kind='supplier'", new { ws = ctx.WorkspaceId, id = input.SupplierId }, tx)
                 ?? throw AppError.NotFound("Leverancier niet gevonden");
             var openingDate = await OpeningDate(c, tx, ctx, input.OpeningDate, date);
-            if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from purchase_bill where workspace_id=@ws and supplier_id=@s and supplier_reference=@r)", new { ws = ctx.WorkspaceId, s = sup.id, r = reference }, tx))
+            if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from purchase_bill where workspace_id=@ws and supplier_id=@s and supplier_reference=@r and reversal_entry_id is null)", new { ws = ctx.WorkspaceId, s = sup.id, r = reference }, tx))
                 throw AppError.Conflict("DUPLICATE_OPENING_ITEM", $"Factuur {reference} van deze leverancier is al ingevoerd.");
             var (id, entryId) = await BookSupplierItem(c, tx, ctx, (Guid)sup.id, (string)sup.name, reference, date, due, amount, openingDate);
             await ctx.Audit(c, tx, "opening_item.supplier_created", "purchase_bill", id, new { reference, amount = Money.Str(amount), openingDate });

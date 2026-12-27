@@ -15,7 +15,7 @@ public static class Payables
 {
     public const string OutstandingSql = """
         select b.id,
-          b.gross - coalesce((select sum(p.amount) from bill_payment p where p.workspace_id=b.workspace_id and p.bill_id=b.id and p.reversal_entry_id is null),0) as outstanding
+          case when b.reversal_entry_id is not null then 0 else b.gross end - coalesce((select sum(p.amount) from bill_payment p where p.workspace_id=b.workspace_id and p.bill_id=b.id and p.reversal_entry_id is null),0) as outstanding
         from purchase_bill b where b.workspace_id=@ws
         """;
 
@@ -32,7 +32,7 @@ public static class Payables
         await using var c = await ctx.Db.OpenAsync();
         var rows = Rows.Many(await c.QueryAsync(
             $"""
-            select b.id, b.supplier_reference, b.bill_date, b.due_date, b.description, b.vat_code, b.net, b.vat, b.gross, b.document_id,
+            select b.id, b.supplier_reference, b.bill_date, b.due_date, b.description, b.vat_code, b.net, b.vat, b.gross, b.document_id, b.kind, b.reversed_at, b.reversal_reason,
                    p.name as supplier_name, o.outstanding, cc.code as cost_centre
               from purchase_bill b join party p on p.workspace_id=b.workspace_id and p.id=b.supplier_id
               join ({OutstandingSql}) o on o.id=b.id
@@ -40,7 +40,7 @@ public static class Payables
              where b.workspace_id=@ws order by b.bill_date desc, b.supplier_reference
             """, new { ws = ctx.WorkspaceId }));
         foreach (var r in rows)
-            r["display_status"] = DisplayStatus((decimal)r["outstanding"]!, (decimal)r["gross"]!, (string)r["due_date"]!, asOf ?? Sales.Today());
+            r["display_status"] = r["reversed_at"] is not null ? "teruggedraaid" : DisplayStatus((decimal)r["outstanding"]!, (decimal)r["gross"]!, (string)r["due_date"]!, asOf ?? Sales.Today());
         return rows;
     }
 
