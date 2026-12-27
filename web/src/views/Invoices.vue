@@ -7,6 +7,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import { mailStatus, pending } from '../mail';
 import ListFilter from '../components/ListFilter.vue';
+import ProductPicker from '../components/ProductPicker.vue';
 import RecurringForm from '../components/RecurringForm.vue';
 import RecurringList from '../components/RecurringList.vue';
 import { useListFilter } from '../listFilter';
@@ -17,6 +18,7 @@ const filter = useListFilter('invoices', list, { text: ['number', 'customer_name
 const customers = ref<any[]>([]);
 const treatments = ref<any[]>([]);
 const costCentres = ref<any[]>([]);
+const products = ref<any[]>([]);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const detail = ref<any>(null);
 const showNew = ref(false);
@@ -27,7 +29,7 @@ const statusClass = (s: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels be
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message + (e.detail?.problems ? ' ' + e.detail.problems.join(' ') : '') : 'Er ging iets mis.' }; };
 
 async function load() {
-  [list.value, customers.value, costCentres.value] = await Promise.all([api('GET', '/sales-invoices'), api('GET', '/customers'), api('GET', '/cost-centres')]);
+  [list.value, customers.value, costCentres.value, products.value] = await Promise.all([api('GET', '/sales-invoices'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/products')]);
   treatments.value = (await api('GET', '/api/v1/meta')).vatTreatments;
   const id = props.route.split('/')[1];
   detail.value = id ? await api('GET', `/sales-invoices/${id}`) : null;
@@ -245,6 +247,7 @@ async function credit(all: boolean) {
         <div class="field"><label for="edit-ddate">Vervaldatum</label><input id="edit-ddate" v-model="editDraft.dueDate" type="date" required /></div>
       </div>
       <fieldset v-for="(l, i) in editDraft.lines" :key="i" class="card"><legend>Regel {{ i + 1 }}</legend>
+        <ProductPicker :id="`edit-product${i}`" :products="products" :line="l" />
         <div class="field"><label :for="`edit-desc${i}`">Omschrijving</label><input :id="`edit-desc${i}`" v-model="l.description" required /></div>
         <div class="row">
           <div><label :for="`edit-qty${i}`">Aantal</label><input :id="`edit-qty${i}`" v-model="l.quantity" inputmode="decimal" required /></div>
@@ -332,6 +335,7 @@ async function credit(all: boolean) {
       <div class="row"><div class="field"><label for="idate">Factuurdatum</label><input id="idate" v-model="draft.invoiceDate" type="date" required /></div>
         <div class="field"><label for="sdate">Leverdatum</label><input id="sdate" v-model="draft.supplyDate" type="date" required /></div></div>
       <fieldset v-for="(l, i) in draft.lines" :key="i" class="card"><legend>Regel {{ i + 1 }}</legend>
+        <ProductPicker :id="`product${i}`" :products="products" :line="l" />
         <div class="field"><label :for="`desc${i}`">Omschrijving</label><input :id="`desc${i}`" v-model="l.description" required /></div>
         <div class="row"><div><label :for="`qty${i}`">Aantal</label><input :id="`qty${i}`" v-model="l.quantity" inputmode="decimal" required /></div>
           <div><label :for="`price${i}`">Prijs per stuk (excl. btw)</label><input :id="`price${i}`" v-model="l.unitPrice" inputmode="decimal" required /></div>
