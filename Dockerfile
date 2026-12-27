@@ -13,7 +13,7 @@ RUN dotnet restore src/Boekhouding.Api/Boekhouding.Api.csproj
 COPY src src
 RUN dotnet publish src/Boekhouding.Api -c Release -o /out --no-restore
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 COPY --from=api /out .
 COPY --from=web /src/web/dist wwwroot
