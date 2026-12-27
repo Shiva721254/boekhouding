@@ -228,6 +228,10 @@ public static class Api
         ws.MapGet("/accounts", H(async (HttpContext h) => J(await Ledger.ListAccounts(C(h)))));
         ws.MapPost("/accounts", async (HttpContext h, AccountInput b) => J(await Accounts.Create(C(h), b), 201));
         ws.MapPatch("/accounts/{id:guid}", async (HttpContext h, Guid id, AccountPatch b) => J(await Accounts.Update(C(h), id, b)));
+        ws.MapGet("/products", H(async (HttpContext h) => J(await Products.List(C(h)))));
+        ws.MapPost("/products", async (HttpContext h, ProductInput b) => J(await Products.Create(C(h), b), 201));
+        ws.MapPut("/products/{id:guid}", async (HttpContext h, Guid id, ProductInput b) => J(await Products.Update(C(h), id, b)));
+        ws.MapDelete("/products/{id:guid}", async (HttpContext h, Guid id) => J(await Products.Delete(C(h), id)));
         ws.MapGet("/cost-centres", H(async (HttpContext h) => J(await CostCentres.List(C(h)))));
         ws.MapPost("/cost-centres", async (HttpContext h, CostCentreInput b) => J(await CostCentres.Create(C(h), b), 201));
         ws.MapPatch("/cost-centres/{id:guid}", async (HttpContext h, Guid id, CostCentrePatch b) => J(await CostCentres.Update(C(h), id, b)));

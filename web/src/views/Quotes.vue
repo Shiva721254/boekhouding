@@ -7,6 +7,7 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import { mailStatus, pending } from '../mail';
 import ListFilter from '../components/ListFilter.vue';
+import ProductPicker from '../components/ProductPicker.vue';
 import { useListFilter } from '../listFilter';
 
 const props = defineProps<{ route: string }>();
@@ -15,6 +16,7 @@ const filter = useListFilter('quotes', list, { text: ['number', 'customer_name']
 const customers = ref<any[]>([]);
 const treatments = ref<any[]>([]);
 const costCentres = ref<any[]>([]);
+const products = ref<any[]>([]);
 const detail = ref<any>(null);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const busy = ref(false);
@@ -41,7 +43,7 @@ async function act(work: () => Promise<void>) {
 async function load() {
   const id = props.route.split('/')[1];
   let meta: any;
-  [list.value, customers.value, costCentres.value, meta] = await Promise.all([api('GET', '/quotes'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/api/v1/meta')]);
+  [list.value, customers.value, costCentres.value, products.value, meta] = await Promise.all([api('GET', '/quotes'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/products'), api('GET', '/api/v1/meta')]);
   treatments.value = meta.vatTreatments;
   detail.value = id ? await api('GET', `/quotes/${id}`) : null;
 }
@@ -190,6 +192,7 @@ const toInvoice = () => act(async () => {
       <div class="field"><label for="q-until">Geldig tot en met</label><input id="q-until" v-model="form.validUntil" type="date" :min="form.quoteDate" /><div class="hint">Leeg: 30 dagen na de offertedatum.</div></div>
     </div>
     <fieldset v-for="(l, i) in form.lines" :key="i" class="card"><legend>Regel {{ i + 1 }}</legend>
+      <ProductPicker :id="`q-product${i}`" :products="products" :line="l" />
       <div class="field"><label :for="`q-desc${i}`">Omschrijving</label><input :id="`q-desc${i}`" v-model="l.description" required /></div>
       <div class="row">
         <div><label :for="`q-qty${i}`">Aantal</label><input :id="`q-qty${i}`" v-model="l.quantity" inputmode="decimal" required /></div>
