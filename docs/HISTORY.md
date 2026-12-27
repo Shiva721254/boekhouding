@@ -31,6 +31,13 @@ Test counts and "not deployed" remarks inside an item describe the day it was wr
 | #32, #34 | Domain, e-mail settings and shared-server mode | [DEPLOY.md](DEPLOY.md) |
 | #36, #40, #41, #42, #44 | Bank lines without an invoice, own accounts, Relaties, invoice e-mail, reminders | below |
 
+## VAT return: rounding and marking as filed (27 December 2026)
+
+The rules come from the published pages of the Belastingdienst, because the bookkeeper's answers were still open. The owner chose to build on them.
+
+- **Rounding (PR #84).** Every box is added up over all rates and rounded once: due VAT and turnover down, deductible VAT up. Before, deductible VAT was rounded down and per VAT code. Code `Domain/VatReturn.cs`, fixture `vat-rounding.expected.json`.
+- **Marking a return as filed.** Migration `030_vat_return.sql`, *Rapporten → Btw → Aangifte ingediend?*. Filing itself stays outside the app. The clearing entry is dated on the filing date, so a month that is already locked is no problem. The filed period is closed for VAT only, not for other entries: locking the months would block the year-end close, which posts on 31 December. The account numbers 1830 and 4990 are a choice, not an official rule. Fixture `vat-return.expected.json`.
+
 ## Kostenplaatsen (14 December 2026)
 
 Migration `016_cost_centres.sql` (renumbered from 004 when main and develop were reunited; it adds row-level security to `cost_centre`), API `GET/POST /cost-centres`, `PATCH /cost-centres/{id}`, kostenplaats on invoice lines and bills, `GET /reports/profit-and-loss?costCentre=CODE` and `GET /reports/profit-and-loss-by-cost-centre`, UI in Instellingen, Facturen, Inkoop and Rapporten. Tests: 4 new xUnit tests + 1 Playwright test. Part of the plan to keep all Shiva Computers bookkeeping in this app (switch planned 1 April 2027). The general ledger report and the accountant export (`accountant-export-v2`) show the kostenplaats per line; the export also has `kostenplaatsen.csv` (result per kostenplaats).

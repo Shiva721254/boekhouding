@@ -31,6 +31,7 @@ public static class Ledger
         ("4600", "Reis- en verblijfkosten", "expense", null),
         ("4700", "Software en abonnementen", "expense", null),
         ("4900", "Algemene kosten", "expense", null),
+        ("4990", "Afrondingsverschillen btw", "expense", "vat_rounding"),
         ("8000", "Omzet dienstverlening", "revenue", "revenue_services"),
     ];
 

@@ -23,6 +23,8 @@ public sealed class AppError(int status, string code, string message, object? de
         if (pg.SqlState == "P0003") return new(500, "UNBALANCED", "Interne fout: boeking is niet in balans.");
         if (pg.SqlState == "P0004") return Invalid("Een omzet- of kostenregel heeft een kostenplaats nodig; een balansregel heeft er geen.");
         if (pg.SqlState == "P0005") return Conflict("COST_CENTRE_DEFAULT", "De standaard-kostenplaats kan niet worden uitgezet. Kies eerst een andere standaard.");
+        if (pg.SqlState == "P0006")
+            return Conflict("VAT_RETURN_FILED", "De btw-aangifte over deze datum is al ingediend, dus er kan geen btw meer bij komen. Kies een datum na die aangifteperiode.");
         if (pg.SqlState == "P0001") return Conflict("IMMUTABLE", "Geboekte gegevens kunnen niet worden gewijzigd. Gebruik een correctie.");
         if (pg.SqlState == "23514" && pg.ConstraintName?.Contains("allocated_total") == true || pg.SqlState == "23514" && pg.MessageText.Contains("bank_item_check"))
             return Conflict("ALLOCATION_EXCEEDS", "Het toegewezen bedrag is hoger dan het beschikbare bedrag.");

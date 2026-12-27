@@ -37,7 +37,7 @@ async function reverseBill(b: any) {
 }
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
-const expenseAccounts = () => accounts.value.filter((a) => a.type === 'expense' && a.is_active);
+const expenseAccounts = () => accounts.value.filter((a) => a.type === 'expense' && a.is_active && !a.system_role);
 async function load() {
   [suppliers.value, bills.value, accounts.value, costCentres.value] = await Promise.all([api('GET', '/suppliers'), api('GET', '/purchase-bills'), api('GET', '/accounts'), api('GET', '/cost-centres')]);
   if (!expenseAccounts().some((a) => a.code === f.expenseAccountCode)) f.expenseAccountCode = expenseAccounts()[0]?.code ?? '';
