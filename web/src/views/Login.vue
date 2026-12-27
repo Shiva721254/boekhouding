@@ -38,6 +38,7 @@ async function fromLink() {
     f.email = r.email;
   } catch (e) { error.value = e instanceof ApiError ? e.message : 'Er ging iets mis.'; }
 }
+function leaveInvite() { history.replaceState(null, '', location.pathname); error.value = ''; mode.value = 'login'; }
 const error = ref('');
 const challenge = ref('');
 const useRecovery = ref(false);
@@ -120,6 +121,7 @@ async function verify() {
       <div class="field"><label for="np2">Nieuw wachtwoord (nog een keer)</label><input id="np2" v-model="newPassword.b" type="password" autocomplete="new-password" required minlength="10" /></div>
       <button type="submit" class="shrink">Wachtwoord opslaan</button>
     </form>
+    <button v-else-if="mode === 'invite' && !invite && error" type="button" class="secondary shrink" @click="leaveInvite">Terug naar inloggen</button>
     <form v-else-if="mode !== 'invite' || invite" @submit.prevent="submit">
       <div class="field"><label for="email">E-mailadres</label><input id="email" v-model="f.email" type="email" autocomplete="username" required :readonly="mode === 'invite'" /></div>
       <div class="field"><label for="pw">Wachtwoord</label><input id="pw" v-model="f.password" type="password" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" required minlength="10" />

@@ -12,9 +12,11 @@ import Parties from './views/Parties.vue';
 import Opening from './views/Opening.vue';
 import Security from './views/Security.vue';
 import MfaEnroll from './views/MfaEnroll.vue';
+import LinkWhileLoggedIn from './views/LinkWhileLoggedIn.vue';
 
-const route = ref(location.hash.slice(1) || 'overzicht');
-window.addEventListener('hashchange', () => { route.value = location.hash.slice(1) || 'overzicht'; document.getElementById('main')?.focus(); });
+const currentRoute = () => location.hash.slice(1) || 'overzicht';
+const route = ref(currentRoute());
+window.addEventListener('hashchange', () => { route.value = currentRoute(); document.getElementById('main')?.focus(); });
 
 const pages: Record<string, { title: string; comp: any }> = {
   overzicht: { title: 'Overzicht', comp: Dashboard },
@@ -28,6 +30,7 @@ const pages: Record<string, { title: string; comp: any }> = {
   beveiliging: { title: 'Beveiliging', comp: Security },
 };
 const mfaSetupRequired = ref(false);
+const linkKind = computed(() => route.value.startsWith('wachtwoord-herstellen/') ? 'reset' : route.value.startsWith('uitnodiging/') ? 'invite' : null);
 const page = computed(() => pages[route.value.split('/')[0]] ?? pages.overzicht);
 
 async function loadMe() {
@@ -40,12 +43,16 @@ async function loadMe() {
   session.loaded = true;
 }
 async function logout() { await api('POST', '/api/v1/auth/logout'); session.csrf = ''; session.workspaceId = ''; mfaSetupRequired.value = false; }
+// The login screen removes a used link from the address bar without a hashchange event, so read the address again.
+async function loggedIn() { route.value = currentRoute(); await loadMe(); }
+function dismissLink() { history.replaceState(null, '', location.pathname); route.value = currentRoute(); }
 onMounted(loadMe);
 </script>
 
 <template>
   <a class="skip" href="#main">Naar de inhoud</a>
-  <main v-if="session.loaded && session.csrf && mfaSetupRequired" id="main" tabindex="-1"><MfaEnroll @done="loadMe" @logout="logout" /></main>
+  <main v-if="session.loaded && session.csrf && linkKind" id="main" tabindex="-1"><LinkWhileLoggedIn :kind="linkKind" @logout="logout" @cancel="dismissLink" /></main>
+  <main v-else-if="session.loaded && session.csrf && mfaSetupRequired" id="main" tabindex="-1"><MfaEnroll @done="loadMe" @logout="logout" /></main>
   <template v-else-if="session.loaded && session.csrf && session.workspaceId">
     <header class="top">
       <span class="brand">Boekhouding</span>
@@ -58,5 +65,5 @@ onMounted(loadMe);
       <component :is="page.comp" :key="route" :route="route" />
     </main>
   </template>
-  <main v-else-if="session.loaded" id="main" tabindex="-1"><Login @done="loadMe" /></main>
+  <main v-else-if="session.loaded" id="main" tabindex="-1"><Login @done="loggedIn" /></main>
 </template>

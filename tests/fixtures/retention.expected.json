@@ -8,6 +8,7 @@
     "Never erased: an open case (outstanding not 0), a case whose last year is not closed, any case while the workspace has a legal hold.",
     "A bank item is erased when its own booking year and every case it is linked to are past retention; an unlinked bank item uses its booking year.",
     "A customer or supplier is anonymised once every invoice or bill of that party is erased.",
+    "A customer or supplier that never had an issued invoice or a bill is not part of the records. It follows the same count: last created or changed in year Y, anonymised from 1 January of Y + 7 + 1. A party on a draft that still exists is in use and is kept; a draft is deleted from 1 January of its invoice year + 7 + 1.",
     "Erasing removes personal data and document content: invoice snapshot and PDF, line and entry descriptions, bank counterparty, IBAN, description and reference, the raw bank file, reversal reasons, audit details, and the party's name, address, email, KVK and VAT numbers. Amounts, accounts, dates and VAT facts stay, so every report and balance remains the same.",
     "Erasing is idempotent: a second run on the same day erases nothing."
   ],
@@ -23,6 +24,18 @@
     { "today": "2036-01-01", "hold": true, "erased": { "invoices": 0, "bills": 0, "bankItems": 0, "parties": 0 }, "note": "legal hold stops everything" },
     { "today": "2036-01-01", "hold": false, "erased": { "invoices": 0, "bills": 1, "bankItems": 1, "parties": 1 }, "erasedCases": ["C"] }
   ],
+  "unusedParties": {
+    "_note": "Y is the current year, because creation and audit dates come from the database clock. Derived by hand: P1 changed in Y -> from 1 January Y+8. P2 is a supplier created in Y-3 and never changed -> from 1 January Y+5. P3 is created in Y with a draft dated Y+2 -> the draft goes on 1 January Y+10, and P3 with it.",
+    "parties": { "P1": "created Y-3, changed in Y", "P2": "created Y-3, never changed", "P3": "created in Y, on a draft dated in Y+2" },
+    "runs": [
+      { "yearOffset": 4, "date": "12-31", "erased": [] },
+      { "yearOffset": 5, "date": "01-01", "erased": ["P2"] },
+      { "yearOffset": 7, "date": "12-31", "erased": ["P2"] },
+      { "yearOffset": 8, "date": "01-01", "erased": ["P2", "P1"] },
+      { "yearOffset": 9, "date": "12-31", "erased": ["P2", "P1"] },
+      { "yearOffset": 10, "date": "01-01", "erased": ["P2", "P1", "P3"] }
+    ]
+  },
   "afterErasure": {
     "placeholder": "Verwijderd: bewaartermijn verstreken",
     "partyName": "Verwijderd (bewaartermijn verstreken)",

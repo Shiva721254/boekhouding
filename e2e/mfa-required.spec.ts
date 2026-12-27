@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { fromBase32, totp } from './totp';
+import { readQr } from './qr';
 
 // Two-step login required for everyone (D-SEC-1), against the second e2e server (port 5198, own seeded database).
 test.use({ baseURL: 'http://127.0.0.1:5198' });
@@ -22,7 +23,12 @@ test('mandatory two-step login: first login forces set-up, then the normal two-s
   await page.reload();
   await expect(page.getByTestId('mfa-enroll')).toBeVisible();
 
-  const secret = fromBase32((await page.getByTestId('mfa-secret').textContent())!);
+  const secretText = (await page.getByTestId('mfa-secret').textContent())!;
+  const secret = fromBase32(secretText);
+  // The QR code, read back as a phone camera would, is exactly the link with this secret.
+  const uri = await readQr(page.getByTestId('mfa-qr'));
+  expect(uri).toBe(await page.getByRole('link', { name: 'Openen in authenticator-app' }).getAttribute('href'));
+  expect(new URL(uri!).searchParams.get('secret')).toBe(secretText.replaceAll(' ', ''));
   await page.getByLabel('Code uit de app').fill(totp(secret));
   await page.getByRole('button', { name: 'Inschakelen' }).click();
   await expect(page.getByTestId('recovery-codes').locator('code')).toHaveCount(10);

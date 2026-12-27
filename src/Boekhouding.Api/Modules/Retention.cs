@@ -241,16 +241,24 @@ public static class Retention
             await EraseAudit(c, tx, ws, imports);
         }
 
-        // 5. Parties whose every invoice or bill is erased.
+        // 5. Drafts never issued, dated more than 7 years ago: not part of the records, deleted.
+        var drafts = await c.ExecuteAsync("delete from sales_invoice where workspace_id=@ws and status='draft' and extract(year from invoice_date)::int + @years < @year",
+            new { ws, years = DefaultYears, year = today.Year }, tx);
+
+        // 6. Parties whose every invoice or bill is erased, and parties that never had one and were last created or
+        //    changed more than 7 years ago. A party on a draft that still exists is in use and stays.
         var parties = (await c.QueryAsync<Guid>(
             """
             select p.id from party p
              where p.workspace_id=@ws and p.erased_at is null
                and (exists (select 1 from sales_invoice i where i.workspace_id=@ws and i.customer_id=p.id and i.status='issued')
-                    or exists (select 1 from purchase_bill b where b.workspace_id=@ws and b.supplier_id=p.id))
+                    or exists (select 1 from purchase_bill b where b.workspace_id=@ws and b.supplier_id=p.id)
+                    or extract(year from greatest(p.created_at, (select max(e.created_at) from audit_event e
+                         where e.workspace_id=@ws and e.target_type='party' and e.target_id=p.id)) at time zone 'Europe/Amsterdam')::int + @years < @year)
+               and not exists (select 1 from sales_invoice i where i.workspace_id=@ws and i.customer_id=p.id and i.status='draft')
                and not exists (select 1 from sales_invoice i where i.workspace_id=@ws and i.customer_id=p.id and i.status='issued' and i.erased_at is null)
                and not exists (select 1 from purchase_bill b where b.workspace_id=@ws and b.supplier_id=p.id and b.erased_at is null)
-            """, new { ws }, tx)).ToArray();
+            """, new { ws, years = DefaultYears, year = today.Year }, tx)).ToArray();
         if (parties.Length > 0)
         {
             await c.ExecuteAsync(
@@ -260,10 +268,6 @@ public static class Retention
                 """, new { ws, name = PartyName, parties }, tx);
             await EraseAudit(c, tx, ws, parties);
         }
-
-        // 6. Drafts never issued, dated more than 7 years ago: not part of the records, deleted.
-        var drafts = await c.ExecuteAsync("delete from sales_invoice where workspace_id=@ws and status='draft' and extract(year from invoice_date)::int + @years < @year",
-            new { ws, years = DefaultYears, year = today.Year }, tx);
 
         // Replayed API responses can hold personal data; nothing older than the shortest retention needs a replay.
         await c.ExecuteAsync("delete from idempotency_key where workspace_id=@ws and extract(year from created_at at time zone 'Europe/Amsterdam')::int + @years < @year",
