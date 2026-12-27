@@ -18,16 +18,15 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #49 (`eb95287`): everything up to payment reminders and copying invoices, migration 022. The release of 27 December 2026 adds everything in the next row. |
+| `main` | Release PR #57 (`b100cfc`, 27 December 2026): everything in the next row, migration 023 |
 | `develop` | The clearer mail login error (PR #50, migration 023); the QR code for two-step login, reset and invitation links while logged in, erasure of unused customers and suppliers, and monthly Dependabot updates (PR #51); the creditors report (PR #53); deleting a draft invoice (PR #54) |
-| Test site `shivaboekhouding.nl` | `eb95287`. Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
+| Test site `shivaboekhouding.nl` | `b100cfc`, updated and checked on 27 December 2026 (migration 023). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
 
-**1. Release of 27 December 2026 (needs the owner's OK)**
+**1. Release of 27 December 2026: done**
 
-1. The owner merges the release pull request `develop` to `main` with **Create a merge commit**.
-2. After the owner merges it, the owner updates the test site: [docs/DEPLOY.md, "Test site: update, check and go back"](docs/DEPLOY.md#test-site-update-check-and-go-back). Migration 023 is applied at start-up.
+Release PR #57 is merged and the test site runs it. Checked there with made-up data: supplier, purchase invoice, creditors report, deleting a draft and an invitation link while logged in. Not tried there: the QR code for two-step login (covered by the browser tests).
 
 **2. Owner actions**
 
