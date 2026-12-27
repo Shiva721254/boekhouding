@@ -203,10 +203,10 @@ async function credit(all: boolean) {
       <thead><tr><th>Omschrijving</th><th class="num">Aantal</th><th class="num">Prijs</th><th>Btw</th><th>Kostenplaats</th><th class="num">Bedrag</th></tr></thead>
       <tbody><tr v-for="l in detail.lines" :key="l.line_no"><td>{{ l.description }}</td><td class="num">{{ Number(l.quantity) }}</td><td class="num">{{ euro(l.unit_price) }}</td><td>{{ l.vat_code }}</td><td>{{ l.cost_centre }}</td><td class="num">{{ euro(l.net) }}</td></tr></tbody>
       <tfoot>
-        <tr><td colspan="4">Subtotaal</td><td class="num">{{ euro(detail.net_total) }}</td></tr>
-        <tr><td colspan="4">Btw</td><td class="num">{{ euro(detail.vat_total) }}</td></tr>
-        <tr><td colspan="4">Totaal</td><td class="num">{{ euro(detail.gross_total) }}</td></tr>
-        <tr v-if="detail.status === 'issued'"><td colspan="4">Openstaand</td><td class="num" data-testid="invoice-outstanding">{{ euro(detail.outstanding) }}</td></tr>
+        <tr><td colspan="5">Subtotaal</td><td class="num">{{ euro(detail.net_total) }}</td></tr>
+        <tr><td colspan="5">Btw</td><td class="num">{{ euro(detail.vat_total) }}</td></tr>
+        <tr><td colspan="5">Totaal</td><td class="num">{{ euro(detail.gross_total) }}</td></tr>
+        <tr v-if="detail.status === 'issued'"><td colspan="5">Openstaand</td><td class="num" data-testid="invoice-outstanding">{{ euro(detail.outstanding) }}</td></tr>
       </tfoot>
     </table></div>
     <div v-if="detail.status === 'issued'" class="field" style="margin-top: 12px"><label for="reason">Reden (voor terugdraaien of creditnota)</label>
