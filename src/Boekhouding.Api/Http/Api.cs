@@ -279,6 +279,19 @@ public static class Api
             return Results.Bytes(d.Content, "application/pdf");
         });
 
+        ws.MapGet("/quotes", H(async (HttpContext h) => J(await Quotes.List(C(h)))));
+        ws.MapPost("/quotes", async (HttpContext h, QuoteInput b) => J(await Quotes.Create(C(h), b), 201));
+        ws.MapGet("/quotes/{id:guid}", async (HttpContext h, Guid id) => J(await Quotes.Get(C(h), id)));
+        ws.MapPut("/quotes/{id:guid}", async (HttpContext h, Guid id, QuoteInput b) => J(await Quotes.Update(C(h), id, ExpectedVersion(h), b)));
+        ws.MapDelete("/quotes/{id:guid}", async (HttpContext h, Guid id) => J(await Quotes.Delete(C(h), id, ExpectedVersion(h))));
+        ws.MapPost("/quotes/{id:guid}/finalize", async (HttpContext h, Guid id) => R(h, await Quotes.Finalize(C(h), id, ExpectedVersion(h), Idem(h))));
+        ws.MapGet("/quotes/{id:guid}/pdf", async (HttpContext h, Guid id) =>
+        {
+            var d = await Quotes.GetPdf(C(h), id);
+            h.Response.Headers.ContentDisposition = $"inline; filename=\"{d.FileName}\"";
+            return Results.Bytes(d.Content, "application/pdf");
+        });
+
         ws.MapPost("/documents", async (HttpContext h, UploadInput b) => J(await Purchases.UploadReceipt(C(h), b), 201));
         ws.MapPut("/logo", async (HttpContext h, UploadInput b) => J(await Branding.SetLogo(C(h), b)));
         ws.MapDelete("/logo", H(async (HttpContext h) => J(await Branding.RemoveLogo(C(h)))));
