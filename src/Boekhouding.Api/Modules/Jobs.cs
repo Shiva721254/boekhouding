@@ -3,11 +3,11 @@ using Dapper;
 
 namespace Boekhouding.Api.Modules;
 
-public sealed record JobOptions(bool Enabled = true, int PollSeconds = 30, int CleanupMinutes = 60, int PdfRetryMinutes = 5, int PdfMaxAttempts = 10, int PdfBatch = 50, int RetentionMinutes = 1440)
+public sealed record JobOptions(bool Enabled = true, int PollSeconds = 30, int CleanupMinutes = 60, int PdfRetryMinutes = 5, int PdfMaxAttempts = 10, int PdfBatch = 50, int RetentionMinutes = 1440, int RecurringMinutes = 60)
 {
     public static JobOptions From(IConfiguration c) => new(
         c.GetValue("Jobs:Enabled", true), c.GetValue("Jobs:PollSeconds", 30), c.GetValue("Jobs:CleanupMinutes", 60),
-        c.GetValue("Jobs:PdfRetryMinutes", 5), c.GetValue("Jobs:PdfMaxAttempts", 10), c.GetValue("Jobs:PdfBatch", 50), c.GetValue("Jobs:RetentionMinutes", 1440));
+        c.GetValue("Jobs:PdfRetryMinutes", 5), c.GetValue("Jobs:PdfMaxAttempts", 10), c.GetValue("Jobs:PdfBatch", 50), c.GetValue("Jobs:RetentionMinutes", 1440), c.GetValue("Jobs:RecurringMinutes", 60));
 }
 
 public sealed record JobResult(string Job, int Processed, int Failed, string Detail);
@@ -18,11 +18,11 @@ public sealed record JobResult(string Job, int Processed, int Failed, string Det
 /// </summary>
 public static class Jobs
 {
-    public const string Cleanup = "cleanup", PdfRetry = "pdf_retry", Retention = "retention", InvoiceMail = "invoice_mail";
-    public static readonly string[] All = [PdfRetry, InvoiceMail, Cleanup, Retention];
+    public const string Cleanup = "cleanup", PdfRetry = "pdf_retry", Retention = "retention", InvoiceMail = "invoice_mail", RecurringInvoice = "recurring_invoice";
+    public static readonly string[] All = [PdfRetry, InvoiceMail, RecurringInvoice, Cleanup, Retention];
 
     /// <summary>Runs one job now, or returns null if another instance holds its lock.</summary>
-    /// <param name="today">Dutch date for the retention job; tests pass a date in the future.</param>
+    /// <param name="today">Dutch date for the retention and recurring_invoice jobs; tests pass a date in the future.</param>
     /// <param name="mailer">Needed by the invoice_mail job only.</param>
     public static async Task<JobResult?> RunOnce(Db db, string job, JobOptions o, CancellationToken ct = default, DateOnly? today = null, IMailer? mailer = null)
     {
@@ -37,6 +37,7 @@ public static class Jobs
                 Cleanup => await RunCleanup(db),
                 PdfRetry => await RunPdfRetry(db, o, ct),
                 Retention => await Modules.Retention.Run(db, today ?? Domain.InvoiceDeadline.DutchToday(), ct),
+                RecurringInvoice => await RecurringInvoices.Run(db, today ?? Domain.InvoiceDeadline.DutchToday(), ct),
                 InvoiceMail => await Modules.InvoiceMail.Run(db, mailer ?? throw new ArgumentNullException(nameof(mailer)), ct),
                 _ => throw new ArgumentException($"Unknown job {job}"),
             };
@@ -136,7 +137,7 @@ public sealed class JobRunner(Db db, JobOptions o, IMailer mailer, ILogger<JobRu
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         var last = new Dictionary<string, DateTime>();
-        var every = new Dictionary<string, TimeSpan> { [Jobs.PdfRetry] = TimeSpan.FromMinutes(o.PdfRetryMinutes), [Jobs.Cleanup] = TimeSpan.FromMinutes(o.CleanupMinutes), [Jobs.Retention] = TimeSpan.FromMinutes(o.RetentionMinutes), [Jobs.InvoiceMail] = TimeSpan.Zero };
+        var every = new Dictionary<string, TimeSpan> { [Jobs.PdfRetry] = TimeSpan.FromMinutes(o.PdfRetryMinutes), [Jobs.Cleanup] = TimeSpan.FromMinutes(o.CleanupMinutes), [Jobs.Retention] = TimeSpan.FromMinutes(o.RetentionMinutes), [Jobs.RecurringInvoice] = TimeSpan.FromMinutes(o.RecurringMinutes), [Jobs.InvoiceMail] = TimeSpan.Zero };
         while (!stop.IsCancellationRequested)
         {
             foreach (var job in Jobs.All)
