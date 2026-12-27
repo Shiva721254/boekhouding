@@ -100,14 +100,15 @@ public static class Purchases
             var cc = await CostCentres.ResolveForNewLine(c, tx, ctx.WorkspaceId, b.CostCentre) ?? await CostCentres.Default(c, tx, ctx.WorkspaceId);
             var id = Guid.NewGuid();
             var gross = net + charged;
+            var deductible = !await SmallBusiness.RequirePurchaseFits(c, tx, ctx.WorkspaceId, t, taxDate);
             // A bill that turns up after its VAT return was filed is booked later, as a correction of that return.
             var date = await VatCorrections.BookingDate(c, tx, ctx.WorkspaceId, taxDate, b.BookingDate);
             List<PostingLine> lines =
             [
-                new PostingLine(expense.Id, net, 0, b.SupplierId, b.Description!.Trim(), cc),
-                new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_input"), vat, 0, null, $"Voorbelasting {t.Label}"),
+                new PostingLine(expense.Id, deductible ? net : net + vat, 0, b.SupplierId, b.Description!.Trim(), cc),
                 new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "payables"), 0, gross, b.SupplierId, reference),
             ];
+            if (deductible) lines.Add(new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_input"), vat, 0, null, $"Voorbelasting {t.Label}"));
             if (selfAssessed) lines.Add(new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_output"), 0, vat, null, $"Verschuldigde btw {t.Label}"));
             var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(date, $"Inkoopfactuur {reference} – {supName}", "purchase_bill", id, $"purchase_bill:{id}", lines));
             await c.ExecuteAsync(
@@ -117,7 +118,9 @@ public static class Purchases
                 """,
                 new { ws = ctx.WorkspaceId, id, sup = b.SupplierId, @ref = reference, bd = b.BillDate, dd = b.DueDate, desc = b.Description!.Trim(), exp = expense.Id, code = t.Code,
                     net, vat = charged, gross, doc = b.DocumentId, entry = posted.EntryId, actor = ctx.UserId, cc, supplied = b.SupplyDate }, tx);
-            string[] rubrics = selfAssessed ? [t.DueRubric!, t.PurchaseRubric] : [t.PurchaseRubric];
+            List<string> rubrics = [];
+            if (selfAssessed) rubrics.Add(t.DueRubric!);
+            if (deductible) rubrics.Add(t.PurchaseRubric);
             foreach (var rubric in rubrics) await c.ExecuteAsync(
                 """
                 insert into tax_fact (workspace_id, source_type, source_id, journal_entry_id, tax_date, vat_code, rubric, base, vat, rule_version, corrects_date)

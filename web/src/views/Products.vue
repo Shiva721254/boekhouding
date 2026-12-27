@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, reactive, ref } from 'vue';
 import { api, ApiError, euro, session, toDecimal } from '../api';
+import { loadTreatments, standardVat } from '../vat';
 
 const list = ref<any[]>([]);
 const treatments = ref<any[]>([]);
@@ -13,14 +14,13 @@ const vatLabel = (code: string) => treatments.value.find((t) => t.code === code)
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
 async function load() {
-  const [products, meta] = await Promise.all([api('GET', '/products'), api('GET', '/api/v1/meta')]);
-  list.value = products; treatments.value = meta.vatTreatments.filter((t: any) => t.forSales);
+  [list.value, treatments.value] = await Promise.all([api('GET', '/products'), loadTreatments('forSales')]);
 }
 onMounted(() => load().catch(fail));
 
 async function edit(p?: any) {
   msg.value = null; deleting.value = null; editing.value = p?.id ?? '';
-  Object.assign(form, p ? { name: p.name, unitPrice: p.unit_price.replace(/(\.\d{2}\d*?)0+$/, '$1').replace('.', ','), vatCode: p.vat_code } : { name: '', unitPrice: '', vatCode: 'NL_HIGH_21' });
+  Object.assign(form, p ? { name: p.name, unitPrice: p.unit_price.replace(/(\.\d{2}\d*?)0+$/, '$1').replace('.', ','), vatCode: p.vat_code } : { name: '', unitPrice: '', vatCode: standardVat.value });
   await nextTick(); nameInput.value?.focus();
 }
 async function save() {

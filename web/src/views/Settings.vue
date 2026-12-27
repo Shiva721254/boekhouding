@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { api, ApiError, datum, euro, session } from '../api';
+import SmallBusinessScheme from '../components/SmallBusinessScheme.vue';
 
 const periods = ref<any[]>([]);
 const audit = ref<any[]>([]);
@@ -237,6 +238,7 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
       <button type="submit" class="shrink">Kostenplaats toevoegen</button>
     </form>
   </div>
+  <SmallBusinessScheme />
   <div class="card" data-testid="logo"><h2>Logo op facturen</h2>
     <p class="hint">PNG of JPEG, maximaal 1 MB. Het logo komt rechtsboven op elke factuur en creditnota die je vanaf nu uitreikt
       (maximaal 150 × 60 punt, verhouding blijft gelijk). Een al uitgereikte factuur verandert niet.</p>

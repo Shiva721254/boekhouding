@@ -8,6 +8,7 @@ import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import { mailStatus, pending } from '../mail';
 import ListFilter from '../components/ListFilter.vue';
 import ProductPicker from '../components/ProductPicker.vue';
+import { loadTreatments, standardVat } from '../vat';
 import ReverseChargeHint from '../components/ReverseChargeHint.vue';
 import { useListFilter } from '../listFilter';
 
@@ -26,7 +27,7 @@ const canDecide = computed(() => detail.value && detail.value.status !== 'draft'
 const canMail = computed(() => detail.value?.display_status === 'definitief' && canPost.value);
 const isDraft = computed(() => detail.value?.status === 'draft' && canPost.value);
 
-const emptyLine = () => ({ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21', costCentre: '' });
+const emptyLine = () => ({ description: '', quantity: '1', unitPrice: '', vatCode: standardVat.value, costCentre: '' });
 const formOpen = ref(false);
 const form = reactive({ customerId: '', quoteDate: today(), validUntil: '', lines: [emptyLine()] });
 const confirming = ref<'' | 'delete' | 'final' | 'mail'>('');
@@ -43,9 +44,7 @@ async function act(work: () => Promise<void>) {
 
 async function load() {
   const id = props.route.split('/')[1];
-  let meta: any;
-  [list.value, customers.value, costCentres.value, products.value, meta] = await Promise.all([api('GET', '/quotes'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/products'), api('GET', '/api/v1/meta')]);
-  treatments.value = meta.vatTreatments.filter((t: any) => t.forSales);
+  [list.value, customers.value, costCentres.value, products.value, treatments.value] = await Promise.all([api('GET', '/quotes'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/products'), loadTreatments('forSales')]);
   detail.value = id ? await api('GET', `/quotes/${id}`) : null;
 }
 onMounted(() => {

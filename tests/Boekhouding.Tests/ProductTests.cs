@@ -33,7 +33,7 @@ public class ProductTests : IAsyncLifetime
         var c = await Client.NewOwner(f, "prodval");
         Assert.Equal(422, (await c.Post("/products", P(" "), false)).Code);
         Assert.Equal(422, (await c.Post("/products", P("x", "1,2,3"), false)).Code);
-        Assert.Equal("VAT_TREATMENT_BLOCKED", (await c.Post("/products", P("x", vat: "KOR"), false)).S("code"));
+        Assert.Equal("VAT_TREATMENT_BLOCKED", (await c.Post("/products", P("x", vat: "EXEMPT"), false)).S("code"));
 
         var id = (await c.Post("/products", P("Van mij"), false)).S("id");
         var other = await Client.NewOwner(f, "prodother");

@@ -1,0 +1,21 @@
+{
+  "_comment": "KOR (kleineondernemersregeling) from 1 July 2026. Derived by hand from docs/ARCHITECTURE-v2.0.md (R-VAT-4) before the code was written; do not regenerate from code output. EUR.",
+  "_derivation": [
+    "before: 15000.00 at 21% in March, normal VAT. It counts towards the limit: turnover excluding VAT.",
+    "sale: 1000.00 in July under the KOR. No VAT, so 1000.00 on 1300 and on 8000. Not in any box. Turnover 2026: 16000.00.",
+    "bill: a Dutch bill of 121.00 including 21.00 VAT. The VAT cannot be deducted, so the cost is 121.00.",
+    "eu: a German service of 100.00. The buyer still owes 21% (21.00, box 4b) but cannot deduct it: cost 121.00, supplier is owed 100.00, 1810 credit 21.00. Q3 has box 4b only; payable 21.",
+    "limit: 4000.00 more makes exactly 20000.00, which is allowed. One cent more goes over the limit: that invoice carries VAT on its full amount.",
+    "after: VAT again from 15 August. 500.00 at 21% = 605.00.",
+    "rejoin: not in the rest of 2026 and not in 2027, so 1 January 2028 at the earliest."
+  ],
+  "journals": {
+    "sale": [["1300", "1000.00", "0.00"], ["8000", "0.00", "1000.00"]],
+    "bill": [["1600", "0.00", "121.00"], ["4500", "121.00", "0.00"]],
+    "eu": [["1600", "0.00", "100.00"], ["1810", "0.00", "21.00"], ["4500", "121.00", "0.00"]]
+  },
+  "q3": { "boxes": [["4b", "100.00", "21.00"]], "payable": "21" },
+  "turnover": { "afterSale": "16000.00", "atLimit": "20000.00" },
+  "grossAfter": "605.00",
+  "rejoin": "2028-01-01"
+}
