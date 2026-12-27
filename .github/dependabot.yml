@@ -1,0 +1,23 @@
+# Monthly update proposals for our packages. Each one is a pull request into develop: CI runs on it and the owner merges it.
+# Alerts about known vulnerabilities are a repository setting, see docs/SECURITY-REVIEW.md.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directories: ["/src/Boekhouding.Api", "/tests/Boekhouding.Tests"]
+    target-branch: develop
+    schedule: { interval: monthly }
+    groups: { nuget: { patterns: ["*"], update-types: [minor, patch] } }
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule: { interval: monthly }
+    groups: { npm: { patterns: ["*"], update-types: [minor, patch] } }
+  - package-ecosystem: docker
+    directory: /
+    target-branch: develop
+    schedule: { interval: monthly }
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }

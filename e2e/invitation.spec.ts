@@ -19,6 +19,13 @@ test('invitation: owner invites a bookkeeper, the link creates the account once'
   await page.getByRole('heading', { name: 'Iemand uitnodigen' }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: 'docs/evidence/13-uitnodiging.png', fullPage: false });
 
+  // Opened by someone who is still logged in: the app explains it instead of showing the books, and staying logged in is possible.
+  await page.goto(link);
+  await expect(page.getByTestId('link-logged-in')).toContainText('maak je een nieuw account');
+  await page.getByRole('button', { name: 'Ingelogd blijven' }).click();
+  await expect(page.getByRole('heading', { name: 'Overzicht' })).toBeVisible();
+  await expect(page).not.toHaveURL(/uitnodiging/);
+
   const guest = await browser.newPage();
   await guest.goto(link);
   await expect(guest.getByRole('heading', { name: 'Uitnodiging accepteren' })).toBeVisible();
@@ -34,4 +41,6 @@ test('invitation: owner invites a bookkeeper, the link creates the account once'
   const again = await browser.newPage();
   await again.goto(link);
   await expect(again.getByRole('alert')).toContainText('al gebruikt');
+  await again.getByRole('button', { name: 'Terug naar inloggen' }).click();
+  await expect(again.getByRole('heading', { name: 'Inloggen', exact: true })).toBeVisible();
 });
