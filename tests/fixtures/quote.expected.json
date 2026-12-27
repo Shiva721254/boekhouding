@@ -13,6 +13,14 @@
     "_note": "The accepted quote becomes a draft with the same lines and amounts, dated today, due after the customer's 30 days. Nothing is booked until that draft is issued.",
     "paymentTermsDays": 30
   },
+  "email": {
+    "_note": "Every fact comes from the snapshot, so the message and the PDF cannot differ. Valid until a far date, so the quote is still open when the test runs.",
+    "validUntil": "2099-12-31",
+    "subject": "Offerte O2026-0001 van Test ZZP (synthetisch)",
+    "attachment": "O2026-0001.pdf",
+    "bodyContains": ["Beste Klant Testbedrijf B.V.,", "Hierbij ontvangt u offerte O2026-0001 als PDF-bijlage.", "Offertedatum: 01-04-2026", "Totaalbedrag inclusief btw: \u20ac 1.137,77", "Geldig tot en met: 31-12-2099", "Gaat u akkoord of hebt u een vraag? Beantwoord dan deze e-mail."],
+    "bodyExcludes": ["Rekeningnummer", "Vermeld bij uw betaling", "Vervaldatum"]
+  },
   "numbers": ["O2026-0001", "O2026-0002"],
   "pdfContains": ["OFFERTE", "Offertenummer: O2026-0001", "Offertedatum: 01-04-2026", "Geldig tot en met: 01-05-2026", "Totaal inclusief btw: \u20ac 1.137,77"],
   "pdfNeverContains": ["Totaal te betalen", "Factuurnummer"],

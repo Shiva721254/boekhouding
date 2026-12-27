@@ -145,6 +145,56 @@ public class QuoteTests : IAsyncLifetime
         Assert.NotEqual(before, (await c.Get(trial)).Body!.ToJsonString());
     }
 
+    static Task<Res> Email(Client c, string id, string to = "facturen@klant.test", string? key = null) => c.Post($"/quotes/{id}/email", new { to }, key);
+    static async Task<string> MailStatus(Client c, string id) => (await c.Get($"/quotes/{id}")).Body!["emails"]!.AsArray().Last()!["status"]!.GetValue<string>();
+
+    [Fact]
+    public async Task An_open_quote_is_emailed_once_with_its_pdf()
+    {
+        var x = X["email"]!;
+        var c = await Client.NewOwner(f, "quotemail");
+        var customer = await c.Customer();
+        var draft = await c.Post("/quotes", Input(customer, x["validUntil"]!.GetValue<string>()), false);
+        var id = draft.S("id");
+        Assert.Equal("QUOTE_NOT_FINAL", (await Email(c, id)).S("code"));
+        await Finalize(c, id);
+        Assert.Equal("CUSTOMER_EMAIL_MISSING", (await Email(c, id)).S("code"));
+        await c.Send(HttpMethod.Patch, $"/customers/{customer}", new { email = "facturen@klant.test" });
+        Assert.Equal("REPLY_TO_MISSING", (await Email(c, id)).S("code"));
+        await c.Send(HttpMethod.Put, "/invoice-reply-to", new { replyTo = "administratie@testzzp.test" });
+        Assert.Equal("CUSTOMER_EMAIL_CHANGED", (await Email(c, id, "oud@klant.test")).S("code"));
+        Assert.Equal(404, (await Email(await Client.NewOwner(f, "quotemail2"), id)).Code);
+
+        var key = $"t-{Guid.NewGuid()}";
+        var sent = await Email(c, id, key: key);
+        Assert.True(sent.Code == 202, sent.Body?.ToJsonString());
+        Assert.Equal("true", (await Email(c, id, key: key)).Header("Idempotent-Replayed"));
+        Assert.Equal("EMAIL_PENDING", (await Email(c, id)).S("code"));
+        Assert.Empty(f.Mail.Sent); // the request only queues
+        await Jobs.RunOnce(TestDb.Open(), Jobs.InvoiceMail, new JobOptions(), mailer: f.Mail);
+        var m = Assert.Single(f.Mail.Sent);
+        Assert.Equal(("facturen@klant.test", "administratie@testzzp.test", x["subject"]!.GetValue<string>()), (m.To, m.ReplyTo, m.Subject));
+        foreach (var line in x["bodyContains"]!.AsArray()) Assert.Contains(line!.GetValue<string>() + "\n", m.Body);
+        foreach (var text in x["bodyExcludes"]!.AsArray()) Assert.DoesNotContain(text!.GetValue<string>(), m.Body);
+        Assert.Equal(x["attachment"]!.GetValue<string>(), m.Attachment!.FileName);
+        Assert.Equal((await c.Get($"/quotes/{id}/pdf")).Raw, m.Attachment.Pdf);
+        Assert.Equal("sent", await MailStatus(c, id));
+        Assert.Contains((await c.Get("/audit-events")).Body!.AsArray(), e => e!["action"]!.GetValue<string>() == "quote.emailed");
+
+        // Answered or expired: not sent any more.
+        await Do(c, id, "accept", 2);
+        Assert.Equal("QUOTE_ANSWERED", (await Email(c, id)).S("code"));
+        var old = (await c.Post("/quotes", Input(customer, "2020-01-31", "2020-01-01"), false)).S("id");
+        await Finalize(c, old);
+        Assert.Equal("QUOTE_EXPIRED", (await Email(c, old)).S("code"));
+
+        // The proof of sending cannot be deleted, except by the retention job, together with the quote.
+        await using var cn = await admin.OpenAsync();
+        Assert.Equal("P0001", (await Assert.ThrowsAsync<PostgresException>(() => cn.ExecuteAsync("delete from invoice_email"))).SqlState);
+        await Jobs.RunOnce(TestDb.Open(), Jobs.Retention, new JobOptions(), default, DateOnly.Parse(X["retention"]!["erasedOn"]!.GetValue<string>()));
+        Assert.Equal((0, 0), (await cn.ExecuteScalarAsync<int>("select count(*)::int from quote"), await cn.ExecuteScalarAsync<int>("select count(*)::int from invoice_email")));
+    }
+
     [Fact]
     public async Task Two_users_cannot_make_two_invoices_from_one_quote()
     {

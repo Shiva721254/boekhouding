@@ -3,8 +3,9 @@ let nextMsg: { kind: string; text: string } | null = null;
 </script>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
+import { mailStatus, pending } from '../mail';
 
 const props = defineProps<{ route: string }>();
 const list = ref<any[]>([]);
@@ -16,12 +17,13 @@ const msg = ref<{ kind: string; text: string } | null>(null);
 const busy = ref(false);
 const canPost = computed(() => session.role !== 'viewer');
 const canDecide = computed(() => detail.value && detail.value.status !== 'draft' && !detail.value.invoice_id && canPost.value);
+const canMail = computed(() => detail.value?.display_status === 'definitief' && canPost.value);
 const isDraft = computed(() => detail.value?.status === 'draft' && canPost.value);
 
 const emptyLine = () => ({ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21', costCentre: '' });
 const formOpen = ref(false);
 const form = reactive({ customerId: '', quoteDate: today(), validUntil: '', lines: [emptyLine()] });
-const confirming = ref<'' | 'delete' | 'final'>('');
+const confirming = ref<'' | 'delete' | 'final' | 'mail'>('');
 
 const statusClass = (s: string) => (({ geaccepteerd: 'ok', verlopen: 'warn', afgewezen: 'bad' } as Record<string, string>)[s] ?? '');
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message + (e.detail?.problems ? ' ' + e.detail.problems.join(' ') : '') : 'Er ging iets mis.' }; };
@@ -85,7 +87,26 @@ const finalize = () => act(async () => {
   const r = await api('POST', `/quotes/${detail.value.id}/finalize`, {}, { idempotent: true, headers: version() });
   confirming.value = '';
   await load();
-  msg.value = { kind: 'ok', text: `Offerte ${r.number} is definitief. Download de PDF voor de klant.` };
+  msg.value = { kind: 'ok', text: `Offerte ${r.number} is definitief. Verstuur hem nu naar de klant, of download de PDF.` };
+});
+// Sending happens in the background: look again until the message is sent or failed.
+let poll: ReturnType<typeof setTimeout> | undefined;
+onUnmounted(() => clearTimeout(poll));
+async function refreshMails(id: string, tries: number) {
+  try {
+    const d = await api('GET', `/quotes/${id}`);
+    if (detail.value?.id !== id) return;
+    detail.value.emails = d.emails;
+    if (tries > 0 && d.emails.some(pending)) poll = setTimeout(() => refreshMails(id, tries - 1), 2000);
+  } catch { /* the list is refreshed the next time the page opens */ }
+}
+const sendMail = () => act(async () => {
+  const { id, customer_email: to } = detail.value;
+  await api('POST', `/quotes/${id}/email`, { to }, { idempotent: true });
+  msg.value = { kind: 'ok', text: `De e-mail aan ${to} staat klaar en wordt nu verstuurd.` };
+  confirming.value = '';
+  clearTimeout(poll);
+  await refreshMails(id, 45);
 });
 const decide = (accepted: boolean) => act(async () => {
   await api('POST', `/quotes/${detail.value.id}/${accepted ? 'accept' : 'decline'}`, {}, { headers: version() });
@@ -124,9 +145,10 @@ const toInvoice = () => act(async () => {
         <button class="secondary shrink" @click="startEdit">Offerte bewerken</button>
         <button class="danger shrink" @click="confirming = 'delete'">Offerte verwijderen</button>
       </template>
+      <button v-if="canMail && detail.customer_email" class="shrink" :disabled="detail.emails.some(pending)" @click="confirming = 'mail'">E-mailen naar klant</button>
       <template v-if="canDecide">
         <button v-if="detail.status === 'accepted'" class="shrink" :disabled="busy" @click="toInvoice">Conceptfactuur maken</button>
-        <button v-if="detail.status !== 'accepted'" class="shrink" :disabled="busy" @click="decide(true)">Klant heeft geaccepteerd</button>
+        <button v-if="detail.status !== 'accepted'" :class="['shrink', { secondary: canMail }]" :disabled="busy" @click="decide(true)">Klant heeft geaccepteerd</button>
         <button v-if="detail.status !== 'declined'" class="secondary shrink" :disabled="busy" @click="decide(false)">Klant heeft afgewezen</button>
       </template>
       <a v-if="detail.status !== 'draft'" class="btn secondary shrink" :href="`/api/v1/workspaces/${session.workspaceId}/quotes/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
@@ -136,11 +158,23 @@ const toInvoice = () => act(async () => {
         <p>Deze offerte van <strong>{{ euro(detail.gross_total) }}</strong> definitief maken? De offerte krijgt een nummer en kan daarna niet meer worden gewijzigd.</p>
         <div class="row"><button class="shrink" :disabled="busy" @click="finalize">Ja, definitief maken</button><button class="secondary shrink" @click="confirming = ''">Annuleren</button></div>
       </template>
+      <template v-else-if="confirming === 'mail'">
+        <p>Offerte {{ detail.number }} als PDF versturen naar <strong>{{ detail.customer_email }}</strong>?<template v-if="detail.emails.some((m: any) => m.status === 'sent')"> Let op: deze is al eerder verstuurd.</template></p>
+        <div class="row"><button class="shrink" :disabled="busy" @click="sendMail">Nu versturen</button><button class="secondary shrink" @click="confirming = ''">Annuleren</button></div>
+      </template>
       <template v-else>
         <p>Deze offerte voor <strong>{{ detail.customer_name }}</strong> verwijderen? Dit kan niet ongedaan worden gemaakt.</p>
         <div class="row"><button class="danger shrink" :disabled="busy" @click="remove">Ja, verwijderen</button><button class="secondary shrink" @click="confirming = ''">Annuleren</button></div>
       </template>
     </div>
+  </div>
+
+  <div v-if="detail && !formOpen && (detail.emails.length || (canMail && !detail.customer_email))" class="card">
+    <p v-if="canMail && !detail.customer_email" class="muted">Wil je deze offerte e-mailen? Vul eerst het e-mailadres van de klant in bij <a href="#relaties">Relaties</a>.</p>
+    <template v-if="detail.emails.length">
+      <h2>E-mails</h2>
+      <ul data-testid="quote-emails"><li v-for="m in detail.emails" :key="m.id">{{ m.recipient }}: {{ mailStatus(m) }}</li></ul>
+    </template>
   </div>
 
   <form v-if="formOpen" class="card" data-testid="quote-form" @submit.prevent="save">

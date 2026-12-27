@@ -241,7 +241,7 @@ public static class Quotes
 
     /// <summary>A final quote shows the name it was made for, also after the customer record changed.</summary>
     const string SelectSql = """
-        select q.id, q.status, q.version, q.customer_id, q.number, q.quote_date, q.valid_until, q.net_total, q.vat_total, q.gross_total, q.finalized_at, q.decided_at, q.invoice_id, i.number as invoice_number,
+        select q.id, q.status, q.version, q.customer_id, q.number, q.quote_date, q.valid_until, q.net_total, q.vat_total, q.gross_total, q.finalized_at, q.decided_at, q.invoice_id, i.number as invoice_number, p.email as customer_email,
                coalesce(q.snapshot->'customer'->>'name', p.name) as customer_name
           from quote q join party p on p.workspace_id=q.workspace_id and p.id=q.customer_id
           left join sales_invoice i on i.workspace_id=q.workspace_id and i.id=q.invoice_id where q.workspace_id=@ws
@@ -269,6 +269,8 @@ public static class Quotes
               from quote_line l left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
              where l.workspace_id=@ws and l.quote_id=@id order by l.line_no
             """, new { ws = ctx.WorkspaceId, id }));
+        d["emails"] = Rows.Many(await c.QueryAsync(
+            "select id, recipient, status, failure, attempts, requested_at, finished_at from invoice_email where workspace_id=@ws and quote_id=@id order by requested_at", new { ws = ctx.WorkspaceId, id }));
         return d;
     }
 }

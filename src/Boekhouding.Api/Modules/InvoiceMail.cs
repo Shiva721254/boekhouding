@@ -14,7 +14,7 @@ public sealed record ReminderInput(string? To, string? AmountDue);
 public sealed record InvoiceReplyToInput(string? ReplyTo);
 
 /// <summary>
-/// Sends an issued invoice or credit note to the customer as a PDF attachment (migration 021). A request queues the
+/// Sends an issued invoice or credit note, or a final quote (migration 026), to the customer as a PDF attachment (migration 021). A request queues the
 /// message; the invoice_mail job sends it. A message is never sent twice by the system itself: when it is unknown
 /// whether the mail server accepted it, the user decides.
 /// </summary>
@@ -62,7 +62,7 @@ public static class InvoiceMail
     static async Task<Recorded> Queue(Ctx ctx, Guid invoiceId, string? seenTo, string? reminderAmount, bool mailEnabled, string? idemKey, string operation, object request)
     {
         ctx.Require(Permission.Post);
-        if (!mailEnabled) throw AppError.Conflict("MAIL_NOT_CONFIGURED", "E-mail versturen is op deze server niet ingesteld. Download de PDF en verstuur hem zelf.");
+        if (!mailEnabled) throw AppError.Conflict("MAIL_NOT_CONFIGURED", MailNotConfigured);
         return await Idempotency.Run(ctx, idemKey, operation, request, async (c, tx) =>
         {
             // The invoice row lock keeps two requests for the same invoice apart.
@@ -77,17 +77,11 @@ public static class InvoiceMail
             if (inv.erased_at is not null) throw new AppError(410, "ERASED", "De bewaartermijn van deze factuur is verstreken; de PDF is verwijderd.");
             if ((string)inv.kind == "opening_item") throw AppError.Conflict("NO_PDF", "Een openstaande post uit je vorige administratie heeft hier geen PDF; de factuur staat in je oude systeem.");
             string to = inv.email, replyTo = inv.invoice_reply_to;
-            if (to == "") throw AppError.Conflict("CUSTOMER_EMAIL_MISSING", "Deze klant heeft nog geen e-mailadres. Vul het in bij Relaties.");
-            if (!IsAddress(to)) throw AppError.Conflict("CUSTOMER_EMAIL_INVALID", "Het e-mailadres van deze klant is niet bruikbaar. Verbeter het bij Relaties.");
-            if (to != (seenTo ?? "").Trim()) throw AppError.Conflict("CUSTOMER_EMAIL_CHANGED", $"Het e-mailadres van deze klant is nu {to}. Controleer het en verstuur opnieuw.");
-            if (replyTo == "") throw AppError.Conflict("REPLY_TO_MISSING", "Stel eerst bij Periodes en logboek in op welk e-mailadres klanten kunnen antwoorden.");
+            CheckAddresses(to, replyTo, seenTo);
             if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from invoice_email where workspace_id=@ws and invoice_id=@id and status in ('queued','sending'))", new { ws = ctx.WorkspaceId, id = invoiceId }, tx))
                 throw AppError.Conflict("EMAIL_PENDING", "Deze factuur wordt al verstuurd.");
             var due = reminderAmount is null ? (decimal?)null : await CheckReminder(c, tx, ctx, invoiceId, inv, reminderAmount);
-            // Protects the sender's reputation if an account is misused. The workspace lock makes the count exact.
-            await c.ExecuteAsync("select pg_advisory_xact_lock(hashtextextended('invoice_email:' || @ws, 0))", new { ws = ctx.WorkspaceId.ToString() }, tx);
-            if (await c.ExecuteScalarAsync<int>("select count(*)::int from invoice_email where workspace_id=@ws and requested_at > now() - interval '1 day'", new { ws = ctx.WorkspaceId }, tx) >= MaxPerDay)
-                throw new AppError(429, "EMAIL_LIMIT", $"Je kunt per dag maximaal {MaxPerDay} facturen e-mailen. Probeer het morgen opnieuw.");
+            await CheckDailyLimit(c, tx, ctx);
             var emailId = await c.QuerySingleAsync<Guid>(
                 "insert into invoice_email (workspace_id, invoice_id, kind, amount_due, recipient, reply_to, requested_by) values (@ws,@id,@kind,@due,@to,@replyTo,@actor) returning id",
                 new { ws = ctx.WorkspaceId, id = invoiceId, kind = due is null ? "invoice" : "reminder", due, to, replyTo, actor = ctx.UserId }, tx);
@@ -95,6 +89,56 @@ public static class InvoiceMail
                 new { number = (string)inv.number, emailId, to, amountDue = due is { } a ? Money.Str(a) : null });
             return (202, new { id = emailId, status = "queued", to });
         });
+    }
+
+    /// <summary>
+    /// Queues a final quote that is still open, with the same checks as an invoice. An answered or expired quote is not
+    /// sent: the customer would be asked about something that no longer applies.
+    /// </summary>
+    public static Task<Recorded> SendQuote(Ctx ctx, Guid quoteId, InvoiceEmailInput input, bool mailEnabled, string? idemKey)
+    {
+        ctx.Require(Permission.Post);
+        if (!mailEnabled) throw AppError.Conflict("MAIL_NOT_CONFIGURED", MailNotConfigured);
+        return Idempotency.Run(ctx, idemKey, "quote.email", new { quoteId, input.To }, async (c, tx) =>
+        {
+            var q = await c.QuerySingleOrDefaultAsync(
+                """
+                select q.status, q.number, q.valid_until, p.email, w.invoice_reply_to from quote q
+                  join party p on p.workspace_id=q.workspace_id and p.id=q.customer_id join workspace w on w.id=q.workspace_id
+                 where q.workspace_id=@ws and q.id=@id for update of q
+                """, new { ws = ctx.WorkspaceId, id = quoteId }, tx) ?? throw AppError.NotFound("Offerte niet gevonden");
+            if ((string)q.status == "draft") throw AppError.Conflict("QUOTE_NOT_FINAL", "Maak de offerte eerst definitief.");
+            if ((string)q.status != "final") throw AppError.Conflict("QUOTE_ANSWERED", "De klant heeft deze offerte al beantwoord.");
+            if (string.CompareOrdinal((string)Rows.Date(q.valid_until), Sales.Today()) < 0) throw AppError.Conflict("QUOTE_EXPIRED", "Deze offerte is verlopen. Maak een nieuwe offerte.");
+            string to = q.email, replyTo = q.invoice_reply_to;
+            CheckAddresses(to, replyTo, input.To);
+            if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from invoice_email where workspace_id=@ws and quote_id=@id and status in ('queued','sending'))", new { ws = ctx.WorkspaceId, id = quoteId }, tx))
+                throw AppError.Conflict("EMAIL_PENDING", "Deze offerte wordt al verstuurd.");
+            await CheckDailyLimit(c, tx, ctx);
+            var emailId = await c.QuerySingleAsync<Guid>(
+                "insert into invoice_email (workspace_id, quote_id, kind, recipient, reply_to, requested_by) values (@ws,@id,'quote',@to,@replyTo,@actor) returning id",
+                new { ws = ctx.WorkspaceId, id = quoteId, to, replyTo, actor = ctx.UserId }, tx);
+            await ctx.Audit(c, tx, "quote.email_queued", "quote", quoteId, new { number = (string)q.number, emailId, to });
+            return (202, new { id = emailId, status = "queued", to });
+        });
+    }
+
+    const string MailNotConfigured = "E-mail versturen is op deze server niet ingesteld. Download de PDF en verstuur hem zelf.";
+
+    static void CheckAddresses(string to, string replyTo, string? seenTo)
+    {
+        if (to == "") throw AppError.Conflict("CUSTOMER_EMAIL_MISSING", "Deze klant heeft nog geen e-mailadres. Vul het in bij Relaties.");
+        if (!IsAddress(to)) throw AppError.Conflict("CUSTOMER_EMAIL_INVALID", "Het e-mailadres van deze klant is niet bruikbaar. Verbeter het bij Relaties.");
+        if (to != (seenTo ?? "").Trim()) throw AppError.Conflict("CUSTOMER_EMAIL_CHANGED", $"Het e-mailadres van deze klant is nu {to}. Controleer het en verstuur opnieuw.");
+        if (replyTo == "") throw AppError.Conflict("REPLY_TO_MISSING", "Stel eerst bij Periodes en logboek in op welk e-mailadres klanten kunnen antwoorden.");
+    }
+
+    /// <summary>Protects the sender's reputation if an account is misused. The workspace lock makes the count exact.</summary>
+    static async Task CheckDailyLimit(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx)
+    {
+        await c.ExecuteAsync("select pg_advisory_xact_lock(hashtextextended('invoice_email:' || @ws, 0))", new { ws = ctx.WorkspaceId.ToString() }, tx);
+        if (await c.ExecuteScalarAsync<int>("select count(*)::int from invoice_email where workspace_id=@ws and requested_at > now() - interval '1 day'", new { ws = ctx.WorkspaceId }, tx) >= MaxPerDay)
+            throw new AppError(429, "EMAIL_LIMIT", $"Je kunt per dag maximaal {MaxPerDay} facturen en offertes e-mailen. Probeer het morgen opnieuw.");
     }
 
     static Task<decimal> Outstanding(NpgsqlConnection c, NpgsqlTransaction? tx, Guid ws, Guid invoiceId) =>
@@ -117,18 +161,30 @@ public static class InvoiceMail
         return due;
     }
 
+    /// <summary>One text from the snapshot. Control characters would let a name add lines (or headers) to the message.</summary>
+    static string G(JsonElement e, string p) =>
+        new([.. ((e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : "") ?? "").Select(ch => char.IsControl(ch) ? ' ' : ch)]);
+    static string D(string iso) => string.Join('-', iso.Split('-').Reverse());
+    static string Gross(JsonElement s) => Money.Euro(decimal.Parse(G(s.GetProperty("totals"), "gross"), CultureInfo.InvariantCulture));
+
+    /// <summary>The message for a quote, from its snapshot only.</summary>
+    public static MailMessage ComposeQuote(JsonElement s, string to, string replyTo, byte[] pdf)
+    {
+        string number = G(s, "number"), supplier = G(s.GetProperty("supplier"), "name");
+        var body = $"Beste {G(s.GetProperty("customer"), "name")},\n\nHierbij ontvangt u offerte {number} als PDF-bijlage.\n\n"
+            + $"Offertedatum: {D(G(s, "quoteDate"))}\nTotaalbedrag inclusief btw: {Gross(s)}\nGeldig tot en met: {D(G(s, "validUntil"))}\n\n"
+            + $"Gaat u akkoord of hebt u een vraag? Beantwoord dan deze e-mail.\n\nMet vriendelijke groet,\n{supplier}\n";
+        return new MailMessage(to, $"Offerte {number} van {supplier}", body) { FromName = supplier, ReplyTo = replyTo, Attachment = new MailAttachment($"{number}.pdf", pdf) };
+    }
+
     /// <summary>The message, from the issued snapshot only: it always says the same as the attached PDF.</summary>
     /// <param name="amountDue">Set for a reminder: what is still owed today.</param>
     public static MailMessage Compose(JsonElement s, string to, string replyTo, byte[] pdf, decimal? amountDue = null)
     {
-        // Control characters would let a name add lines (or headers) to the message.
-        static string Clean(string? v) => new([.. (v ?? "").Select(ch => char.IsControl(ch) ? ' ' : ch)]);
-        string G(JsonElement e, string p) => Clean(e.TryGetProperty(p, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : "");
-        string D(string iso) => string.Join('-', iso.Split('-').Reverse());
         var credit = G(s, "kind") == "credit_note";
         string number = G(s, "number"), supplier = G(s.GetProperty("supplier"), "name"), iban = G(s.GetProperty("supplier"), "iban");
         var attachment = new MailAttachment($"{number}.pdf", pdf);
-        var gross = Money.Euro(decimal.Parse(G(s.GetProperty("totals"), "gross"), CultureInfo.InvariantCulture));
+        var gross = Gross(s);
         var b = new StringBuilder();
         if (amountDue is { } due)
         {
@@ -156,7 +212,8 @@ public static class InvoiceMail
 
     // ------------------------------------------------------------------ job
 
-    sealed record Due(Guid Ws, Guid Id, Guid InvoiceId, string Recipient, string ReplyTo, Guid RequestedBy, int Attempts, decimal? AmountDue);
+    /// <summary>About an invoice or a quote, never both (migration 026).</summary>
+    sealed record Due(Guid Ws, Guid Id, Guid? InvoiceId, Guid? QuoteId, string Recipient, string ReplyTo, Guid RequestedBy, int Attempts, decimal? AmountDue);
 
     /// <summary>Anything to do? Lets the runner look every few seconds without logging an empty run each time.</summary>
     public static async Task<bool> HasWork(Db db)
@@ -180,7 +237,7 @@ public static class InvoiceMail
             List<Due> interrupted, due;
             await using (var c = await wdb.OpenAsync())
             {
-                const string cols = "select workspace_id as ws, id, invoice_id as InvoiceId, recipient, reply_to as ReplyTo, requested_by as RequestedBy, attempts, amount_due as AmountDue from invoice_email";
+                const string cols = "select workspace_id as ws, id, invoice_id as InvoiceId, quote_id as QuoteId, recipient, reply_to as ReplyTo, requested_by as RequestedBy, attempts, amount_due as AmountDue from invoice_email";
                 // We hold the lock, so a row still 'sending' belongs to a run that was cut off: it may have been delivered.
                 interrupted = (await c.QueryAsync<Due>($"{cols} where workspace_id=@ws and status='sending'", new { ws })).ToList();
                 due = (await c.QueryAsync<Due>($"{cols} where workspace_id=@ws and status='queued' and next_try_at <= now() order by requested_at limit 50", new { ws })).ToList();
@@ -210,7 +267,14 @@ public static class InvoiceMail
     static async Task<MailMessage> Build(Db db, Due m)
     {
         var ctx = new Ctx(db, m.RequestedBy, m.Ws, "owner", "job:invoice_mail");
-        var pdf = await Sales.GetPdf(ctx, m.InvoiceId);
+        if (m.QuoteId is { } quoteId)
+        {
+            var file = await Quotes.GetPdf(ctx, quoteId);
+            await using var qc = await db.OpenAsync();
+            using var quote = JsonDocument.Parse(await qc.QuerySingleAsync<string>("select snapshot::text from quote where workspace_id=@ws and id=@quoteId", new { ws = m.Ws, quoteId }));
+            return ComposeQuote(quote.RootElement, m.Recipient, m.ReplyTo, file.Content);
+        }
+        var pdf = await Sales.GetPdf(ctx, m.InvoiceId!.Value);
         await using var c = await db.OpenAsync();
         using var snap = JsonDocument.Parse(await c.QuerySingleAsync<string>("select snapshot::text from sales_invoice where workspace_id=@ws and id=@id", new { ws = m.Ws, id = m.InvoiceId }));
         return Compose(snap.RootElement, m.Recipient, m.ReplyTo, pdf.Content, m.AmountDue);
@@ -228,7 +292,7 @@ public static class InvoiceMail
             if (m.AmountDue is { } due)
             {
                 await using var c = await db.OpenAsync();
-                if (await Outstanding(c, null, m.Ws, m.InvoiceId) != due) return ("changed", null);
+                if (await Outstanding(c, null, m.Ws, m.InvoiceId!.Value) != due) return ("changed", null);
             }
             msg = await Build(db, m);
         }
@@ -253,11 +317,17 @@ public static class InvoiceMail
         {
             await c.ExecuteAsync("update invoice_email set status=@status, failure=@failure, finished_at=now() where workspace_id=@ws and id=@id and finished_at is null",
                 new { ws = m.Ws, id = m.Id, status = failure is null ? "sent" : "failed", failure }, tx);
+            var data = new { emailId = m.Id, to = m.Recipient, failure, reason };
+            if (m.QuoteId is { } quoteId)
+            {
+                await ctx.Audit(c, tx, failure is null ? "quote.emailed" : "quote.email_failed", "quote", quoteId, data);
+                return 0;
+            }
             await ctx.Audit(c, tx, (m.AmountDue, failure) switch
             {
                 (null, null) => "invoice.emailed", (null, _) => "invoice.email_failed",
                 (_, null) => "invoice.reminded", _ => "invoice.reminder_failed",
-            }, "sales_invoice", m.InvoiceId, new { emailId = m.Id, to = m.Recipient, failure, reason });
+            }, "sales_invoice", m.InvoiceId!.Value, data);
             return 0;
         });
     }
