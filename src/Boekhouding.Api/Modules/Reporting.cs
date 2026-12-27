@@ -148,6 +148,20 @@ public static class Reporting
         };
     }
 
+    static readonly string[] AgeBuckets = ["niet vervallen", "1-30 dagen", "31-60 dagen", "61-90 dagen", "> 90 dagen"];
+
+    /// <summary>Sets the age bucket on every open row and returns the total per bucket.</summary>
+    static Dictionary<string, string> Age(List<Dictionary<string, object?>> rows, string asOf)
+    {
+        var asOfDate = DateOnly.ParseExact(asOf, "yyyy-MM-dd");
+        foreach (var r in rows)
+        {
+            var days = asOfDate.DayNumber - DateOnly.ParseExact((string)r["due_date"]!, "yyyy-MM-dd").DayNumber;
+            r["bucket"] = AgeBuckets[days <= 0 ? 0 : days <= 30 ? 1 : days <= 60 ? 2 : days <= 90 ? 3 : 4];
+        }
+        return AgeBuckets.ToDictionary(b => b, b => Money.Str(rows.Where(r => (string)r["bucket"]! == b).Sum(r => (decimal)r["outstanding"]!)));
+    }
+
     /// <summary>Receivables ageing as of a date, rebuilt from posting dates so history stays correct.</summary>
     public static async Task<Dictionary<string, object?>> ReceivablesAgeing(Ctx ctx, string asOf, NpgsqlConnection? conn = null, NpgsqlTransaction? tx = null)
     {
@@ -168,14 +182,7 @@ public static class Reporting
                  where i.workspace_id=@ws and i.status='issued' and i.kind in ('invoice','opening_item') and i.invoice_date <= @asOf::date
                  order by i.due_date
                 """, new { ws = ctx.WorkspaceId, asOf }, tx)).Where(r => (decimal)r["outstanding"]! != 0).ToList();
-            var asOfDate = DateOnly.ParseExact(asOf, "yyyy-MM-dd");
-            foreach (var r in rows)
-            {
-                var days = asOfDate.DayNumber - DateOnly.ParseExact((string)r["due_date"]!, "yyyy-MM-dd").DayNumber;
-                r["bucket"] = days <= 0 ? "niet vervallen" : days <= 30 ? "1-30 dagen" : days <= 60 ? "31-60 dagen" : days <= 90 ? "61-90 dagen" : "> 90 dagen";
-            }
-            var buckets = new[] { "niet vervallen", "1-30 dagen", "31-60 dagen", "61-90 dagen", "> 90 dagen" }
-                .ToDictionary(b => b, b => Money.Str(rows.Where(r => (string)r["bucket"]! == b).Sum(r => (decimal)r["outstanding"]!)));
+            var buckets = Age(rows, asOf);
             var total = rows.Sum(r => (decimal)r["outstanding"]!);
             var control = await c.QuerySingleAsync<decimal>(
                 """
@@ -185,6 +192,47 @@ public static class Reporting
             return new()
             {
                 ["asOf"] = asOf, ["ledgerCutoff"] = await Cutoff(c, ctx, tx), ["rows"] = rows, ["buckets"] = buckets, ["total"] = Money.Str(total),
+                ["controlAccountBalance"] = control, ["reconciled"] = total == control,
+            };
+        }
+        finally { if (own) await c.DisposeAsync(); }
+    }
+
+    // A bill counts from its posting date, a payment until its reversal is posted: the same dates as account 1600.
+    const string PayablesAsOfSql = """
+        select b.id, b.supplier_reference, b.supplier_id, b.bill_date, b.due_date, b.gross, p.name as supplier_name,
+          (b.gross
+           - coalesce((select sum(x.amount) from bill_payment x join journal_entry e on e.workspace_id=x.workspace_id and e.id=x.journal_entry_id
+                        where x.workspace_id=b.workspace_id and x.bill_id=b.id and e.posting_date <= @asOf::date),0)
+           + coalesce((select sum(x.amount) from bill_payment x join journal_entry e on e.workspace_id=x.workspace_id and e.id=x.reversal_entry_id
+                        where x.workspace_id=b.workspace_id and x.bill_id=b.id and e.posting_date <= @asOf::date),0))::numeric(19,2) as outstanding
+          from purchase_bill b join party p on p.workspace_id=b.workspace_id and p.id=b.supplier_id
+          join journal_entry j on j.workspace_id=b.workspace_id and j.id=b.journal_entry_id
+         where b.workspace_id=@ws and j.posting_date <= @asOf::date
+         order by b.due_date, b.supplier_reference
+        """;
+
+    /// <summary>What is owed to suppliers as of a date: per bill with its age, and per supplier.</summary>
+    public static async Task<Dictionary<string, object?>> PayablesAgeing(Ctx ctx, string asOf, NpgsqlConnection? conn = null, NpgsqlTransaction? tx = null)
+    {
+        ctx.Require(Permission.Read); Dates(asOf);
+        var own = conn is null; var c = conn ?? await ctx.Db.OpenAsync();
+        try
+        {
+            var rows = Rows.Many(await c.QueryAsync(PayablesAsOfSql, new { ws = ctx.WorkspaceId, asOf }, tx)).Where(r => (decimal)r["outstanding"]! != 0).ToList();
+            var buckets = Age(rows, asOf);
+            var suppliers = rows.GroupBy(r => (Guid)r["supplier_id"]!)
+                .Select(g => new { supplier_name = (string)g.First()["supplier_name"]!, outstanding = g.Sum(r => (decimal)r["outstanding"]!) })
+                .OrderByDescending(s => s.outstanding).ThenBy(s => s.supplier_name, StringComparer.Ordinal).ToList();
+            var total = rows.Sum(r => (decimal)r["outstanding"]!);
+            var control = await c.QuerySingleAsync<decimal>(
+                """
+                select coalesce(sum(l.credit-l.debit),0)::numeric(19,2) from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
+                  join account a on a.workspace_id=l.workspace_id and a.id=l.account_id where l.workspace_id=@ws and a.system_role='payables' and e.posting_date <= @asOf::date
+                """, new { ws = ctx.WorkspaceId, asOf }, tx);
+            return new()
+            {
+                ["asOf"] = asOf, ["ledgerCutoff"] = await Cutoff(c, ctx, tx), ["rows"] = rows, ["suppliers"] = suppliers, ["buckets"] = buckets, ["total"] = Money.Str(total),
                 ["controlAccountBalance"] = control, ["reconciled"] = total == control,
             };
         }
@@ -283,7 +331,7 @@ public static class Reporting
         return sb.ToString();
     }
 
-    public const string ExportSchemaVersion = "accountant-export-v2";
+    public const string ExportSchemaVersion = "accountant-export-v3";
 
     public static async Task<object> AccountantExport(Ctx ctx, string? from, string? to)
     {
@@ -295,13 +343,14 @@ public static class Reporting
         var gl = await GeneralLedger(ctx, from!, to!, null, c, tx);
         var tb = await TrialBalance(ctx, from!, to!, c, tx);
         var ar = await ReceivablesAgeing(ctx, to!, c, tx);
+        var ap = await PayablesAgeing(ctx, to!, c, tx);
         var vat = await VatOverview(ctx, from!, to!, c, tx);
         var kp = await ProfitAndLossByCostCentre(ctx, from!, to!, c, tx);
         await tx.CommitAsync();
         static IEnumerable<Dictionary<string, object?>> L(object? o) => (List<Dictionary<string, object?>>)o!;
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
-            // v2: kostenplaats columns appended at the end, so v1 readers that go by position keep working.
+            // v3: openstaande_inkoop.csv added. v2: kostenplaats columns appended at the end, so v1 readers that go by position keep working.
             ["grootboek.csv"] = ToCsv(["boekingsnr", "datum", "omschrijving", "bron", "rekening", "rekeningnaam", "debet", "credit", "regelomschrijving", "kostenplaats", "kostenplaatsnaam"],
                 L(gl["lines"]).Select(l => new[] { l["entry_no"], l["posting_date"], l["entry_description"], l["source_type"], l["code"], l["name"], l["debit"], l["credit"], l["description"], l["cost_centre"], l["cost_centre_name"] }), 0, 6, 7),
             ["kostenplaatsen.csv"] = ToCsv(["kostenplaats", "naam", "opbrengsten", "kosten", "resultaat"],
@@ -310,6 +359,8 @@ public static class Reporting
                 L(tb["rows"]).Select(r => new[] { r["code"], r["name"], r["type"], r["opening"], r["debit"], r["credit"], r["closing"] }), 3, 4, 5, 6),
             ["openstaande_posten.csv"] = ToCsv(["factuur", "klant", "factuurdatum", "vervaldatum", "bedrag", "openstaand", "ouderdom"],
                 L(ar["rows"]).Select(r => new[] { r["number"], r["customer_name"], r["invoice_date"], r["due_date"], r["gross_total"], r["outstanding"], r["bucket"] }), 4, 5),
+            ["openstaande_inkoop.csv"] = ToCsv(["factuur", "leverancier", "factuurdatum", "vervaldatum", "bedrag", "openstaand", "ouderdom"],
+                L(ap["rows"]).Select(r => new[] { r["supplier_reference"], r["supplier_name"], r["bill_date"], r["due_date"], r["gross"], r["outstanding"], r["bucket"] }), 4, 5),
             ["btw.csv"] = ToCsv(["rubriek", "btw_code", "grondslag", "btw", "aantal"],
                 L(vat["rubrics"]).Select(r => new[] { r["rubric"], r["vat_code"], r["base"], r["vat"], r["facts"] }), 2, 3, 4),
         };
@@ -317,7 +368,7 @@ public static class Reporting
         {
             schemaVersion = ExportSchemaVersion, currency = "EUR", decimalSeparator = ".", delimiter = ";", encoding = "UTF-8",
             period = new { from, to }, ledgerCutoff = gl["ledgerCutoff"], generatedAt = DateTime.UtcNow,
-            checks = new { trialBalanceBalanced = tb["balanced"], receivablesReconciled = ar["reconciled"], vatReconciled = vat["reconciled"] },
+            checks = new { trialBalanceBalanced = tb["balanced"], receivablesReconciled = ar["reconciled"], payablesReconciled = ap["reconciled"], vatReconciled = vat["reconciled"] },
             files = files.Select(f => new { name = f.Key, bytes = Encoding.UTF8.GetByteCount(f.Value), sha256 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(f.Value))) }),
         };
         await Ledger.Command(ctx, async (cc, t) => { await ctx.Audit(cc, t, "export.created", "workspace", ctx.WorkspaceId, new { from, to, ledgerCutoff = gl["ledgerCutoff"] }); return 0; });
