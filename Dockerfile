@@ -1,5 +1,5 @@
 # Production image: the Vue client and the .NET 10 API in one container (the API serves the client from the same origin).
-FROM node:22-bookworm-slim AS web
+FROM node:26-bookworm-slim AS web
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
