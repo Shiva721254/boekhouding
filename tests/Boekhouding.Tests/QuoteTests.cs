@@ -254,7 +254,7 @@ public class QuoteTests : IAsyncLifetime
         }
 
         var blocked = Input(customer);
-        blocked["lines"] = new[] { new { description = "x", quantity = "1", unitPrice = "1.00", vatCode = "KOR" } };
+        blocked["lines"] = new[] { new { description = "x", quantity = "1", unitPrice = "1.00", vatCode = "EXEMPT" } };
         Assert.Equal("VAT_TREATMENT_BLOCKED", (await c.Post("/quotes", blocked, false)).S("code"));
     }
 

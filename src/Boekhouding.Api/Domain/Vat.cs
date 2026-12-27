@@ -35,7 +35,7 @@ public sealed record InvoiceCalc(IReadOnlyList<LineResult> Lines, IReadOnlyList<
 
 public static class Vat
 {
-    public const string RuleVersion = "nl-vat-2026.3";
+    public const string RuleVersion = "nl-vat-2026.4";
 
     const string BlockReview = "Deze btw-behandeling is nog niet goedgekeurd door een boekhouder en kan daarom nog niet geboekt worden. " +
                                "Bewaar het document; je boekhouder kan het verwerken.";
@@ -46,7 +46,7 @@ public static class Vat
         new VatTreatment("NL_LOW_9", "9% btw (verlaagd tarief)", 900, "1b", "5b", true),
         new VatTreatment("NL_ZERO_0", "0% btw", 0, "1e", "5b", false, "Het 0%-tarief geldt alleen voor specifieke prestaties. " + BlockReview),
         new VatTreatment("EXEMPT", "Vrijgesteld van btw", 0, "-", "-", false, "Vrijgestelde prestaties hebben gevolgen voor factuurtekst en aftrek van voorbelasting. " + BlockReview),
-        new VatTreatment("KOR", "Kleineondernemersregeling (KOR)", 0, "-", "-", false, "Onder de KOR breng je geen btw in rekening en trek je geen btw af. " + BlockReview),
+        new VatTreatment(SmallBusinessScheme.Code, "Kleineondernemersregeling (KOR), geen btw", 0, "-", "-", true) { Note = "Vrijgesteld van btw: kleineondernemersregeling (KOR)" },
         new VatTreatment("REVERSE_CHARGE_NL", "Btw verlegd (Nederland, tarief 21%)", 0, "1e", "-", true) { ForPurchases = false, Region = PartyRegion.Netherlands, Note = "Btw verlegd" },
         new VatTreatment("REVERSE_CHARGE_NL_LOW", "Btw verlegd (Nederland, tarief 9%)", 0, "1e", "-", true) { ForPurchases = false, Region = PartyRegion.Netherlands, Note = "Btw verlegd" },
         new VatTreatment("EU_B2B_SERVICES", "Btw verlegd (dienst aan ondernemer in ander EU-land)", 0, "3b", "-", true)

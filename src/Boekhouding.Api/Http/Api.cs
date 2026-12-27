@@ -314,6 +314,10 @@ public static class Api
         });
 
         ws.MapPost("/documents", async (HttpContext h, UploadInput b) => J(await Purchases.UploadReceipt(C(h), b), 201));
+        ws.MapGet("/kor", H(async (HttpContext h) => J(await SmallBusiness.Get(C(h)))));
+        ws.MapPost("/kor", async (HttpContext h, KorStartInput b) => J(await SmallBusiness.Start(C(h), b), 201));
+        ws.MapPut("/kor/{id:guid}", async (HttpContext h, Guid id, KorEndInput b) => J(await SmallBusiness.End(C(h), id, b)));
+        ws.MapDelete("/kor/{id:guid}", async (HttpContext h, Guid id) => J(await SmallBusiness.Remove(C(h), id)));
         ws.MapPut("/logo", async (HttpContext h, UploadInput b) => J(await Branding.SetLogo(C(h), b)));
         ws.MapDelete("/logo", H(async (HttpContext h) => J(await Branding.RemoveLogo(C(h)))));
         ws.MapGet("/logo", H(async (HttpContext h) => await Branding.GetLogo(C(h)) is { } l

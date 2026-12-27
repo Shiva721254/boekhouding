@@ -299,7 +299,7 @@ public class SafetyTests : IAsyncLifetime
     public async Task Unsupported_vat_treatment_is_blocked_with_explanation()
     {
         var c = await Client.NewOwner(f);
-        var r = await c.Post("/sales-invoices", Draft(await c.Customer(), code: "KOR"), false);
+        var r = await c.Post("/sales-invoices", Draft(await c.Customer(), code: "EXEMPT"), false);
         Assert.Equal((409, "VAT_TREATMENT_BLOCKED"), (r.Code, r.S("code")));
         Assert.Contains("boekhouder", r.S("title"));
     }

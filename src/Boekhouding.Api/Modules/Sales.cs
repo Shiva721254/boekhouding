@@ -309,7 +309,7 @@ public static class Sales
     /// <summary>Without VAT on the invoice, the customer must be a business in the right country with a VAT number.</summary>
     static IEnumerable<string> ReverseChargeProblems(List<VatTreatment> used, string country, string vatNumber)
     {
-        if (used.All(t => t.Note is null)) yield break;
+        if (used.All(t => t.Region == PartyRegion.Any)) yield break;
         foreach (var t in used.Where(t => !CrossBorder.Fits(t.Region, country)))
             yield return $"\"{t.Label}\" past niet bij het land van de klant ({country}). Pas de landcode aan bij Relaties, of kies een andere btw-behandeling.";
         if (!VatNumber.Fits(vatNumber, country)) yield return "Het btw-id van de klant ontbreekt of past niet bij het land van de klant. Vul het in bij Relaties.";
@@ -371,6 +371,9 @@ public static class Sales
         var number = $"{(string)s.prefix}{((long)s.next_number).ToString(CultureInfo.InvariantCulture).PadLeft(4, '0')}";
         await c.ExecuteAsync("update number_series set next_number = next_number + 1 where workspace_id=@ws and id=@seriesId", new { ws = ctx.WorkspaceId, seriesId }, tx);
 
+        // After the series lock, so two invoices issued at once cannot both fit under the turnover limit.
+        if (!isCredit) await SmallBusiness.RequireSaleFits(c, tx, ctx.WorkspaceId, k, (string)Rows.Date(inv.supply_date));
+
         var receivables = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "receivables");
         var revenue = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "revenue_services");
         var vatOut = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_output");
@@ -389,7 +392,7 @@ public static class Sales
         var invoiceDate = Rows.Date(inv.invoice_date);
         var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(invoiceDate, $"{label} {number} – {(string)cust.name}", "sales_invoice", id, $"sales_invoice.issue:{id}", postLines));
 
-        foreach (var g in k.Groups)
+        foreach (var g in k.Groups.Where(g => g.VatCode != SmallBusinessScheme.Code)) // the KOR has no box on the return
         {
             (string taxDate, string? corrects) = await TaxDate(c, tx, ctx, Vat.Treatments[g.VatCode], (string)invoiceDate, (string)Rows.Date(inv.supply_date), (bool)isCredit);
             await c.ExecuteAsync(
@@ -572,7 +575,7 @@ public static class Sales
             pdf.Line($"{G(l, "description")}  {q} × {price}  ({Vat.Treatments[G(l, "vatCode")].Label})  {Eur(G(l, "net"))}");
         }
         pdf.Space();
-        foreach (var g in s.GetProperty("groups").EnumerateArray())
+        foreach (var g in s.GetProperty("groups").EnumerateArray().Where(g => G(g, "vatCode") != SmallBusinessScheme.Code)) // no VAT at all on the document
             pdf.Line($"Grondslag {G(g, "label")}: {Eur(G(g, "base"))}    Btw: {Eur(G(g, "vat"))}");
         foreach (var note in s.GetProperty("groups").EnumerateArray().Select(g => Vat.Treatments[G(g, "vatCode")].Note).OfType<string>().Distinct())
             pdf.Line(note, 10, true);

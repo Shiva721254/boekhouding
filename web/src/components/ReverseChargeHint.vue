@@ -2,7 +2,7 @@
 import { computed } from 'vue';
 
 const props = defineProps<{ lines: { vatCode: string }[]; treatments: any[] }>();
-const used = computed(() => props.treatments.filter((t) => t.note && props.lines.some((l) => l.vatCode === t.code)));
+const used = computed(() => props.treatments.filter((t) => t.note && t.code !== 'KOR' && props.lines.some((l) => l.vatCode === t.code)));
 const eu = computed(() => used.value.some((t) => t.code === 'EU_B2B_SERVICES'));
 </script>
 
