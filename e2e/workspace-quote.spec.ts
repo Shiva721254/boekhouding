@@ -1,4 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const mailDir = join(process.cwd(), 'test-results', 'mail-5199');
+mkdirSync(mailDir, { recursive: true }); // the app makes it with the first message
 
 test('quote: make, change, make final, accept, turn into a draft invoice, and delete a draft', async ({ page }) => {
   await page.goto('/');
@@ -56,4 +61,35 @@ test('quote: make, change, make final, accept, turn into a draft invoice, and de
   await page.getByRole('button', { name: 'Ja, verwijderen' }).click();
   await expect(page.getByRole('status')).toContainText('Offerte is verwijderd.');
   await expect(page.locator(`a[href="${hash}"]`)).toHaveCount(0);
+});
+
+test('quote: e-mail the PDF after confirming, and see that it was sent', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord', { exact: true }).fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await expect(page.getByRole('link', { name: 'Offertes' })).toBeVisible();
+  const me = await (await page.request.get('/api/v1/me')).json();
+  const api = async (method: string, path: string, data: unknown, headers = {}) => {
+    const r = await page.request.fetch(`/api/v1/workspaces/${me.workspaces[0].id}${path}`, { method, data, headers: { 'x-csrf-token': me.csrfToken, 'idempotency-key': `e2e-${crypto.randomUUID()}`, ...headers } });
+    expect(r.ok(), await r.text()).toBeTruthy();
+    return r.json();
+  };
+  const to = 'inkoop@offerteklant.test';
+  const mails = () => readdirSync(mailDir).filter((f) => f.endsWith('.eml')).map((f) => readFileSync(join(mailDir, f), 'utf8')).filter((t) => t.includes(`To: ${to}`));
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam' }).format(new Date());
+  await api('PUT', '/invoice-reply-to', { replyTo: 'zzp@voorbeeld.test' });
+  const customer = await api('POST', '/customers', { name: 'Offerteklant B.V.', addressLine: 'Proefweg 3', postalCode: '2000 AA', city: 'Leiden', email: to });
+  const quote = await api('POST', '/quotes', { customerId: customer.id, quoteDate: day, lines: [{ description: 'Advies', quantity: '1', unitPrice: '100.00', vatCode: 'NL_HIGH_21' }] });
+  const { number } = await api('POST', `/quotes/${quote.id}/finalize`, {}, { 'if-match': '"1"' });
+
+  await page.goto(`/#offertes/${quote.id}`);
+  await page.getByRole('button', { name: 'E-mailen naar klant' }).click();
+  await expect(page.getByTestId('quote-confirm')).toContainText(to);
+  expect(mails()).toHaveLength(0); // nothing goes out before the confirmation
+  await page.getByRole('button', { name: 'Nu versturen' }).click();
+  await expect(page.getByTestId('quote-emails')).toContainText(`${to}: verstuurd op`, { timeout: 20_000 });
+  await page.screenshot({ path: test.info().outputPath('offerte-verstuurd.png'), fullPage: true });
+  expect(mails()).toHaveLength(1);
+  expect(mails()[0]).toContain(`${number}.pdf`);
 });

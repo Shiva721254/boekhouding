@@ -288,6 +288,7 @@ public static class Api
         ws.MapPost("/quotes/{id:guid}/accept", async (HttpContext h, Guid id) => J(await Quotes.Decide(C(h), id, ExpectedVersion(h), accepted: true)));
         ws.MapPost("/quotes/{id:guid}/decline", async (HttpContext h, Guid id) => J(await Quotes.Decide(C(h), id, ExpectedVersion(h), accepted: false)));
         ws.MapPost("/quotes/{id:guid}/invoice", async (HttpContext h, Guid id) => R(h, await Quotes.ToInvoice(C(h), id, ExpectedVersion(h), Idem(h))));
+        ws.MapPost("/quotes/{id:guid}/email", async (HttpContext h, Guid id, InvoiceEmailInput b, IMailer mailer) => R(h, await InvoiceMail.SendQuote(C(h), id, b, mailer.Enabled, Idem(h))));
         ws.MapGet("/quotes/{id:guid}/pdf", async (HttpContext h, Guid id) =>
         {
             var d = await Quotes.GetPdf(C(h), id);

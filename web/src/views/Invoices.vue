@@ -5,6 +5,7 @@ let nextMsg: { kind: string; text: string } | null = null;
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
+import { mailStatus, pending } from '../mail';
 
 const props = defineProps<{ route: string }>();
 const list = ref<any[]>([]);
@@ -132,13 +133,6 @@ const canRemind = computed(() => canMail.value && detail.value.kind === 'invoice
 const sending = ref(false);
 let poll: ReturnType<typeof setTimeout> | undefined;
 onUnmounted(() => clearTimeout(poll));
-const pending = (m: any) => m.status === 'queued' || m.status === 'sending';
-const mailStatus = (m: any) => m.status === 'sent' ? `verstuurd op ${new Date(m.finished_at).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam', dateStyle: 'short', timeStyle: 'short' })}`
-  : m.status !== 'failed' ? (m.attempts ? 'nog niet gelukt, we proberen het opnieuw' : 'wordt verstuurd')
-  : m.failure === 'changed' ? 'niet verstuurd: het openstaande bedrag was intussen veranderd'
-  : m.failure === 'unknown' ? 'onzeker: vraag je klant of de e-mail is aangekomen voordat je hem opnieuw verstuurt'
-  : m.failure === 'login' ? 'niet verstuurd: inloggen bij de mailserver is geweigerd. Controleer het wachtwoord van de mailbox op de server en verstuur opnieuw'
-  : m.failure === 'refused' ? 'geweigerd door de mailserver: controleer het e-mailadres' : 'niet gelukt: de mailserver was niet bereikbaar';
 async function refreshMails(id: string, tries: number) {
   try {
     const d = await api('GET', `/sales-invoices/${id}`);
