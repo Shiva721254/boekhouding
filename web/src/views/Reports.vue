@@ -6,7 +6,7 @@ const tab = ref('proefbalans');
 const from = ref(`${today().slice(0, 4)}-01-01`);
 const to = ref(today());
 const data = ref<any>(null);
-const tabs = [['proefbalans', 'Proefbalans'], ['wv', 'Winst en verlies'], ['kp', 'Per kostenplaats'], ['balans', 'Balans'], ['debiteuren', 'Debiteuren'], ['btw', 'Btw'], ['grootboek', 'Grootboek'], ['export', 'Export']];
+const tabs = [['proefbalans', 'Proefbalans'], ['wv', 'Winst en verlies'], ['kp', 'Per kostenplaats'], ['balans', 'Balans'], ['debiteuren', 'Debiteuren'], ['crediteuren', 'Crediteuren'], ['btw', 'Btw'], ['grootboek', 'Grootboek'], ['export', 'Export']];
 
 async function load() {
   const p = `from=${from.value}&to=${to.value}`;
@@ -15,6 +15,7 @@ async function load() {
     proefbalans: () => api('GET', `/reports/trial-balance?${p}`), wv: () => api('GET', `/reports/profit-and-loss?${p}`),
     kp: () => api('GET', `/reports/profit-and-loss-by-cost-centre?${p}`),
     balans: () => api('GET', `/reports/balance-sheet?asOf=${to.value}`), debiteuren: () => api('GET', `/reports/receivables-ageing?asOf=${to.value}`),
+    crediteuren: () => api('GET', `/reports/payables-ageing?asOf=${to.value}`),
     btw: () => api('GET', `/reports/vat?${p}`), grootboek: () => api('GET', `/reports/general-ledger?${p}`), export: async () => ({}),
   };
   data.value = (await loaders[tab.value]?.()) ?? null;
@@ -72,6 +73,21 @@ const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
         <tbody><tr v-for="r in data.rows" :key="r.id"><td><a :href="`#facturen/${r.id}`">{{ r.number }}</a></td><td>{{ r.customer_name }}</td><td>{{ datum(r.due_date) }}</td><td class="num">{{ euro(r.outstanding) }}</td><td>{{ r.bucket }}</td></tr></tbody>
         <tfoot><tr><td colspan="3">Totaal (grootboek debiteuren: {{ euro(data.controlAccountBalance) }} – {{ ok(data.reconciled) }})</td><td class="num">{{ euro(data.total) }}</td><td></td></tr></tfoot></table>
     </template>
+    <template v-else-if="tab === 'crediteuren'">
+      <p v-if="!data.rows.length">Op deze datum staat er niets open bij leveranciers.</p>
+      <template v-else>
+        <h2>Per leverancier</h2>
+        <table data-testid="payables-suppliers"><thead><tr><th>Leverancier</th><th class="num">Nog te betalen</th></tr></thead>
+          <tbody><tr v-for="s in data.suppliers" :key="s.supplier_name"><td>{{ s.supplier_name }}</td><td class="num">{{ euro(s.outstanding) }}</td></tr></tbody></table>
+        <h2>Per ouderdom</h2>
+        <table><thead><tr><th v-for="(_, b) in data.buckets" :key="b" class="num">{{ b }}</th></tr></thead>
+          <tbody><tr><td v-for="(v, b) in data.buckets" :key="b" class="num">{{ euro(v) }}</td></tr></tbody></table>
+        <h2>Per factuur</h2>
+      </template>
+      <table data-testid="payables-bills"><thead><tr><th>Factuur</th><th>Leverancier</th><th>Vervaldatum</th><th class="num">Open</th><th>Ouderdom</th></tr></thead>
+        <tbody><tr v-for="r in data.rows" :key="r.id"><td>{{ r.supplier_reference }}</td><td>{{ r.supplier_name }}</td><td>{{ datum(r.due_date) }}</td><td class="num">{{ euro(r.outstanding) }}</td><td>{{ r.bucket }}</td></tr></tbody>
+        <tfoot><tr><td colspan="3">Totaal (grootboek crediteuren: {{ euro(data.controlAccountBalance) }} – {{ ok(data.reconciled) }})</td><td class="num">{{ euro(data.total) }}</td><td></td></tr></tfoot></table>
+    </template>
     <template v-else-if="tab === 'btw'">
       <div class="alert info">{{ data.note }} Basis: {{ data.basis }}.</div>
       <table><thead><tr><th>Rubriek</th><th>Btw-code</th><th class="num">Grondslag</th><th class="num">Btw</th><th class="num">Aangifte (hele euro's)</th></tr></thead>
@@ -84,7 +100,7 @@ const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
           <td class="num">{{ l.debit !== '0.00' ? euro(l.debit) : '' }}</td><td class="num">{{ l.credit !== '0.00' ? euro(l.credit) : '' }}</td></tr></tbody></table>
     </template>
     <template v-else-if="tab === 'export'">
-      <p>Download grootboek (met kostenplaats), proefbalans, openstaande posten, btw en resultaat per kostenplaats als CSV (UTF-8, puntkomma) met een manifest met controlegetallen.</p>
+      <p>Download grootboek (met kostenplaats), proefbalans, openstaande posten van klanten en leveranciers, btw en resultaat per kostenplaats als CSV (UTF-8, puntkomma) met een manifest met controlegetallen.</p>
       <button @click="download">Export voor boekhouder downloaden</button>
       <pre v-if="data.manifest">{{ JSON.stringify(data.manifest.checks, null, 2) }}</pre>
     </template>

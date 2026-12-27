@@ -113,6 +113,10 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   await page.getByRole('button', { name: 'Boeken' }).click();
   await expect(page.getByRole('status')).toContainText('Inkoopfactuur geboekt');
   await expect(page.getByTestId('bill-outstanding-KA-2026-17')).toContainText('121,00');
+  await page.getByRole('link', { name: 'Rapporten' }).click();
+  await page.getByRole('tab', { name: 'Crediteuren' }).click();
+  await expect(page.getByTestId('payables-bills').getByRole('row').filter({ hasText: 'KA-2026-17' })).toContainText('121,00');
+  await expect(page.getByTestId('payables-bills')).toContainText('Sluit aan');
 
   // 2. Import the outgoing payment and link it via the suggestion.
   await page.getByRole('link', { name: 'Bank', exact: true }).click();
