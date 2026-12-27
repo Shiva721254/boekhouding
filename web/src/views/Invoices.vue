@@ -6,12 +6,19 @@ let nextMsg: { kind: string; text: string } | null = null;
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import { mailStatus, pending } from '../mail';
+import ListFilter from '../components/ListFilter.vue';
+import ProductPicker from '../components/ProductPicker.vue';
+import RecurringForm from '../components/RecurringForm.vue';
+import RecurringList from '../components/RecurringList.vue';
+import { useListFilter } from '../listFilter';
 
 const props = defineProps<{ route: string }>();
 const list = ref<any[]>([]);
+const filter = useListFilter('invoices', list, { text: ['number', 'customer_name'], date: 'invoice_date', amount: 'gross_total' });
 const customers = ref<any[]>([]);
 const treatments = ref<any[]>([]);
 const costCentres = ref<any[]>([]);
+const products = ref<any[]>([]);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const detail = ref<any>(null);
 const showNew = ref(false);
@@ -22,7 +29,7 @@ const statusClass = (s: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels be
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message + (e.detail?.problems ? ' ' + e.detail.problems.join(' ') : '') : 'Er ging iets mis.' }; };
 
 async function load() {
-  [list.value, customers.value, costCentres.value] = await Promise.all([api('GET', '/sales-invoices'), api('GET', '/customers'), api('GET', '/cost-centres')]);
+  [list.value, customers.value, costCentres.value, products.value] = await Promise.all([api('GET', '/sales-invoices'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/products')]);
   treatments.value = (await api('GET', '/api/v1/meta')).vatTreatments;
   const id = props.route.split('/')[1];
   detail.value = id ? await api('GET', `/sales-invoices/${id}`) : null;
@@ -37,6 +44,9 @@ const canEditDraft = computed(() => detail.value?.status === 'draft' && detail.v
 const copying = ref(false);
 const editing = ref(false);
 const confirmDelete = ref(false);
+const repeating = ref(false);
+const canRepeat = computed(() => detail.value?.status === 'issued' && detail.value.kind === 'invoice' && !detail.value.erased_at && session.role !== 'viewer');
+function repeated(text: string) { repeating.value = false; msg.value = { kind: 'ok', text }; }
 const editDraft = reactive({ customerId: '', invoiceDate: '', supplyDate: '', dueDate: '', lines: [] as { description: string; quantity: string; unitPrice: string; vatCode: string; costCentre: string }[] });
 
 const trimQty = (v: string) => v.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
@@ -122,9 +132,9 @@ async function saveDraft() {
 async function issue() {
   try {
     const r = await api('POST', `/sales-invoices/${detail.value.id}/issue`, {}, { idempotent: true });
+    await load(); // first the new state, then the message: a quick next click must not act on the old draft
     const late = (r.warnings ?? []).map((w: any) => w.message).join(' ');
     msg.value = late ? { kind: 'warn', text: `Factuur ${r.number} is uitgereikt en geboekt. ${late}` } : { kind: 'ok', text: `Factuur ${r.number} is uitgereikt en geboekt.` };
-    await load();
   } catch (e) { fail(e); }
 }
 // Sending happens in the background: look again until the message is sent or failed.
@@ -203,10 +213,10 @@ async function credit(all: boolean) {
       <thead><tr><th>Omschrijving</th><th class="num">Aantal</th><th class="num">Prijs</th><th>Btw</th><th>Kostenplaats</th><th class="num">Bedrag</th></tr></thead>
       <tbody><tr v-for="l in detail.lines" :key="l.line_no"><td>{{ l.description }}</td><td class="num">{{ Number(l.quantity) }}</td><td class="num">{{ euro(l.unit_price) }}</td><td>{{ l.vat_code }}</td><td>{{ l.cost_centre }}</td><td class="num">{{ euro(l.net) }}</td></tr></tbody>
       <tfoot>
-        <tr><td colspan="4">Subtotaal</td><td class="num">{{ euro(detail.net_total) }}</td></tr>
-        <tr><td colspan="4">Btw</td><td class="num">{{ euro(detail.vat_total) }}</td></tr>
-        <tr><td colspan="4">Totaal</td><td class="num">{{ euro(detail.gross_total) }}</td></tr>
-        <tr v-if="detail.status === 'issued'"><td colspan="4">Openstaand</td><td class="num" data-testid="invoice-outstanding">{{ euro(detail.outstanding) }}</td></tr>
+        <tr><td colspan="5">Subtotaal</td><td class="num">{{ euro(detail.net_total) }}</td></tr>
+        <tr><td colspan="5">Btw</td><td class="num">{{ euro(detail.vat_total) }}</td></tr>
+        <tr><td colspan="5">Totaal</td><td class="num">{{ euro(detail.gross_total) }}</td></tr>
+        <tr v-if="detail.status === 'issued'"><td colspan="5">Openstaand</td><td class="num" data-testid="invoice-outstanding">{{ euro(detail.outstanding) }}</td></tr>
       </tfoot>
     </table></div>
     <div v-if="detail.status === 'issued'" class="field" style="margin-top: 12px"><label for="reason">Reden (voor terugdraaien of creditnota)</label>
@@ -216,11 +226,13 @@ async function credit(all: boolean) {
       <button v-if="canEditDraft && !editing" class="secondary shrink" @click="startEdit">Concept bewerken</button>
       <button v-if="canEditDraft && !editing && !confirmDelete" class="danger shrink" @click="confirmDelete = true">Concept verwijderen</button>
       <button v-if="canCopy" class="secondary shrink" :disabled="copying" @click="copyInvoice">Kopiëren naar concept</button>
+      <button v-if="canRepeat && !repeating" class="secondary shrink" @click="repeating = true">Herhalen</button>
       <a v-if="detail.status === 'issued' && !detail.erased_at" class="btn secondary shrink" :href="`/api/v1/workspaces/${detail.workspace_id}/sales-invoices/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
       <button v-if="detail.status === 'issued' && detail.kind === 'invoice' && creditable.length" class="secondary shrink" @click="credit(true)">Alles crediteren</button>
       <button v-if="canMail && detail.customer_email && !mailConfirm" class="secondary shrink" :disabled="detail.emails.some(pending)" @click="mailConfirm = 'invoice'">E-mailen naar klant</button>
       <button v-if="canRemind && detail.customer_email && !mailConfirm" class="secondary shrink" :disabled="detail.emails.some(pending)" @click="mailConfirm = 'reminder'">Herinnering sturen</button>
     </div>
+    <RecurringForm v-if="repeating && canRepeat" :invoice-id="detail.id" :invoice-date="detail.invoice_date" @done="repeated" @cancel="repeating = false" />
     <div v-if="confirmDelete && canEditDraft && !editing" class="card" data-testid="delete-draft-confirm">
       <p>Dit concept voor <strong>{{ detail.customer_name }}</strong> ({{ euro(detail.gross_total) }}) verwijderen? Dit kan niet ongedaan worden gemaakt. Er is nog niets geboekt en er gaat geen factuurnummer verloren.</p>
       <div class="row"><button class="danger shrink" @click="deleteDraft">Definitief verwijderen</button><button class="secondary shrink" @click="confirmDelete = false">Annuleren</button></div>
@@ -235,6 +247,7 @@ async function credit(all: boolean) {
         <div class="field"><label for="edit-ddate">Vervaldatum</label><input id="edit-ddate" v-model="editDraft.dueDate" type="date" required /></div>
       </div>
       <fieldset v-for="(l, i) in editDraft.lines" :key="i" class="card"><legend>Regel {{ i + 1 }}</legend>
+        <ProductPicker :id="`edit-product${i}`" :products="products" :line="l" />
         <div class="field"><label :for="`edit-desc${i}`">Omschrijving</label><input :id="`edit-desc${i}`" v-model="l.description" required /></div>
         <div class="row">
           <div><label :for="`edit-qty${i}`">Aantal</label><input :id="`edit-qty${i}`" v-model="l.quantity" inputmode="decimal" required /></div>
@@ -322,6 +335,7 @@ async function credit(all: boolean) {
       <div class="row"><div class="field"><label for="idate">Factuurdatum</label><input id="idate" v-model="draft.invoiceDate" type="date" required /></div>
         <div class="field"><label for="sdate">Leverdatum</label><input id="sdate" v-model="draft.supplyDate" type="date" required /></div></div>
       <fieldset v-for="(l, i) in draft.lines" :key="i" class="card"><legend>Regel {{ i + 1 }}</legend>
+        <ProductPicker :id="`product${i}`" :products="products" :line="l" />
         <div class="field"><label :for="`desc${i}`">Omschrijving</label><input :id="`desc${i}`" v-model="l.description" required /></div>
         <div class="row"><div><label :for="`qty${i}`">Aantal</label><input :id="`qty${i}`" v-model="l.quantity" inputmode="decimal" required /></div>
           <div><label :for="`price${i}`">Prijs per stuk (excl. btw)</label><input :id="`price${i}`" v-model="l.unitPrice" inputmode="decimal" required /></div>
@@ -334,16 +348,19 @@ async function credit(all: boolean) {
       <p class="muted">Schatting: {{ euro(preview.net) }} + {{ euro(preview.vat) }} btw. Het definitieve bedrag wordt bij opslaan exact berekend.</p>
       <button type="submit">Concept opslaan</button>
     </form>
+    <RecurringList />
     <div class="card table-wrap">
+      <ListFilter :filter="filter" hint="Nummer, klant of bedrag" />
       <table>
         <thead><tr><th>Nummer</th><th>Klant</th><th>Datum</th><th>Vervalt</th><th class="num">Totaal</th><th class="num">Open</th><th>Status</th></tr></thead>
-        <tbody><tr v-for="i in list" :key="i.id">
+        <tbody><tr v-for="i in filter.shown" :key="i.id">
           <td><a :href="`#facturen/${i.id}`">{{ i.number ?? 'concept' }}</a></td><td>{{ i.customer_name }}</td><td>{{ datum(i.invoice_date) }}</td><td>{{ datum(i.due_date) }}</td>
           <td class="num">{{ euro(i.gross_total) }}</td><td class="num">{{ i.status === 'issued' && i.kind === 'invoice' ? euro(i.outstanding) : '' }}</td>
           <td><span :class="['badge', statusClass(i.display_status)]">{{ i.display_status }}</span>
             <span v-if="i.status === 'draft' && i.deadline?.state === 'late'" class="badge bad" :data-testid="`deadline-badge-${i.id}`"> termijn verstreken</span>
             <span v-else-if="i.status === 'draft' && i.deadline?.state === 'soon'" class="badge warn" :data-testid="`deadline-badge-${i.id}`"> uiterlijk {{ datum(i.deadline.deadline) }}</span></td></tr>
-          <tr v-if="!list.length"><td colspan="7" class="muted">Nog geen facturen.</td></tr></tbody>
+          <tr v-if="!list.length"><td colspan="7" class="muted">Nog geen facturen.</td></tr>
+          <tr v-else-if="!filter.shown.length"><td colspan="7" class="muted">Geen facturen gevonden met dit filter.</td></tr></tbody>
       </table>
     </div>
   </template>

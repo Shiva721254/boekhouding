@@ -228,6 +228,10 @@ public static class Api
         ws.MapGet("/accounts", H(async (HttpContext h) => J(await Ledger.ListAccounts(C(h)))));
         ws.MapPost("/accounts", async (HttpContext h, AccountInput b) => J(await Accounts.Create(C(h), b), 201));
         ws.MapPatch("/accounts/{id:guid}", async (HttpContext h, Guid id, AccountPatch b) => J(await Accounts.Update(C(h), id, b)));
+        ws.MapGet("/products", H(async (HttpContext h) => J(await Products.List(C(h)))));
+        ws.MapPost("/products", async (HttpContext h, ProductInput b) => J(await Products.Create(C(h), b), 201));
+        ws.MapPut("/products/{id:guid}", async (HttpContext h, Guid id, ProductInput b) => J(await Products.Update(C(h), id, b)));
+        ws.MapDelete("/products/{id:guid}", async (HttpContext h, Guid id) => J(await Products.Delete(C(h), id)));
         ws.MapGet("/cost-centres", H(async (HttpContext h) => J(await CostCentres.List(C(h)))));
         ws.MapPost("/cost-centres", async (HttpContext h, CostCentreInput b) => J(await CostCentres.Create(C(h), b), 201));
         ws.MapPatch("/cost-centres/{id:guid}", async (HttpContext h, Guid id, CostCentrePatch b) => J(await CostCentres.Update(C(h), id, b)));
@@ -279,6 +283,12 @@ public static class Api
             return Results.Bytes(d.Content, "application/pdf");
         });
 
+        ws.MapGet("/recurring-invoices", H(async (HttpContext h) => J(await RecurringInvoices.List(C(h)))));
+        ws.MapPost("/recurring-invoices", async (HttpContext h, RecurringInput b) => R(h, await RecurringInvoices.Create(C(h), b, Idem(h))));
+        ws.MapPost("/recurring-invoices/{id:guid}/pause", async (HttpContext h, Guid id) => J(await RecurringInvoices.SetStatus(C(h), id, "paused")));
+        ws.MapPost("/recurring-invoices/{id:guid}/resume", async (HttpContext h, Guid id) => J(await RecurringInvoices.SetStatus(C(h), id, "active")));
+        ws.MapPost("/recurring-invoices/{id:guid}/stop", async (HttpContext h, Guid id) => J(await RecurringInvoices.SetStatus(C(h), id, "stopped")));
+
         ws.MapGet("/quotes", H(async (HttpContext h) => J(await Quotes.List(C(h)))));
         ws.MapPost("/quotes", async (HttpContext h, QuoteInput b) => J(await Quotes.Create(C(h), b), 201));
         ws.MapGet("/quotes/{id:guid}", async (HttpContext h, Guid id) => J(await Quotes.Get(C(h), id)));
@@ -318,6 +328,7 @@ public static class Api
         ws.MapPost("/opening-items/import", async (HttpContext h, OpeningImportInput b) => R(h, await OpeningItemsImport.Commit(C(h), b, Idem(h))));
         ws.MapPost("/refunds", async (HttpContext h, RefundInput b) => R(h, await Refunds.Refund(C(h), b, Idem(h))));
         ws.MapPost("/refunds/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Refunds.Reverse(C(h), id, b, Idem(h))));
+        ws.MapPost("/purchase-bills/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Purchases.ReverseBill(C(h), id, b, Idem(h))));
         ws.MapPost("/bill-payments", async (HttpContext h, PayBillsInput b) => R(h, await Payables.Pay(C(h), b, Idem(h))));
         ws.MapPost("/bill-payments/{id:guid}/reverse", async (HttpContext h, Guid id, ReverseInput b) => R(h, await Payables.Reverse(C(h), id, b, Idem(h))));
         ws.MapPost("/purchase-bills", async (HttpContext h, BillInput b) => R(h, await Purchases.PostBill(C(h), b, Idem(h))));

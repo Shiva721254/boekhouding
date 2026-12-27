@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `026_quote_email.sql`; the next one is 027 |
+| Latest migration | `029_product.sql`; the next one is 030 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -18,16 +18,15 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #57 (`b100cfc`, 27 December 2026): see the third row, migration 023 |
-| `develop`, not released yet | The browser asks for a new version on every visit (PR #68); package updates (PR #61, #62, #64, #65); quotes: make, change, delete, make final, PDF (migration 024); accept or decline a quote and turn it into a draft invoice (migration 025); send a quote by e-mail (migration 026) |
-| In `main` since PR #57 | The clearer mail login error (PR #50, migration 023); the QR code for two-step login, reset and invitation links while logged in, erasure of unused customers and suppliers, and monthly Dependabot updates (PR #51); the creditors report (PR #53); deleting a draft invoice (PR #54) |
-| Test site `shivaboekhouding.nl` | `b100cfc`, updated and checked on 27 December 2026 (migration 023). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
+| `main` | Release PR #73 (`2dfb898`, 27 December 2026), migration 026. New since PR #57: quotes (make, change, delete, make final, PDF, accept or decline, turn into a draft invoice, send by e-mail: PR #70, #71, #72); the browser asks for a new version on every visit (PR #68); package updates (PR #61, #62, #64, #65) |
+| `develop`, not released yet | Invoice totals under the right column (PR #75); a stored receipt can be downloaded on the page Inkoop (PR #76); a wrongly booked purchase bill can be reversed and booked again (migration 027); search and filter in the lists of invoices, quotes and purchase bills (PR #79); recurring invoices: an issued invoice can be repeated as a draft every month, quarter or year (PR #80, migration 028); a list of products and services to fill in invoice and quote lines (migration 029) |
+| Test site `shivaboekhouding.nl` | `2dfb898`, updated and checked on 27 December 2026 (migration 026). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
 
 **1. Release of 27 December 2026: done**
 
-Release PR #57 is merged and the test site runs it. Checked there with made-up data: supplier, purchase invoice, creditors report, deleting a draft and an invitation link while logged in. Not tried there: the QR code for two-step login (covered by the browser tests).
+Release PR #73 is merged and the test site runs it. Checked there with made-up data: make a quote, make it final, send it by e-mail through the real mail server, accept it and turn it into a draft invoice. The first release of that day (PR #57) was checked too, except the QR code for two-step login (covered by the browser tests).
 
 **2. Owner actions**
 

@@ -1,25 +1,38 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
-import { api, ApiError, datum, euro, toDecimal, today } from '../api';
+import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
+import ListFilter from '../components/ListFilter.vue';
+import { useListFilter } from '../listFilter';
 
 const suppliers = ref<any[]>([]);
 const bills = ref<any[]>([]);
+const filter = useListFilter('bills', bills, { text: ['supplier_name', 'supplier_reference', 'description'], date: 'bill_date', amount: 'gross' });
 const accounts = ref<any[]>([]);
 const treatments = ref<any[]>([]);
 const costCentres = ref<any[]>([]);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const newSupplier = ref('');
 const f = reactive({ supplierId: '', supplierReference: '', billDate: today(), dueDate: today(), description: '', expenseAccountCode: '4500', vatCode: 'NL_HIGH_21', net: '', vat: '', documentId: '', costCentre: '' });
+const fileKey = ref(0); // a new key empties the file field, so the next bill does not seem to have this receipt
 const open = ref<any>(null);
 const reason = ref('');
 const statusClass = (st: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels betaald': 'warn', openstaand: 'warn' } as any)[st] ?? '';
-async function toggle(b: any) { open.value = open.value?.id === b.id ? null : await api('GET', `/purchase-bills/${b.id}`); }
+async function toggle(b: any) { reason.value = ''; open.value = open.value?.id === b.id ? null : await api('GET', `/purchase-bills/${b.id}`); }
 async function reversePayment(p: any) {
   if (reason.value.trim().length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
   try {
     await api('POST', `/bill-payments/${p.id}/reverse`, { reason: reason.value.trim() }, { idempotent: true });
     msg.value = { kind: 'ok', text: 'Betaling teruggedraaid.' }; reason.value = '';
     const id = open.value.id; await load(); open.value = await api('GET', `/purchase-bills/${id}`);
+  } catch (e) { fail(e); }
+}
+const canReverse = (b: any) => b.kind === 'bill' && !b.reversed_at && b.payments.every((p: any) => p.reversed_at);
+async function reverseBill(b: any) {
+  if (reason.value.trim().length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
+  try {
+    await api('POST', `/purchase-bills/${b.id}/reverse`, { reason: reason.value.trim() }, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Inkoopfactuur ${b.supplier_reference} teruggedraaid. Je kunt hetzelfde nummer nu opnieuw boeken.` }; reason.value = '';
+    await load(); open.value = await api('GET', `/purchase-bills/${b.id}`);
   } catch (e) { fail(e); }
 }
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
@@ -53,6 +66,8 @@ async function save() {
     await api('POST', '/purchase-bills', body, { idempotent: true });
     msg.value = { kind: 'ok', text: 'Inkoopfactuur geboekt.' };
     Object.assign(f, { supplierReference: '', description: '', net: '', vat: '', documentId: '' });
+    fileKey.value++;
+    filter.clear(); // the new bill must be visible
     await load();
   } catch (e) { fail(e); }
 }
@@ -75,29 +90,33 @@ async function save() {
       <div class="field"><label for="vc">Btw</label><select id="vc" v-model="f.vatCode"><option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}</option></select></div></div>
     <div class="row"><div class="field"><label for="net">Bedrag excl. btw</label><input id="net" v-model="f.net" inputmode="decimal" required /></div>
       <div class="field"><label for="vat">Btw volgens bon (optioneel)</label><input id="vat" v-model="f.vat" inputmode="decimal" /><div class="hint">Leeg laten om te berekenen.</div></div></div>
-    <div class="field"><label for="file">Bon of factuur (PDF, PNG of JPEG, max. 10 MB)</label><input id="file" type="file" accept="application/pdf,image/png,image/jpeg" capture="environment" @change="upload" /></div>
+    <div class="field"><label for="file">Bon of factuur (PDF, PNG of JPEG, max. 10 MB)</label><input id="file" :key="fileKey" type="file" accept="application/pdf,image/png,image/jpeg" capture="environment" @change="upload" /></div>
     <button type="submit">Boeken</button>
   </form>
-  <div class="card table-wrap"><table>
+  <div class="card table-wrap"><ListFilter :filter="filter" hint="Leverancier, nummer, omschrijving of bedrag" /><table>
     <thead><tr><th>Datum</th><th>Leverancier</th><th>Nummer</th><th>Omschrijving</th><th>Kostenplaats</th><th class="num">Totaal</th><th class="num">Open</th><th>Status</th><th>Bon</th><th></th></tr></thead>
     <tbody>
-      <template v-for="b in bills" :key="b.id">
+      <template v-for="b in filter.shown" :key="b.id">
         <tr><td>{{ datum(b.bill_date) }}</td><td>{{ b.supplier_name }}</td><td>{{ b.supplier_reference }}</td><td>{{ b.description }}</td><td>{{ b.cost_centre }}</td>
           <td class="num">{{ euro(b.gross) }}</td><td class="num" :data-testid="`bill-outstanding-${b.supplier_reference}`">{{ euro(b.outstanding) }}</td>
           <td><span :class="['badge', statusClass(b.display_status)]" :data-testid="`bill-status-${b.supplier_reference}`">{{ b.display_status }}</span></td>
-          <td>{{ b.document_id ? 'ja' : '' }}</td>
+          <td><a v-if="b.document_id" :href="`/api/v1/workspaces/${session.workspaceId}/documents/${b.document_id}`" :aria-label="`Bon van ${b.supplier_reference} downloaden`">Downloaden</a></td>
           <td><button class="secondary" :aria-expanded="open?.id === b.id" @click="toggle(b)">Betalingen</button></td></tr>
         <tr v-if="open?.id === b.id"><td colspan="10">
-          <p v-if="!open.payments.length" class="muted">Nog geen betalingen. Koppel een uitgaande banktransactie via Bank.</p>
-          <template v-else>
-            <div class="field"><label for="bp-reason">Reden voor terugdraaien</label><input id="bp-reason" v-model="reason" /></div>
-            <table><thead><tr><th>Bankdatum</th><th>Omschrijving</th><th class="num">Bedrag</th><th>Status</th><th></th></tr></thead>
+          <p v-if="open.reversed_at" class="muted">Deze inkoopfactuur is teruggedraaid: {{ open.reversal_reason }}</p>
+          <p v-else-if="!open.payments.length" class="muted">Nog geen betalingen. Koppel een uitgaande banktransactie via Bank.</p>
+          <div v-if="canReverse(open) || open.payments.some((p: any) => !p.reversed_at)" class="field"><label for="bp-reason">Reden voor terugdraaien</label><input id="bp-reason" v-model="reason" /></div>
+          <table v-if="open.payments.length"><thead><tr><th>Bankdatum</th><th>Omschrijving</th><th class="num">Bedrag</th><th>Status</th><th></th></tr></thead>
               <tbody><tr v-for="p in open.payments" :key="p.id"><td>{{ datum(p.booking_date) }}</td><td>{{ p.bank_description }}</td><td class="num">{{ euro(p.amount) }}</td>
                 <td>{{ p.reversed_at ? `teruggedraaid: ${p.reversal_reason}` : 'betaald' }}</td>
                 <td><button v-if="!p.reversed_at" class="danger" @click="reversePayment(p)">Terugdraaien</button></td></tr></tbody></table>
+          <template v-if="canReverse(open)">
+            <p class="hint">Verkeerd geboekt? Draai de inkoopfactuur terug en boek die daarna opnieuw. De boeking en de btw worden op de factuurdatum tegengeboekt.</p>
+            <button class="danger" @click="reverseBill(open)">Inkoopfactuur terugdraaien</button>
           </template>
         </td></tr>
       </template>
-      <tr v-if="!bills.length"><td colspan="10" class="muted">Nog geen inkoopfacturen.</td></tr></tbody>
+      <tr v-if="!bills.length"><td colspan="10" class="muted">Nog geen inkoopfacturen.</td></tr>
+      <tr v-else-if="!filter.shown.length"><td colspan="10" class="muted">Geen inkoopfacturen gevonden met dit filter.</td></tr></tbody>
   </table></div>
 </template>

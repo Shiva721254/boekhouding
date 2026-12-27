@@ -9,6 +9,7 @@ import Bank from './views/Bank.vue';
 import Purchases from './views/Purchases.vue';
 import Reports from './views/Reports.vue';
 import Settings from './views/Settings.vue';
+import Products from './views/Products.vue';
 import Parties from './views/Parties.vue';
 import Opening from './views/Opening.vue';
 import Security from './views/Security.vue';
@@ -25,6 +26,7 @@ const pages: Record<string, { title: string; comp: any }> = {
   offertes: { title: 'Offertes', comp: Quotes },
   bank: { title: 'Bank', comp: Bank },
   inkoop: { title: 'Inkoop', comp: Purchases },
+  producten: { title: 'Producten', comp: Products },
   relaties: { title: 'Relaties', comp: Parties },
   rapporten: { title: 'Rapporten', comp: Reports },
   beginbalans: { title: 'Beginbalans', comp: Opening },
