@@ -6,7 +6,7 @@ RUN npm ci --ignore-scripts
 COPY web web
 RUN npm run build:web
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS api
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS api
 WORKDIR /src
 COPY src/Boekhouding.Api/Boekhouding.Api.csproj src/Boekhouding.Api/
 RUN dotnet restore src/Boekhouding.Api/Boekhouding.Api.csproj
