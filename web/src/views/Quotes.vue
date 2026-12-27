@@ -6,9 +6,12 @@ let nextMsg: { kind: string; text: string } | null = null;
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import { mailStatus, pending } from '../mail';
+import ListFilter from '../components/ListFilter.vue';
+import { useListFilter } from '../listFilter';
 
 const props = defineProps<{ route: string }>();
 const list = ref<any[]>([]);
+const filter = useListFilter('quotes', list, { text: ['number', 'customer_name'], date: 'quote_date', amount: 'gross_total' });
 const customers = ref<any[]>([]);
 const treatments = ref<any[]>([]);
 const costCentres = ref<any[]>([]);
@@ -207,12 +210,13 @@ const toInvoice = () => act(async () => {
 
   <template v-if="!detail && !formOpen">
     <div v-if="canPost" class="row" style="margin-bottom: 12px"><button class="shrink" @click="startNew">Nieuwe offerte</button></div>
-    <div class="card table-wrap"><table>
+    <div class="card table-wrap"><ListFilter :filter="filter" hint="Nummer, klant of bedrag" /><table>
       <thead><tr><th>Nummer</th><th>Klant</th><th>Datum</th><th>Geldig tot en met</th><th class="num">Totaal</th><th>Status</th></tr></thead>
       <tbody>
-        <tr v-for="q in list" :key="q.id"><td><a :href="`#offertes/${q.id}`">{{ q.number ?? 'concept' }}</a></td><td>{{ q.customer_name }}</td><td>{{ datum(q.quote_date) }}</td><td>{{ datum(q.valid_until) }}</td>
+        <tr v-for="q in filter.shown" :key="q.id"><td><a :href="`#offertes/${q.id}`">{{ q.number ?? 'concept' }}</a></td><td>{{ q.customer_name }}</td><td>{{ datum(q.quote_date) }}</td><td>{{ datum(q.valid_until) }}</td>
           <td class="num">{{ euro(q.gross_total) }}</td><td><span :class="['badge', statusClass(q.display_status)]">{{ q.display_status }}</span></td></tr>
         <tr v-if="!list.length"><td colspan="6" class="muted">Nog geen offertes.</td></tr>
+        <tr v-else-if="!filter.shown.length"><td colspan="6" class="muted">Geen offertes gevonden met dit filter.</td></tr>
       </tbody>
     </table></div>
   </template>
