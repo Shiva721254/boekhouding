@@ -1,0 +1,41 @@
+import { expect, test } from '@playwright/test';
+
+test('business asset: buy it, book the depreciation, take it back', async ({ page }) => {
+  const year = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam', year: 'numeric' }).format(new Date()));
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord', { exact: true }).fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Inkoop' }).click();
+  await page.getByLabel('Of nieuwe leverancier').fill('Computerwinkel Test');
+  await page.getByRole('button', { name: 'Toevoegen', exact: true }).click();
+  await expect(page.getByLabel('Leverancier', { exact: true })).not.toHaveValue('');
+  await page.getByLabel('Factuurnummer leverancier').fill('LAPTOP-1');
+  await page.getByLabel('Factuurdatum').fill(`${year}-07-01`);
+  await page.getByLabel('Vervaldatum').fill(`${year}-07-31`);
+  await page.getByLabel('Omschrijving').fill('Laptop');
+  await page.getByLabel('Bedrag excl. btw').fill('1500,00');
+  await expect(page.getByText('Kost het € 450 of meer')).toBeVisible();
+  await page.getByLabel('Dit is een bedrijfsmiddel waarop ik afschrijf').check();
+  await expect(page.getByLabel('Kostenrekening')).toHaveCount(0);
+  await page.locator('form.card').screenshot({ path: '/tmp/asset-form.png' });
+  await page.getByLabel('Aantal jaren in gebruik').fill('4');
+  await page.getByRole('button', { name: 'Boeken', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('hoogstens 20%');
+  await page.getByLabel('Aantal jaren in gebruik').fill('5');
+  await page.getByRole('button', { name: 'Boeken', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Inkoopfactuur geboekt');
+
+  await page.getByRole('link', { name: 'Bedrijfsmiddelen' }).click();
+  await expect(page.getByTestId('next-depreciation')).toContainText('150,00');
+  await page.getByRole('button', { name: `Afschrijving ${year} boeken` }).click();
+  await expect(page.getByRole('status')).toContainText('150,00');
+  const row = page.getByRole('row', { name: /Laptop/ });
+  await expect(row).toContainText('1.350,00');
+  await page.getByRole('button', { name: 'Laptop wijzigen' }).click();
+  await page.screenshot({ path: '/tmp/assets.png' });
+  await page.getByLabel('Reden voor terugdraaien').fill('Test');
+  await page.getByRole('button', { name: `Afschrijving ${year} terugdraaien` }).click();
+  await expect(page.getByRole('status')).toContainText('teruggedraaid');
+  await expect(page.getByText('Er is nu niets af te schrijven.')).toHaveCount(0);
+});

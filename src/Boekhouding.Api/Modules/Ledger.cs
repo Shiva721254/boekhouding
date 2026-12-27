@@ -15,6 +15,8 @@ public static class Ledger
     /// <summary>Dutch default chart (subset). RGS mapping is open decision D-COA-1.</summary>
     public static readonly (string Code, string Name, string Type, string? Role)[] DefaultChart =
     [
+        ("0200", "Bedrijfsmiddelen (aanschafwaarde)", "asset", "fixed_assets"),
+        ("0290", "Afschrijving bedrijfsmiddelen", "asset", "accumulated_depreciation"),
         ("0500", "Eigen vermogen", "equity", "equity"),
         ("0510", "Privéstortingen en -opnamen", "equity", null),
         ("0900", "Resultaat lopend boekjaar (afsluiting)", "equity", "retained_earnings"),
@@ -30,6 +32,7 @@ public static class Ledger
         ("4500", "Kantoorkosten", "expense", null),
         ("4600", "Reis- en verblijfkosten", "expense", null),
         ("4700", "Software en abonnementen", "expense", null),
+        ("4800", "Afschrijvingskosten", "expense", "depreciation"),
         ("4900", "Algemene kosten", "expense", null),
         ("4990", "Afrondingsverschillen btw", "expense", "vat_rounding"),
         ("8000", "Omzet dienstverlening", "revenue", "revenue_services"),

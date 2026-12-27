@@ -43,6 +43,10 @@ The rules come from the published pages of the Belastingdienst, because the book
 
 A purchase bill can now be a service or goods from another EU country (box 4b), a service from outside the EU (4a) or reverse-charged in the Netherlands (2a). The supplier is owed the net amount; the VAT is booked as due and as deductible at once, so nothing is paid on balance. The landcode of the supplier must fit the choice. Not covered: goods from outside the EU (customs), foreign VAT charged by the supplier, other rates, Northern Ireland, and businesses that may not deduct all VAT. Migration `032_bill_supply_date.sql`, fixture `purchases-abroad.expected.json`.
 
+## Business assets and depreciation (27 December 2026)
+
+Tick *Dit is een bedrijfsmiddel* when booking a bill at *Inkoop*. The cost goes to 0200 instead of a cost account. *Bedrijfsmiddelen* books the depreciation of a year for all assets at once, in order of years; closing a year is refused while its depreciation is missing. Yearly amounts are differences of rounded totals, so they always add up to cost minus residual value. A sold or broken asset leaves the books and its book value becomes a cost. The bill is kept 7 years after the last entry on the asset. Migration 036. Fixture: `tests/fixtures/depreciation.expected.json`.
+
 ## Result of a closed year to equity (27 December 2026)
 
 *Periodes en logboek → Jaarafsluiting* offers this for a closed year, for a sole trader only. On 1 January of the next year, 0900 and 0510 go to zero against 0500, so the balance sheet of 31 December still shows them apart. Reopening the year takes the entry back. It uses the balances up to 31 December, so earlier years that were never moved go along. Migration 035. Fixture: `tests/fixtures/result-to-equity.expected.json`.
