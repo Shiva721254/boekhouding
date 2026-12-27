@@ -155,6 +155,61 @@ public static class Quotes
         });
     }
 
+    /// <summary>Locks a quote the customer has received and checks that it is the version the user saw.</summary>
+    static async Task<dynamic> LockSent(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid id, int expectedVersion)
+    {
+        var q = await c.QuerySingleOrDefaultAsync("select * from quote where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id }, tx)
+            ?? throw AppError.NotFound("Offerte niet gevonden");
+        if ((string)q.status == "draft") throw AppError.Conflict("QUOTE_NOT_FINAL", "Maak de offerte eerst definitief.");
+        if (q.invoice_id is not null) throw AppError.Conflict("QUOTE_INVOICED", "Van deze offerte is al een factuur gemaakt.", new { invoiceId = (Guid)q.invoice_id });
+        if ((int)q.version != expectedVersion) throw AppError.Conflict("STALE_VERSION", "De offerte is intussen gewijzigd. Vernieuw de pagina.", new { currentVersion = (int)q.version });
+        return q;
+    }
+
+    /// <summary>Records the customer's answer. It can be corrected as long as there is no invoice. An expired quote may still be accepted.</summary>
+    public static async Task<object> Decide(Ctx ctx, Guid id, int expectedVersion, bool accepted)
+    {
+        ctx.Require(Permission.Post);
+        return await Ledger.Command(ctx, async (c, tx) =>
+        {
+            var q = await LockSent(c, tx, ctx, id, expectedVersion);
+            var status = accepted ? "accepted" : "declined";
+            await c.ExecuteAsync("update quote set status=@status, decided_at=now(), decided_by=@actor, version=version+1 where workspace_id=@ws and id=@id",
+                new { ws = ctx.WorkspaceId, id, status, actor = ctx.UserId }, tx);
+            await ctx.Audit(c, tx, $"quote.{status}", "quote", id, new { number = (string)q.number });
+            return (object)new { id, status, version = expectedVersion + 1 };
+        });
+    }
+
+    /// <summary>
+    /// Makes one draft invoice, dated today, from an accepted quote. Nothing is booked until the user issues that invoice.
+    /// If the draft is deleted, the quote can be invoiced again (migration 025).
+    /// </summary>
+    public static Task<Recorded> ToInvoice(Ctx ctx, Guid id, int expectedVersion, string? idemKey)
+    {
+        ctx.Require(Permission.Post);
+        return Idempotency.Run(ctx, idemKey, "quote.invoice", new { id, expectedVersion }, async (c, tx) =>
+        {
+            var q = await LockSent(c, tx, ctx, id, expectedVersion);
+            if ((string)q.status != "accepted") throw AppError.Conflict("QUOTE_NOT_ACCEPTED", "Leg eerst vast dat de klant de offerte heeft geaccepteerd.");
+            Guid customer = q.customer_id;
+            await RequireCustomer(c, tx, ctx, customer);
+            var terms = await c.QuerySingleAsync<int>("select payment_terms_days from party where workspace_id=@ws and id=@customer", new { ws = ctx.WorkspaceId, customer }, tx);
+            var series = await c.QuerySingleAsync<Guid>("select id from number_series where workspace_id=@ws and kind='sales' order by prefix limit 1", new { ws = ctx.WorkspaceId }, tx);
+            var lines = (await c.QueryAsync(
+                """
+                select l.description, l.quantity, l.unit_price, l.vat_code, l.cost_centre_id, cc.is_active as cost_centre_active
+                  from quote_line l left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
+                 where l.workspace_id=@ws and l.quote_id=@id order by l.line_no
+                """, new { ws = ctx.WorkspaceId, id }, tx)).ToList();
+            var today = Sales.Today();
+            var (invoiceId, _, k) = await Sales.InsertDraft(c, tx, ctx, customer, series, (today, today, Sales.DueDate(today, terms)), lines);
+            await c.ExecuteAsync("update quote set invoice_id=@invoiceId, version=version+1 where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id, invoiceId }, tx);
+            await ctx.Audit(c, tx, "quote.invoiced", "quote", id, new { number = (string)q.number, invoiceId, gross = Money.Str(k.Gross) });
+            return (201, new { invoiceId });
+        });
+    }
+
     public static byte[] RenderPdf(JsonElement s, DateTimeOffset finalizedAt, PdfImage? logo = null)
     {
         var pdf = new SimplePdf { Title = $"Offerte {Sales.G(s, "number")}", Created = finalizedAt, Logo = logo };
@@ -178,14 +233,18 @@ public static class Quotes
         return ($"{(string)q.number}.pdf", RenderPdf(snap.RootElement, at, await Sales.SnapshotLogo(c, ctx, snap.RootElement)));
     }
 
-    static string DisplayStatus(IDictionary<string, object?> r) =>
-        (string)r["status"]! == "draft" ? "concept" : string.CompareOrdinal(Rows.Date(r["valid_until"]), Sales.Today()) < 0 ? "verlopen" : "definitief";
+    static string DisplayStatus(IDictionary<string, object?> r) => (string)r["status"]! switch
+    {
+        "draft" => "concept", "accepted" => "geaccepteerd", "declined" => "afgewezen",
+        _ => string.CompareOrdinal(Rows.Date(r["valid_until"]), Sales.Today()) < 0 ? "verlopen" : "definitief",
+    };
 
     /// <summary>A final quote shows the name it was made for, also after the customer record changed.</summary>
     const string SelectSql = """
-        select q.id, q.status, q.version, q.customer_id, q.number, q.quote_date, q.valid_until, q.net_total, q.vat_total, q.gross_total, q.finalized_at,
+        select q.id, q.status, q.version, q.customer_id, q.number, q.quote_date, q.valid_until, q.net_total, q.vat_total, q.gross_total, q.finalized_at, q.decided_at, q.invoice_id, i.number as invoice_number,
                coalesce(q.snapshot->'customer'->>'name', p.name) as customer_name
-          from quote q join party p on p.workspace_id=q.workspace_id and p.id=q.customer_id where q.workspace_id=@ws
+          from quote q join party p on p.workspace_id=q.workspace_id and p.id=q.customer_id
+          left join sales_invoice i on i.workspace_id=q.workspace_id and i.id=q.invoice_id where q.workspace_id=@ws
         """;
 
     public static async Task<object> List(Ctx ctx)

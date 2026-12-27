@@ -221,6 +221,29 @@ public static class Sales
         });
     }
 
+    internal static string DueDate(string invoiceDate, int termsDays) => DateOnly.ParseExact(invoiceDate, "yyyy-MM-dd").AddDays(termsDays).ToString("yyyy-MM-dd");
+
+    /// <summary>
+    /// A new draft from lines that already exist, of an invoice or a quote (description, quantity, unit_price, vat_code,
+    /// cost_centre_id, cost_centre_active). A cost centre that is no longer active becomes the default one.
+    /// </summary>
+    internal static async Task<(Guid Id, int Version, InvoiceCalc Calc)> InsertDraft(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid customerId, Guid seriesId,
+        (string Invoice, string Supply, string Due) dates, List<dynamic> source)
+    {
+        var lines = source.Select(l => new LineInput((string)l.description, (decimal)l.quantity, (decimal)l.unit_price, (string)l.vat_code)).ToList();
+        var defCc = await CostCentres.Default(c, tx, ctx.WorkspaceId);
+        var costCentres = source.Select(l => l.cost_centre_id is Guid ccId && l.cost_centre_active is true ? (Guid?)ccId : defCc).ToList();
+        var k = Calc(lines, Vat.ParseMethod(await c.QuerySingleAsync<string>("select vat_rounding from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx)));
+        var row = await c.QuerySingleAsync(
+            """
+            insert into sales_invoice (workspace_id, customer_id, series_id, invoice_date, supply_date, due_date, net_total, vat_total, gross_total)
+            values (@ws,@customerId,@seriesId,@inv::date,@sup::date,@due::date,@net,@vat,@gross) returning id, version
+            """,
+            new { ws = ctx.WorkspaceId, customerId, seriesId, inv = dates.Invoice, sup = dates.Supply, due = dates.Due, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
+        await WriteLines(c, tx, ctx, (Guid)row.id, k, costCentres);
+        return ((Guid)row.id, (int)row.version, k);
+    }
+
     /// <summary>
     /// Copies an earlier invoice (draft or issued) into a brand-new draft with fresh dates and no invoice number.
     /// Frozen/issued metadata is never copied; inactive cost centres fall back to the workspace default.
@@ -263,24 +286,10 @@ public static class Sales
             if (srcLines.Count == 0)
                 throw AppError.Invalid("De bronfactuur heeft geen regels.");
 
-            var lines = srcLines.Select(l => new LineInput((string)l.description, (decimal)l.quantity, (decimal)l.unit_price, (string)l.vat_code)).ToList();
-            var defCc = await CostCentres.Default(c, tx, ctx.WorkspaceId);
-            var costCentres = srcLines.Select(l => l.cost_centre_id is Guid ccId && l.cost_centre_active is true ? (Guid?)ccId : defCc).ToList();
-
-            var method = Vat.ParseMethod(await c.QuerySingleAsync<string>("select vat_rounding from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx));
-            var k = Calc(lines, method);
-            var due = dueDate ?? DateOnly.ParseExact(invoiceDate, "yyyy-MM-dd").AddDays((int)cust.payment_terms_days).ToString("yyyy-MM-dd");
-
-            var row = await c.QuerySingleAsync(
-                """
-                insert into sales_invoice (workspace_id, customer_id, series_id, invoice_date, supply_date, due_date, net_total, vat_total, gross_total)
-                values (@ws,@cust,@series,@inv::date,@sup::date,@due::date,@net,@vat,@gross) returning id, version
-                """,
-                new { ws = ctx.WorkspaceId, cust = (Guid)src.customer_id, series = (Guid)src.series_id, inv = invoiceDate, sup = supplyDate, due, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
-            Guid newId = row.id;
-            await WriteLines(c, tx, ctx, newId, k, costCentres);
+            var due = dueDate ?? DueDate(invoiceDate, (int)cust.payment_terms_days);
+            var (newId, version, k) = await InsertDraft(c, tx, ctx, (Guid)src.customer_id, (Guid)src.series_id, (invoiceDate, supplyDate, due), srcLines);
             await ctx.Audit(c, tx, "invoice.draft_copied", "sales_invoice", newId, new { sourceInvoiceId = id, sourceNumber = (string?)src.number, gross = Money.Str(k.Gross) });
-            return (201, (object)new { id = newId, version = (int)row.version, copiedFromId = id, totals = new { net = k.Net, vat = k.Vat, gross = k.Gross } });
+            return (201, (object)new { id = newId, version, copiedFromId = id, totals = new { net = k.Net, vat = k.Vat, gross = k.Gross } });
         });
     }
 
@@ -676,6 +685,7 @@ public static class Sales
         }
         d["emails"] = Rows.Many(await c.QueryAsync(
             "select id, kind, amount_due, recipient, status, failure, attempts, requested_at, finished_at from invoice_email where workspace_id=@ws and invoice_id=@id order by requested_at", new { ws = ctx.WorkspaceId, id }));
+        d["quote"] = await c.QuerySingleOrDefaultAsync("select id, number from quote where workspace_id=@ws and invoice_id=@id", new { ws = ctx.WorkspaceId, id }) is { } quote ? Rows.One(quote) : null;
         d["refunds"] = Rows.Many(await c.QueryAsync(
             """
             select r.id, r.amount, r.created_at, r.reversed_at, r.reversal_reason, r.journal_entry_id, r.reversal_entry_id, b.booking_date, b.description as bank_description

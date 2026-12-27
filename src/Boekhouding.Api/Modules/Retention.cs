@@ -246,7 +246,13 @@ public static class Retention
             new { ws, years = DefaultYears, year = today.Year }, tx);
 
         // Quotes, final or not, from more than 7 years ago. Nothing is booked on a quote, so it is deleted as a whole.
-        var quotes = (await c.QueryAsync<Guid>("delete from quote where workspace_id=@ws and extract(year from quote_date)::int + @years < @year returning id",
+        // A quote that became an invoice stays as long as that invoice: it shows what was agreed.
+        var quotes = (await c.QueryAsync<Guid>(
+            """
+            delete from quote q where q.workspace_id=@ws and extract(year from q.quote_date)::int + @years < @year
+               and not exists (select 1 from sales_invoice i where i.workspace_id=@ws and i.id=q.invoice_id and i.erased_at is null)
+            returning id
+            """,
             new { ws, years = DefaultYears, year = today.Year }, tx)).ToArray();
         await EraseAudit(c, tx, ws, quotes);
 

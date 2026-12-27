@@ -195,6 +195,7 @@ async function credit(all: boolean) {
     <div v-if="detail.erased_at" class="alert warn" data-testid="invoice-erased">De bewaartermijn van deze factuur is verstreken. De inhoud, de klantgegevens en de PDF zijn verwijderd; de bedragen staan nog in de boekhouding.</div>
     <p><span :class="['badge', statusClass(detail.display_status)]" data-testid="invoice-status">{{ detail.display_status }}</span>
       Factuurdatum {{ datum(detail.invoice_date) }} · leverdatum {{ datum(detail.supply_date) }} · vervaldatum {{ datum(detail.due_date) }}</p>
+    <p v-if="detail.quote" data-testid="from-quote">Gemaakt van offerte <a :href="`#offertes/${detail.quote.id}`">{{ detail.quote.number }}</a>.</p>
     <div v-if="detail.deadline && detail.deadline.state !== 'ok' && detail.deadline.state !== 'on_time'"
       :class="['alert', detail.deadline.state === 'soon' ? 'warn' : 'error']" data-testid="deadline-warning">
       <template v-if="detail.status === 'draft' && detail.deadline.state === 'soon'">

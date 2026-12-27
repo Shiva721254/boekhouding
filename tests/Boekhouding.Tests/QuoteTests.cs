@@ -97,6 +97,92 @@ public class QuoteTests : IAsyncLifetime
         Assert.Equal(404, (await c.Get($"/quotes/{draft}")).Code);
     }
 
+    static Task<Res> Do(Client c, string id, string action, int version) => c.Send(HttpMethod.Post, $"/quotes/{id}/{action}", new { }, Match(version));
+
+    [Fact]
+    public async Task An_accepted_quote_becomes_one_draft_invoice()
+    {
+        var c = await Client.NewOwner(f, "quoteinv");
+        var customer = await c.Customer();
+        const string trial = "/reports/trial-balance?from=2026-01-01&to=2030-12-31";
+        var before = (await c.Get(trial)).Body!.ToJsonString();
+        var id = await New(c, customer);
+        Assert.Equal("QUOTE_NOT_FINAL", (await Do(c, id, "accept", 1)).S("code"));
+        await Finalize(c, id);
+        Assert.Equal("QUOTE_NOT_ACCEPTED", (await Do(c, id, "invoice", 2)).S("code"));
+        // Declined by mistake: the answer can be corrected.
+        Assert.Equal(200, (await Do(c, id, "decline", 2)).Code);
+        Assert.Equal("afgewezen", (await c.Get($"/quotes/{id}")).S("display_status"));
+        Assert.Equal("QUOTE_NOT_ACCEPTED", (await Do(c, id, "invoice", 3)).S("code"));
+        Assert.Equal("STALE_VERSION", (await Do(c, id, "accept", 2)).S("code"));
+        Assert.Equal(200, (await Do(c, id, "accept", 3)).Code);
+        Assert.Equal("geaccepteerd", (await c.Get($"/quotes/{id}")).S("display_status"));
+
+        var headers = Match(4);
+        var first = await c.Send(HttpMethod.Post, $"/quotes/{id}/invoice", new { }, headers);
+        Assert.True(first.Code == 201, first.Body?.ToJsonString());
+        var invoice = first.S("invoiceId");
+        Assert.Equal(invoice, (await c.Send(HttpMethod.Post, $"/quotes/{id}/invoice", new { }, headers)).S("invoiceId"));
+        Assert.Equal("QUOTE_INVOICED", (await Do(c, id, "invoice", 5)).S("code"));
+        Assert.Equal("QUOTE_INVOICED", (await Do(c, id, "decline", 5)).S("code"));
+
+        var draft = await c.Get($"/sales-invoices/{invoice}");
+        Assert.Equal(("draft", Sales.Today()), (draft.S("status"), draft.S("invoice_date")));
+        Assert.Equal(DateOnly.Parse(Sales.Today()).AddDays(X["invoice"]!["paymentTermsDays"]!.GetValue<int>()).ToString("yyyy-MM-dd"), draft.S("due_date"));
+        foreach (var t in new[] { "net", "vat", "gross" }) Assert.Equal(X["totals"]![t]!.GetValue<string>(), draft.S($"{t}_total"));
+        Assert.Equal(["Website bouwen", "Handboek"], draft.Body!["lines"]!.AsArray().Select(l => l!["description"]!.GetValue<string>()));
+        Assert.Equal(X["numbers"]![0]!.GetValue<string>(), draft.Body!["quote"]!["number"]!.GetValue<string>());
+        Assert.Equal(before, (await c.Get(trial)).Body!.ToJsonString());
+
+        // The link cannot be removed while the draft exists; deleting the draft frees the quote.
+        await using (var cn = await admin.OpenAsync())
+            Assert.Equal("P0001", (await Assert.ThrowsAsync<PostgresException>(() => cn.ExecuteAsync("update quote set invoice_id=null"))).SqlState);
+        Assert.Equal(200, (await c.Send(HttpMethod.Delete, $"/sales-invoices/{invoice}", headers: Match(1))).Code);
+        Assert.Null((await c.Get($"/quotes/{id}")).Body!["invoice_id"]);
+        var second = (await Do(c, id, "invoice", 5)).S("invoiceId");
+        Assert.Equal(200, (await c.Post($"/sales-invoices/{second}/issue")).Code);
+        Assert.EndsWith("0001", (await c.Get($"/quotes/{id}")).S("invoice_number"));
+        Assert.NotEqual(before, (await c.Get(trial)).Body!.ToJsonString());
+    }
+
+    [Fact]
+    public async Task Two_users_cannot_make_two_invoices_from_one_quote()
+    {
+        var c = await Client.NewOwner(f, "quoterace");
+        var id = await New(c, await c.Customer());
+        await Finalize(c, id);
+        await Do(c, id, "accept", 2);
+        var codes = (await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => Do(c, id, "invoice", 3)))).Select(r => r.Code).Order();
+        Assert.Equal([201, 409, 409, 409, 409], codes);
+        Assert.Single((await c.Get("/sales-invoices")).Body!.AsArray());
+    }
+
+    [Fact]
+    public async Task Retention_keeps_a_quote_as_long_as_its_invoice()
+    {
+        var c = await Client.NewOwner(f, "quotekeep");
+        var id = await New(c, await c.Customer());
+        await Finalize(c, id);
+        await Do(c, id, "accept", 2);
+        var invoice = (await Do(c, id, "invoice", 3)).S("invoiceId");
+        Assert.Equal(200, (await c.Post($"/sales-invoices/{invoice}/issue")).Code);
+        var year = DateOnly.Parse(Sales.Today()).Year;
+        async Task<int> After(int y)
+        {
+            await Jobs.RunOnce(TestDb.Open(), Jobs.Retention, new JobOptions(), default, new DateOnly(y, 1, 1));
+            await using var cn = await admin.OpenAsync();
+            return await cn.ExecuteScalarAsync<int>("select count(*)::int from quote");
+        }
+        // Pretend the quote is from 2016, so only the invoice keeps it.
+        await using (var cn = await admin.OpenAsync())
+            await cn.ExecuteAsync("alter table quote disable trigger user; update quote set quote_date='2016-01-01'; alter table quote enable trigger user");
+        // It is not paid and its year is not closed, so the job may never erase the invoice itself.
+        Assert.Equal(1, await After(year + 8));
+        await using (var cn = await admin.OpenAsync())
+            await cn.ExecuteAsync("alter table sales_invoice disable trigger user; update sales_invoice set erased_at=now(); alter table sales_invoice enable trigger user");
+        Assert.Equal(0, await After(year + 8));
+    }
+
     [Fact]
     public async Task Refuses_other_businesses_viewers_and_blocked_vat()
     {
@@ -111,6 +197,11 @@ public class QuoteTests : IAsyncLifetime
         Assert.Equal(200, (await viewer.Get($"/quotes/{id}")).Code);
         Assert.Equal(403, (await viewer.Post("/quotes", Input(customer), false)).Code);
         Assert.Equal(403, (await Finalize(viewer, id)).Code);
+        foreach (var action in new[] { "accept", "decline", "invoice" })
+        {
+            Assert.Equal(403, (await Do(viewer, id, action, 1)).Code);
+            Assert.Equal(404, (await Do(other, id, action, 1)).Code);
+        }
 
         var blocked = Input(customer);
         blocked["lines"] = new[] { new { description = "x", quantity = "1", unitPrice = "1.00", vatCode = "KOR" } };

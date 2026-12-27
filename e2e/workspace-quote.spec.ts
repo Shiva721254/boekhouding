@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('quote: make, change, make final, open the PDF, and delete a draft', async ({ page }) => {
+test('quote: make, change, make final, accept, turn into a draft invoice, and delete a draft', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
   await page.getByLabel('Wachtwoord', { exact: true }).fill('demo-wachtwoord-2026');
@@ -36,7 +36,20 @@ test('quote: make, change, make final, open the PDF, and delete a draft', async 
   expect(pdf.headers()['content-type']).toBe('application/pdf');
   await page.screenshot({ path: test.info().outputPath('offerte.png'), fullPage: true });
 
-  await page.getByRole('link', { name: '← Alle offertes' }).click();
+  await page.getByRole('button', { name: 'Klant heeft geaccepteerd' }).click();
+  await expect(page.getByTestId('quote-status')).toHaveText('geaccepteerd');
+  await page.getByRole('button', { name: 'Conceptfactuur maken' }).click();
+  await expect(page.getByRole('heading', { name: /Factuur \(concept\) – Klant Testbedrijf/ })).toBeVisible();
+  await page.getByTestId('from-quote').getByRole('link').click();
+  await expect(page.getByTestId('quote-invoice')).toContainText('concept');
+  await expect(page.getByRole('button', { name: 'Conceptfactuur maken' })).toHaveCount(0);
+  // Leave the demo data as it was: other tests count invoices.
+  await page.getByTestId('quote-invoice').getByRole('link').click();
+  await page.getByRole('button', { name: 'Concept verwijderen' }).click();
+  await page.getByRole('button', { name: 'Definitief verwijderen' }).click();
+  await expect(page.getByRole('status')).toContainText('Concept is verwijderd.');
+
+  await page.getByRole('link', { name: 'Offertes' }).click();
   await draft('50,00');
   const hash = new URL(page.url()).hash;
   await page.getByRole('button', { name: 'Offerte verwijderen' }).click();

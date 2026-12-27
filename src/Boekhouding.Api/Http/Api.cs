@@ -285,6 +285,9 @@ public static class Api
         ws.MapPut("/quotes/{id:guid}", async (HttpContext h, Guid id, QuoteInput b) => J(await Quotes.Update(C(h), id, ExpectedVersion(h), b)));
         ws.MapDelete("/quotes/{id:guid}", async (HttpContext h, Guid id) => J(await Quotes.Delete(C(h), id, ExpectedVersion(h))));
         ws.MapPost("/quotes/{id:guid}/finalize", async (HttpContext h, Guid id) => R(h, await Quotes.Finalize(C(h), id, ExpectedVersion(h), Idem(h))));
+        ws.MapPost("/quotes/{id:guid}/accept", async (HttpContext h, Guid id) => J(await Quotes.Decide(C(h), id, ExpectedVersion(h), accepted: true)));
+        ws.MapPost("/quotes/{id:guid}/decline", async (HttpContext h, Guid id) => J(await Quotes.Decide(C(h), id, ExpectedVersion(h), accepted: false)));
+        ws.MapPost("/quotes/{id:guid}/invoice", async (HttpContext h, Guid id) => R(h, await Quotes.ToInvoice(C(h), id, ExpectedVersion(h), Idem(h))));
         ws.MapGet("/quotes/{id:guid}/pdf", async (HttpContext h, Guid id) =>
         {
             var d = await Quotes.GetPdf(C(h), id);
