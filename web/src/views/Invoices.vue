@@ -6,9 +6,12 @@ let nextMsg: { kind: string; text: string } | null = null;
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import { mailStatus, pending } from '../mail';
+import ListFilter from '../components/ListFilter.vue';
+import { useListFilter } from '../listFilter';
 
 const props = defineProps<{ route: string }>();
 const list = ref<any[]>([]);
+const filter = useListFilter('invoices', list, { text: ['number', 'customer_name'], date: 'invoice_date', amount: 'gross_total' });
 const customers = ref<any[]>([]);
 const treatments = ref<any[]>([]);
 const costCentres = ref<any[]>([]);
@@ -335,15 +338,17 @@ async function credit(all: boolean) {
       <button type="submit">Concept opslaan</button>
     </form>
     <div class="card table-wrap">
+      <ListFilter :filter="filter" hint="Nummer, klant of bedrag" />
       <table>
         <thead><tr><th>Nummer</th><th>Klant</th><th>Datum</th><th>Vervalt</th><th class="num">Totaal</th><th class="num">Open</th><th>Status</th></tr></thead>
-        <tbody><tr v-for="i in list" :key="i.id">
+        <tbody><tr v-for="i in filter.shown" :key="i.id">
           <td><a :href="`#facturen/${i.id}`">{{ i.number ?? 'concept' }}</a></td><td>{{ i.customer_name }}</td><td>{{ datum(i.invoice_date) }}</td><td>{{ datum(i.due_date) }}</td>
           <td class="num">{{ euro(i.gross_total) }}</td><td class="num">{{ i.status === 'issued' && i.kind === 'invoice' ? euro(i.outstanding) : '' }}</td>
           <td><span :class="['badge', statusClass(i.display_status)]">{{ i.display_status }}</span>
             <span v-if="i.status === 'draft' && i.deadline?.state === 'late'" class="badge bad" :data-testid="`deadline-badge-${i.id}`"> termijn verstreken</span>
             <span v-else-if="i.status === 'draft' && i.deadline?.state === 'soon'" class="badge warn" :data-testid="`deadline-badge-${i.id}`"> uiterlijk {{ datum(i.deadline.deadline) }}</span></td></tr>
-          <tr v-if="!list.length"><td colspan="7" class="muted">Nog geen facturen.</td></tr></tbody>
+          <tr v-if="!list.length"><td colspan="7" class="muted">Nog geen facturen.</td></tr>
+          <tr v-else-if="!filter.shown.length"><td colspan="7" class="muted">Geen facturen gevonden met dit filter.</td></tr></tbody>
       </table>
     </div>
   </template>

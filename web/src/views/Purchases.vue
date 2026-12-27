@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
+import ListFilter from '../components/ListFilter.vue';
+import { useListFilter } from '../listFilter';
 
 const suppliers = ref<any[]>([]);
 const bills = ref<any[]>([]);
+const filter = useListFilter('bills', bills, { text: ['supplier_name', 'supplier_reference', 'description'], date: 'bill_date', amount: 'gross' });
 const accounts = ref<any[]>([]);
 const treatments = ref<any[]>([]);
 const costCentres = ref<any[]>([]);
@@ -64,6 +67,7 @@ async function save() {
     msg.value = { kind: 'ok', text: 'Inkoopfactuur geboekt.' };
     Object.assign(f, { supplierReference: '', description: '', net: '', vat: '', documentId: '' });
     fileKey.value++;
+    filter.clear(); // the new bill must be visible
     await load();
   } catch (e) { fail(e); }
 }
@@ -89,10 +93,10 @@ async function save() {
     <div class="field"><label for="file">Bon of factuur (PDF, PNG of JPEG, max. 10 MB)</label><input id="file" :key="fileKey" type="file" accept="application/pdf,image/png,image/jpeg" capture="environment" @change="upload" /></div>
     <button type="submit">Boeken</button>
   </form>
-  <div class="card table-wrap"><table>
+  <div class="card table-wrap"><ListFilter :filter="filter" hint="Leverancier, nummer, omschrijving of bedrag" /><table>
     <thead><tr><th>Datum</th><th>Leverancier</th><th>Nummer</th><th>Omschrijving</th><th>Kostenplaats</th><th class="num">Totaal</th><th class="num">Open</th><th>Status</th><th>Bon</th><th></th></tr></thead>
     <tbody>
-      <template v-for="b in bills" :key="b.id">
+      <template v-for="b in filter.shown" :key="b.id">
         <tr><td>{{ datum(b.bill_date) }}</td><td>{{ b.supplier_name }}</td><td>{{ b.supplier_reference }}</td><td>{{ b.description }}</td><td>{{ b.cost_centre }}</td>
           <td class="num">{{ euro(b.gross) }}</td><td class="num" :data-testid="`bill-outstanding-${b.supplier_reference}`">{{ euro(b.outstanding) }}</td>
           <td><span :class="['badge', statusClass(b.display_status)]" :data-testid="`bill-status-${b.supplier_reference}`">{{ b.display_status }}</span></td>
@@ -112,6 +116,7 @@ async function save() {
           </template>
         </td></tr>
       </template>
-      <tr v-if="!bills.length"><td colspan="10" class="muted">Nog geen inkoopfacturen.</td></tr></tbody>
+      <tr v-if="!bills.length"><td colspan="10" class="muted">Nog geen inkoopfacturen.</td></tr>
+      <tr v-else-if="!filter.shown.length"><td colspan="10" class="muted">Geen inkoopfacturen gevonden met dit filter.</td></tr></tbody>
   </table></div>
 </template>
