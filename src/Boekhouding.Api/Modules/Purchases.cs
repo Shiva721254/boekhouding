@@ -8,7 +8,7 @@ namespace Boekhouding.Api.Modules;
 
 public sealed record UploadInput(string? FileName, string? ContentBase64);
 public sealed record BillInput(Guid SupplierId, string? SupplierReference, string? BillDate, string? DueDate, string? Description,
-    string? ExpenseAccountCode, string? VatCode, string? Net, string? Vat, Guid? DocumentId, string? CostCentre = null, string? BookingDate = null);
+    string? ExpenseAccountCode, string? VatCode, string? Net, string? Vat, Guid? DocumentId, string? CostCentre = null, string? BookingDate = null, string? SupplyDate = null);
 
 public static class Purchases
 {
@@ -56,7 +56,10 @@ public static class Purchases
         return ((string)d.file_name, (string)d.mime_type, (byte[])d.content, (string)d.sha256);
     }
 
-    /// <summary>Supplier bill: expense + input VAT against payables. Fully deductible VAT only.</summary>
+    /// <summary>
+    /// Supplier bill: expense + input VAT against payables. Fully deductible VAT only. When the buyer calculates the VAT
+    /// (from abroad, or reverse-charged), the supplier is owed the net amount and the VAT is both due and deductible.
+    /// </summary>
     public static async Task<Recorded> PostBill(Ctx ctx, BillInput b, string? idemKey)
     {
         ctx.Require(Permission.Post);
@@ -64,7 +67,7 @@ public static class Purchases
         if (reference.Length is 0 or > 100 || (b.Description ?? "").Trim().Length == 0) throw AppError.Invalid("Factuurnummer en omschrijving zijn verplicht.");
         if (!Sales.IsDate(b.BillDate) || !Sales.IsDate(b.DueDate)) throw AppError.Invalid("Datums als jjjj-mm-dd.");
         VatTreatment t;
-        try { t = Domain.Vat.RequireEnabled(b.VatCode ?? ""); }
+        try { t = Domain.Vat.RequireForPurchase(b.VatCode ?? ""); }
         catch (VatBlockedException e) { throw AppError.Conflict("VAT_TREATMENT_BLOCKED", e.Message); }
         decimal net, vat;
         try { net = Money.Parse(b.Net); vat = b.Vat is null ? Money.VatOn(net, t.RateBp) : Money.Parse(b.Vat); }
@@ -74,10 +77,19 @@ public static class Purchases
         if (Math.Abs(vat - computed) > 0.01m)
             throw AppError.Invalid($"Het btw-bedrag ({b.Vat}) wijkt af van {t.Label} over {b.Net} ({Money.Str(computed)}). Controleer de bon.");
 
+        var selfAssessed = t.DueRubric is not null;
+        if (selfAssessed && b.Vat is not null) throw AppError.Invalid("Bij deze btw-behandeling rekent de leverancier geen btw. Laat het btw-bedrag leeg; de app berekent het.");
+        if (b.SupplyDate is not null && (!selfAssessed || !Sales.IsDate(b.SupplyDate))) throw AppError.Invalid("Een leverdatum (jjjj-mm-dd) hoort alleen bij inkoop waarover je zelf de btw berekent.");
+        var charged = selfAssessed ? 0 : vat;
+        var taxDate = ForeignPurchase.TaxDate(t, DateOnly.ParseExact(b.BillDate!, "yyyy-MM-dd"), b.SupplyDate is null ? null : DateOnly.ParseExact(b.SupplyDate, "yyyy-MM-dd")).ToString("yyyy-MM-dd");
+
         return await Idempotency.Run(ctx, idemKey, "purchase_bill.post", b, async (c, tx) =>
         {
-            var supName = await c.QuerySingleOrDefaultAsync<string>("select name from party where workspace_id=@ws and id=@id and kind='supplier'", new { ws = ctx.WorkspaceId, id = b.SupplierId }, tx)
+            var supplier = await c.QuerySingleOrDefaultAsync("select name, country from party where workspace_id=@ws and id=@id and kind='supplier'", new { ws = ctx.WorkspaceId, id = b.SupplierId }, tx)
                 ?? throw AppError.NotFound("Leverancier niet gevonden");
+            string supName = supplier.name, country = supplier.country;
+            if (!ForeignPurchase.Fits(t.Region, country))
+                throw AppError.Conflict("SUPPLIER_COUNTRY", $"\"{t.Label}\" past niet bij het land van deze leverancier ({country}). Kies een andere btw-behandeling, of pas de landcode aan bij Relaties.");
             var dup = await c.QuerySingleOrDefaultAsync<Guid?>("select id from purchase_bill where workspace_id=@ws and supplier_id=@s and supplier_reference=@r and reversal_entry_id is null",
                 new { ws = ctx.WorkspaceId, s = b.SupplierId, r = reference }, tx);
             if (dup is not null) throw AppError.Conflict("DUPLICATE_BILL", "Deze leveranciersfactuur (zelfde leverancier en factuurnummer) is al geboekt.", new { billId = dup });
@@ -87,29 +99,32 @@ public static class Purchases
             if (expense.Type != "expense" || expense.SystemRole is not null) throw AppError.Invalid("Kies een kostenrekening.");
             var cc = await CostCentres.ResolveForNewLine(c, tx, ctx.WorkspaceId, b.CostCentre) ?? await CostCentres.Default(c, tx, ctx.WorkspaceId);
             var id = Guid.NewGuid();
-            var gross = net + vat;
+            var gross = net + charged;
             // A bill that turns up after its VAT return was filed is booked later, as a correction of that return.
-            var date = await VatCorrections.BookingDate(c, tx, ctx.WorkspaceId, b.BillDate!, b.BookingDate);
-            var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(date, $"Inkoopfactuur {reference} – {supName}", "purchase_bill", id, $"purchase_bill:{id}",
+            var date = await VatCorrections.BookingDate(c, tx, ctx.WorkspaceId, taxDate, b.BookingDate);
+            List<PostingLine> lines =
             [
                 new PostingLine(expense.Id, net, 0, b.SupplierId, b.Description!.Trim(), cc),
                 new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_input"), vat, 0, null, $"Voorbelasting {t.Label}"),
                 new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "payables"), 0, gross, b.SupplierId, reference),
-            ]));
+            ];
+            if (selfAssessed) lines.Add(new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_output"), 0, vat, null, $"Verschuldigde btw {t.Label}"));
+            var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(date, $"Inkoopfactuur {reference} – {supName}", "purchase_bill", id, $"purchase_bill:{id}", lines));
             await c.ExecuteAsync(
                 """
-                insert into purchase_bill (workspace_id, id, supplier_id, supplier_reference, bill_date, due_date, description, expense_account_id, vat_code, net, vat, gross, document_id, journal_entry_id, created_by, cost_centre_id)
-                values (@ws,@id,@sup,@ref,@bd::date,@dd::date,@desc,@exp,@code,@net,@vat,@gross,@doc,@entry,@actor,@cc)
+                insert into purchase_bill (workspace_id, id, supplier_id, supplier_reference, bill_date, due_date, description, expense_account_id, vat_code, net, vat, gross, document_id, journal_entry_id, created_by, cost_centre_id, supply_date)
+                values (@ws,@id,@sup,@ref,@bd::date,@dd::date,@desc,@exp,@code,@net,@vat,@gross,@doc,@entry,@actor,@cc,@supplied::date)
                 """,
                 new { ws = ctx.WorkspaceId, id, sup = b.SupplierId, @ref = reference, bd = b.BillDate, dd = b.DueDate, desc = b.Description!.Trim(), exp = expense.Id, code = t.Code,
-                    net, vat, gross, doc = b.DocumentId, entry = posted.EntryId, actor = ctx.UserId, cc }, tx);
-            await c.ExecuteAsync(
+                    net, vat = charged, gross, doc = b.DocumentId, entry = posted.EntryId, actor = ctx.UserId, cc, supplied = b.SupplyDate }, tx);
+            string[] rubrics = selfAssessed ? [t.DueRubric!, t.PurchaseRubric] : [t.PurchaseRubric];
+            foreach (var rubric in rubrics) await c.ExecuteAsync(
                 """
                 insert into tax_fact (workspace_id, source_type, source_id, journal_entry_id, tax_date, vat_code, rubric, base, vat, rule_version, corrects_date)
                 values (@ws,'purchase_bill',@id,@entry,@d::date,@code,@rubric,@net,@vat,@rule,@corrects::date)
-                """, new { ws = ctx.WorkspaceId, id, entry = posted.EntryId, d = date, corrects = date == b.BillDate ? null : b.BillDate, code = t.Code, rubric = t.PurchaseRubric, net, vat, rule = Domain.Vat.RuleVersion }, tx);
+                """, new { ws = ctx.WorkspaceId, id, entry = posted.EntryId, d = date, corrects = date == taxDate ? null : taxDate, code = t.Code, rubric, net, vat, rule = Domain.Vat.RuleVersion }, tx);
             await ctx.Audit(c, tx, "bill.posted", "purchase_bill", id, new { gross = Money.Str(gross), reference });
-            return (201, (object)new { id, journalEntryId = posted.EntryId, net = Money.Str(net), vat = Money.Str(vat), gross = Money.Str(gross) });
+            return (201, (object)new { id, journalEntryId = posted.EntryId, net = Money.Str(net), vat = Money.Str(charged), gross = Money.Str(gross), selfAssessedVat = selfAssessed ? Money.Str(vat) : null });
         });
     }
 

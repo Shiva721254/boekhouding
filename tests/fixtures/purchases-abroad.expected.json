@@ -1,0 +1,25 @@
+{
+  "_comment": "Purchases where the buyer calculates the VAT itself: bought from abroad, or reverse-charged in the Netherlands. Derived by hand from docs/ARCHITECTURE-v2.0.md (R-VAT-6, R-VAT-7) before the code was written; do not regenerate from code output. EUR.",
+  "_derivation": [
+    "The supplier charges no VAT, so only the net amount is owed. The VAT is due (1810) and deductible (1820) at the same time.",
+    "euService: 100.00 x 21% = 21.00. Billed 3 April, delivered 31 March: a service from the EU counts in the period of delivery, so Q1.",
+    "euGoods: 50.05 x 9% = 4.5045 -> 4.50. Delivered 10 February, billed 20 March: goods count on the bill date, but at the latest on the 15th of the month after delivery: 15 March.",
+    "nonEu: 200.02 x 21% = 42.0042 -> 42.00. reverseNl: 1000.00 x 21% = 210.00.",
+    "Boxes Q1: 2a 1000.00/210.00; 4a 200.02/42.00; 4b 150.05/25.50 (21.00 + 4.50); 5b 277.50. On the form: 210 + 42 + 25 - 278 = -1. Exact 0, rounding advantage 1.00."
+  ],
+  "bills": {
+    "euService": { "code": "EU_SERVICES_21", "country": "IE", "net": "100.00", "billDate": "2026-04-03", "supplyDate": "2026-03-31", "taxDate": "2026-03-31" },
+    "euGoods": { "code": "EU_GOODS_9", "country": "DE", "net": "50.05", "billDate": "2026-03-20", "supplyDate": "2026-02-10", "taxDate": "2026-03-15" },
+    "nonEu": { "code": "NON_EU_SERVICES_21", "country": "US", "net": "200.02", "billDate": "2026-03-05", "supplyDate": null, "taxDate": "2026-03-05" },
+    "reverseNl": { "code": "REVERSE_CHARGE_NL_21", "country": "NL", "net": "1000.00", "billDate": "2026-03-06", "supplyDate": null, "taxDate": "2026-03-06" }
+  },
+  "journals": {
+    "euService": [["1600", "0.00", "100.00"], ["1810", "0.00", "21.00"], ["1820", "21.00", "0.00"], ["4500", "100.00", "0.00"]],
+    "euGoods": [["1600", "0.00", "50.05"], ["1810", "0.00", "4.50"], ["1820", "4.50", "0.00"], ["4500", "50.05", "0.00"]],
+    "nonEu": [["1600", "0.00", "200.02"], ["1810", "0.00", "42.00"], ["1820", "42.00", "0.00"], ["4500", "200.02", "0.00"]],
+    "reverseNl": [["1600", "0.00", "1000.00"], ["1810", "0.00", "210.00"], ["1820", "210.00", "0.00"], ["4500", "1000.00", "0.00"]],
+    "filed": [["1810", "277.50", "0.00"], ["1820", "0.00", "277.50"], ["1830", "1.00", "0.00"], ["4990", "0.00", "1.00"]]
+  },
+  "boxes": [["2a", "1000.00", "210.00", "1000", "210"], ["4a", "200.02", "42.00", "200", "42"], ["4b", "150.05", "25.50", "150", "25"], ["5b", null, "277.50", null, "278"]],
+  "payable": "-1"
+}

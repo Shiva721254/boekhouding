@@ -14,7 +14,7 @@ const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof A
 
 async function load() {
   const [products, meta] = await Promise.all([api('GET', '/products'), api('GET', '/api/v1/meta')]);
-  list.value = products; treatments.value = meta.vatTreatments;
+  list.value = products; treatments.value = meta.vatTreatments.filter((t: any) => t.forSales);
 }
 onMounted(() => load().catch(fail));
 
