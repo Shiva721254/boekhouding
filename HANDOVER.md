@@ -64,8 +64,7 @@ The review pack with worked examples is [docs/BOOKKEEPER-REVIEW.md](docs/BOOKKEE
 
 **5. Ideas that need no outside answer (the owner chooses)**
 
-- A creditors report (what we owe suppliers, by age), next to the existing debtors report, and in the accountant export.
-- Deleting a draft invoice (now a draft stays until the retention job removes it).
+- None left. The last two, a creditors report (PR #53) and deleting a draft invoice (PR #54), have their own pull requests.
 
 ## Owner decisions that stand
 
@@ -77,6 +76,7 @@ The review pack with worked examples is [docs/BOOKKEEPER-REVIEW.md](docs/BOOKKEE
 | 13 Dec 2026 | Hosting on the owner's STRATO VPS with Docker Compose. |
 | 21 Dec 2026 | Same VPS as the owner's websites, isolated, for synthetic data only. Dedicated VPS before the first real customer. |
 | 21 Dec 2026 | E-mail from `noreply@shivaboekhouding.nl` through the STRATO mailbox, with a reply address. |
+| 27 Dec 2026 | One pull request per functionality, merged with a merge commit instead of a squash. |
 | 22 Dec 2026 | The old PHP bookkeeping app is removed from the `shivacomputers` repository. This repository is the only active one. |
 
 The plan is to keep all Shiva Computers bookkeeping in this app from 1 April 2027.

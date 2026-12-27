@@ -92,10 +92,10 @@ npm run test:e2e                                                 # needs bash, p
 
 1. `git switch develop && git pull`, then `git switch -c feature/<short-name>`.
 2. Write a short plan. For anything financial, write the fixture first.
-3. Make the smallest complete change that follows the existing patterns.
+3. Make the smallest complete change that follows the existing patterns. **One functionality per branch and per pull request**, with clear commits: split a task that adds two things.
 4. Run targeted tests, then the full checks before the pull request.
 5. Update HANDOVER.md, and ARCHITECTURE §4.1 if a posting rule changed, in the same pull request.
-6. Open a pull request into `develop` using the template. Wait until the CI jobs `verify` and `image` are green before asking the owner to merge.
+6. Open a pull request into `develop` using the template. Wait until the CI jobs `verify` and `image` are green before asking the owner to merge. Merge with **Create a merge commit**, never squash or rebase ([CONTRIBUTING.md](CONTRIBUTING.md#one-merge-per-functionality)).
 
 ## Server warnings
 
