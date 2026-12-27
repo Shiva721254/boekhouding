@@ -44,7 +44,7 @@ async function load() {
   const id = props.route.split('/')[1];
   let meta: any;
   [list.value, customers.value, costCentres.value, products.value, meta] = await Promise.all([api('GET', '/quotes'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/products'), api('GET', '/api/v1/meta')]);
-  treatments.value = meta.vatTreatments;
+  treatments.value = meta.vatTreatments.filter((t: any) => t.forSales);
   detail.value = id ? await api('GET', `/quotes/${id}`) : null;
 }
 onMounted(() => {

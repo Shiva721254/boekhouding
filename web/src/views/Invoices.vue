@@ -30,7 +30,7 @@ const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof A
 
 async function load() {
   [list.value, customers.value, costCentres.value, products.value] = await Promise.all([api('GET', '/sales-invoices'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/products')]);
-  treatments.value = (await api('GET', '/api/v1/meta')).vatTreatments;
+  treatments.value = (await api('GET', '/api/v1/meta')).vatTreatments.filter((t: any) => t.forSales);
   const id = props.route.split('/')[1];
   detail.value = id ? await api('GET', `/sales-invoices/${id}`) : null;
 }

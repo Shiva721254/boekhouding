@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import ListFilter from '../components/ListFilter.vue';
 import { useListFilter } from '../listFilter';
@@ -12,7 +12,10 @@ const treatments = ref<any[]>([]);
 const costCentres = ref<any[]>([]);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const newSupplier = ref('');
-const f = reactive({ supplierId: '', supplierReference: '', billDate: today(), dueDate: today(), description: '', expenseAccountCode: '4500', vatCode: 'NL_HIGH_21', net: '', vat: '', documentId: '', costCentre: '' });
+const f = reactive({ supplierId: '', supplierReference: '', billDate: today(), dueDate: today(), description: '', expenseAccountCode: '4500', vatCode: 'NL_HIGH_21', net: '', vat: '', documentId: '', costCentre: '', supplyDate: '' });
+const treatment = computed(() => treatments.value.find((t) => t.code === f.vatCode));
+const selfAssessed = computed(() => !!treatment.value?.dueRubric);
+const ownVat = computed(() => (Number(toDecimal(f.net)) || 0) * (treatment.value?.rateBp ?? 0) / 10000);
 const fileKey = ref(0); // a new key empties the file field, so the next bill does not seem to have this receipt
 const open = ref<any>(null);
 const reason = ref('');
@@ -47,7 +50,7 @@ const expenseAccounts = () => accounts.value.filter((a) => a.type === 'expense' 
 async function load() {
   [suppliers.value, bills.value, accounts.value, costCentres.value] = await Promise.all([api('GET', '/suppliers'), api('GET', '/purchase-bills'), api('GET', '/accounts'), api('GET', '/cost-centres')]);
   if (!expenseAccounts().some((a) => a.code === f.expenseAccountCode)) f.expenseAccountCode = expenseAccounts()[0]?.code ?? '';
-  treatments.value = (await api('GET', '/api/v1/meta')).vatTreatments;
+  treatments.value = (await api('GET', '/api/v1/meta')).vatTreatments.filter((t: any) => t.forPurchases);
 }
 onMounted(load);
 
@@ -66,13 +69,14 @@ async function save() {
   msg.value = null;
   try {
     const body: any = { ...f, net: toDecimal(f.net) };
-    if (f.vat) body.vat = toDecimal(f.vat); else delete body.vat;
+    if (!selfAssessed.value || !f.supplyDate) delete body.supplyDate;
+    if (f.vat && !selfAssessed.value) body.vat = toDecimal(f.vat); else delete body.vat;
     if (!f.documentId) delete body.documentId;
     if (!f.costCentre) delete body.costCentre;
     if (lateBill.value) body.bookingDate = bookingDate.value;
     await api('POST', '/purchase-bills', body, { idempotent: true });
     msg.value = { kind: 'ok', text: 'Inkoopfactuur geboekt.' };
-    Object.assign(f, { supplierReference: '', description: '', net: '', vat: '', documentId: '' });
+    Object.assign(f, { supplierReference: '', description: '', net: '', vat: '', documentId: '', supplyDate: '' });
     fileKey.value++; lateBill.value = false;
     filter.clear(); // the new bill must be visible
     await load();
@@ -96,7 +100,9 @@ async function save() {
       <div class="field"><label for="cc">Kostenplaats</label><select id="cc" v-model="f.costCentre"><option value="">Standaard</option><option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.code" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div>
       <div class="field"><label for="vc">Btw</label><select id="vc" v-model="f.vatCode"><option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}</option></select></div></div>
     <div class="row"><div class="field"><label for="net">Bedrag excl. btw</label><input id="net" v-model="f.net" inputmode="decimal" required /></div>
-      <div class="field"><label for="vat">Btw volgens bon (optioneel)</label><input id="vat" v-model="f.vat" inputmode="decimal" /><div class="hint">Leeg laten om te berekenen.</div></div></div>
+      <div v-if="selfAssessed" class="field"><label for="supply">Datum levering (optioneel)</label><input id="supply" v-model="f.supplyDate" type="date" /><div class="hint">Vul in als die in een andere maand valt dan de factuurdatum. De levering kan bepalen in welke aangifte de btw komt.</div></div>
+      <div v-else class="field"><label for="vat">Btw volgens bon (optioneel)</label><input id="vat" v-model="f.vat" inputmode="decimal" /><div class="hint">Leeg laten om te berekenen.</div></div></div>
+    <p v-if="selfAssessed" class="alert info">De leverancier rekent geen btw. Je geeft ongeveer {{ euro(ownVat.toFixed(2)) }} btw zelf aan (rubriek {{ treatment.dueRubric }}) en trekt hetzelfde bedrag af (5b). Aan de leverancier betaal je alleen het bedrag excl. btw. Voor sommige buitenlandse diensten geldt dit niet, zoals een hotel, een restaurant, personenvervoer of een toegangskaartje. Staat er buitenlandse btw op de factuur, gebruik deze keuze dan niet.</p>
     <div class="field"><label for="file">Bon of factuur (PDF, PNG of JPEG, max. 10 MB)</label><input id="file" :key="fileKey" type="file" accept="application/pdf,image/png,image/jpeg" capture="environment" @change="upload" /></div>
     <div v-if="lateBill" class="field"><label for="booking-date">Boekdatum van de correctie</label><input id="booking-date" v-model="bookingDate" type="date" required /><div class="hint">De factuurdatum blijft staan. De kosten en de btw komen op deze datum in de boeken, en de btw telt mee als correctie. Je ziet haar terug bij Rapporten, Btw.</div></div>
     <button type="submit">Boeken</button>

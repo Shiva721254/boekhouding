@@ -6,7 +6,17 @@ namespace Boekhouding.Api.Domain;
 /// rules, fixtures and bookkeeper review are enabled; all others are blocked with a Dutch explanation.
 /// Sources (checked 2026-12-09): docs/ARCHITECTURE-v2.0.md, requirements register.
 /// </summary>
-public sealed record VatTreatment(string Code, string Label, int RateBp, string SalesRubric, string PurchaseRubric, bool Enabled, string? BlockedReason = null);
+public sealed record VatTreatment(string Code, string Label, int RateBp, string SalesRubric, string PurchaseRubric, bool Enabled, string? BlockedReason = null)
+{
+    public bool ForSales { get; init; } = true;
+    public bool ForPurchases { get; init; } = true;
+    /// <summary>The buyer calculates the VAT: the box where it is due. It is deducted in PurchaseRubric.</summary>
+    public string? DueRubric { get; init; }
+    public SupplierRegion Region { get; init; }
+    public bool CountsOnDelivery { get; init; }
+}
+
+public enum SupplierRegion { Any, Netherlands, OtherEu, OutsideEu }
 
 public sealed class VatBlockedException(string code, string message) : Exception(message)
 {
@@ -22,7 +32,7 @@ public sealed record InvoiceCalc(IReadOnlyList<LineResult> Lines, IReadOnlyList<
 
 public static class Vat
 {
-    public const string RuleVersion = "nl-vat-2026.1";
+    public const string RuleVersion = "nl-vat-2026.2";
 
     const string BlockReview = "Deze btw-behandeling is nog niet goedgekeurd door een boekhouder en kan daarom nog niet geboekt worden. " +
                                "Bewaar het document; je boekhouder kan het verwerken.";
@@ -34,17 +44,32 @@ public static class Vat
         new VatTreatment("NL_ZERO_0", "0% btw", 0, "1e", "5b", false, "Het 0%-tarief geldt alleen voor specifieke prestaties. " + BlockReview),
         new VatTreatment("EXEMPT", "Vrijgesteld van btw", 0, "-", "-", false, "Vrijgestelde prestaties hebben gevolgen voor factuurtekst en aftrek van voorbelasting. " + BlockReview),
         new VatTreatment("KOR", "Kleineondernemersregeling (KOR)", 0, "-", "-", false, "Onder de KOR breng je geen btw in rekening en trek je geen btw af. " + BlockReview),
-        new VatTreatment("REVERSE_CHARGE_NL", "Btw verlegd (binnenland)", 0, "1e", "2a", false, "Verlegging vereist het btw-nummer van de afnemer en de vermelding \"btw verlegd\". " + BlockReview),
-        new VatTreatment("EU_B2B_SERVICES", "Diensten aan ondernemers in de EU (ICP)", 0, "3b", "4b", false, "Grensoverschrijdende diensten vereisen een geldig btw-nummer en een opgaaf ICP. " + BlockReview),
+        new VatTreatment("REVERSE_CHARGE_NL", "Btw verlegd (binnenland)", 0, "1e", "-", false, "Verlegging vereist het btw-nummer van de afnemer en de vermelding \"btw verlegd\". " + BlockReview) { ForPurchases = false },
+        new VatTreatment("EU_B2B_SERVICES", "Diensten aan ondernemers in de EU (ICP)", 0, "3b", "-", false, "Grensoverschrijdende diensten vereisen een geldig btw-nummer en een opgaaf ICP. " + BlockReview) { ForPurchases = false },
         new VatTreatment("OSS", "Eenloketsysteem (OSS)", 0, "-", "-", false, "OSS-prestaties worden buiten de Nederlandse aangifte aangegeven. " + BlockReview),
+        SelfAssessed("EU_SERVICES_21", "Dienst uit een ander EU-land, 21%", 2100, "4b", SupplierRegion.OtherEu, countsOnDelivery: true),
+        SelfAssessed("EU_GOODS_21", "Goederen uit een ander EU-land, 21%", 2100, "4b", SupplierRegion.OtherEu),
+        SelfAssessed("EU_GOODS_9", "Goederen uit een ander EU-land, 9%", 900, "4b", SupplierRegion.OtherEu),
+        SelfAssessed("NON_EU_SERVICES_21", "Dienst van buiten de EU, 21%", 2100, "4a", SupplierRegion.OutsideEu),
+        SelfAssessed("REVERSE_CHARGE_NL_21", "Btw naar jou verlegd (Nederland), 21%", 2100, "2a", SupplierRegion.Netherlands),
+        SelfAssessed("REVERSE_CHARGE_NL_9", "Btw naar jou verlegd (Nederland), 9%", 900, "2a", SupplierRegion.Netherlands),
     }.ToDictionary(t => t.Code);
 
-    public static VatTreatment RequireEnabled(string code)
+    static VatTreatment SelfAssessed(string code, string label, int rateBp, string due, SupplierRegion region, bool countsOnDelivery = false) =>
+        new(code, label, rateBp, "-", "5b", true) { ForSales = false, DueRubric = due, Region = region, CountsOnDelivery = countsOnDelivery };
+
+    public static VatTreatment RequireForSale(string code) => RequireEnabled(code) is { ForSales: true } t ? t
+        : throw new VatBlockedException(code, "Deze btw-behandeling is alleen voor inkoop.");
+
+    static VatTreatment RequireEnabled(string code)
     {
         if (!Treatments.TryGetValue(code, out var t)) throw new VatBlockedException(code, $"Onbekende btw-code: {code}");
         if (!t.Enabled) throw new VatBlockedException(code, t.BlockedReason ?? BlockReview);
         return t;
     }
+
+    public static VatTreatment RequireForPurchase(string code) => RequireEnabled(code) is { ForPurchases: true } t ? t
+        : throw new VatBlockedException(code, "Deze btw-behandeling is alleen voor verkoop.");
 
     public static RoundingMethod ParseMethod(string? s) => s == "per_line" ? RoundingMethod.PerLine : RoundingMethod.PerInvoice;
     public static string MethodName(RoundingMethod m) => m == RoundingMethod.PerLine ? "per_line" : "per_invoice";
@@ -60,7 +85,7 @@ public static class Vat
         if (lines.Count == 0) throw new ArgumentException("Een factuur heeft minstens één regel nodig.");
         var results = lines.Select(l =>
         {
-            var t = RequireEnabled(l.VatCode);
+            var t = RequireForSale(l.VatCode);
             if (decimal.Round(l.Quantity, 4) != l.Quantity || decimal.Round(l.UnitPrice, 4) != l.UnitPrice)
                 throw new MoneyException("Aantal en prijs hebben maximaal 4 decimalen.");
             var net = Money.LineNet(l.Quantity, l.UnitPrice);
