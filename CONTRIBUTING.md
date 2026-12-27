@@ -20,7 +20,7 @@ git push -u origin feature/supplier-payments   # 2. push
 # 4. CI must be green, and the PR is reviewed, then merged with "Create a merge commit"
 ```
 
-**Release:** open a pull request `develop -> main` named `Release vX.Y.Z`. After merging, tag `main` with `git tag vX.Y.Z && git push --tags`.
+**Release:** open a pull request `develop -> main` named `Release vX.Y.Z`. Merge a release with **Create a merge commit** too: after a squash, git no longer sees that `main` came from `develop` and the next release reports conflicts. After merging, tag `main` with `git tag vX.Y.Z && git push --tags`.
 
 ## One merge per functionality
 
