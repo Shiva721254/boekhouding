@@ -1,0 +1,22 @@
+{
+  "_comment": "Business assets and depreciation. Derived by hand from docs/ARCHITECTURE-v2.0.md (R-IT-1) before the code was written; do not regenerate from code output. EUR.",
+  "_derivation": [
+    "machine: the example of the Belastingdienst. 30000 over 10 years, residual value 5000, in use from 1 October: (30000 - 5000) : 10 = 2500 a year; first year 3/12 = 625. The last year has the other 9/12 = 1875. Sum: 625 + 9 x 2500 + 1875 = 25000.",
+    "laptop: 1500.00 + 21% VAT 315.00 = 1815.00, 5 years, residual 0, in use from 1 July 2025: 300 a year, 2025 half = 150, last year 2030 = 150.",
+    "uneven: 1000.00 over 7 years from 1 January: 142.857... a year. Cumulative and rounded: 142.86, 285.71, 428.57, 571.43, 714.29, 857.14, 1000.00. The yearly amounts are the differences and add up to exactly 1000.00.",
+    "maximum: 20% of the cost a year. 1000 over 4 years without residual value = 250, too much. With residual value 200 it is 200, exactly 20%.",
+    "disposal of the laptop on 10 March 2026, after 150 was depreciated: book value 1350.00 goes to costs. A sale is a normal invoice, so the profit or loss is the price minus the book value.",
+    "under the KOR the VAT is not deductible, so the cost of the asset is 1815.00."
+  ],
+  "machine": { "2025": "625.00", "2026": "2500.00", "2034": "2500.00", "2035": "1875.00", "2036": "0.00" },
+  "uneven": ["142.86", "142.85", "142.86", "142.86", "142.86", "142.85", "142.86"],
+  "journals": {
+    "purchase": [["0200", "1500.00", "0.00"], ["1600", "0.00", "1815.00"], ["1820", "315.00", "0.00"]],
+    "purchaseKor": [["0200", "1815.00", "0.00"], ["1600", "0.00", "1815.00"]],
+    "year2025": [["0290", "0.00", "150.00"], ["4800", "150.00", "0.00"]],
+    "disposal": [["0200", "0.00", "1500.00"], ["0290", "150.00", "0.00"], ["4800", "1350.00", "0.00"]]
+  },
+  "bookValueAfter2025": "1350.00",
+  "_retention": "The laptop is disposed of in 2026, so the bill of 2025 stays current until 2026: 2026 + 7 + 1 = erased from 1 January 2034, not 2033.",
+  "retention": { "keptOn": "2033-12-31", "erasedOn": "2034-01-01" }
+}

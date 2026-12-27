@@ -3,12 +3,13 @@ using System.Text.RegularExpressions;
 using Boekhouding.Api.Domain;
 using Boekhouding.Api.Infrastructure;
 using Dapper;
+using Npgsql;
 
 namespace Boekhouding.Api.Modules;
 
 public sealed record UploadInput(string? FileName, string? ContentBase64);
 public sealed record BillInput(Guid SupplierId, string? SupplierReference, string? BillDate, string? DueDate, string? Description,
-    string? ExpenseAccountCode, string? VatCode, string? Net, string? Vat, Guid? DocumentId, string? CostCentre = null, string? BookingDate = null, string? SupplyDate = null);
+    string? ExpenseAccountCode, string? VatCode, string? Net, string? Vat, Guid? DocumentId, string? CostCentre = null, string? BookingDate = null, string? SupplyDate = null, AssetInput? Asset = null);
 
 public static class Purchases
 {
@@ -95,17 +96,18 @@ public static class Purchases
             if (dup is not null) throw AppError.Conflict("DUPLICATE_BILL", "Deze leveranciersfactuur (zelfde leverancier en factuurnummer) is al geboekt.", new { billId = dup });
             if (b.DocumentId is Guid docId && !await c.ExecuteScalarAsync<bool>("select exists(select 1 from document where workspace_id=@ws and id=@docId and kind='receipt')", new { ws = ctx.WorkspaceId, docId }, tx))
                 throw AppError.NotFound("Document niet gevonden");
-            var expense = await Ledger.AccountByCode(c, tx, ctx.WorkspaceId, b.ExpenseAccountCode ?? "");
-            if (expense.Type != "expense" || expense.SystemRole is not null) throw AppError.Invalid("Kies een kostenrekening.");
+            var costAccount = b.Asset is null ? await ExpenseAccount(c, tx, ctx, b.ExpenseAccountCode) : await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "fixed_assets");
             var cc = await CostCentres.ResolveForNewLine(c, tx, ctx.WorkspaceId, b.CostCentre) ?? await CostCentres.Default(c, tx, ctx.WorkspaceId);
             var id = Guid.NewGuid();
             var gross = net + charged;
             var deductible = !await SmallBusiness.RequirePurchaseFits(c, tx, ctx.WorkspaceId, t, taxDate);
+            var cost = deductible ? net : net + vat;
+            var plan = b.Asset is null ? null : FixedAssets.Plan(b.Asset, cost, DateOnly.ParseExact(b.BillDate!, "yyyy-MM-dd"));
             // A bill that turns up after its VAT return was filed is booked later, as a correction of that return.
             var date = await VatCorrections.BookingDate(c, tx, ctx.WorkspaceId, taxDate, b.BookingDate);
             List<PostingLine> lines =
             [
-                new PostingLine(expense.Id, deductible ? net : net + vat, 0, b.SupplierId, b.Description!.Trim(), cc),
+                new PostingLine(costAccount, cost, 0, b.SupplierId, b.Description!.Trim(), plan is null ? cc : null), // no kostenplaats on the balance sheet
                 new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "payables"), 0, gross, b.SupplierId, reference),
             ];
             if (deductible) lines.Add(new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_input"), vat, 0, null, $"Voorbelasting {t.Label}"));
@@ -116,8 +118,9 @@ public static class Purchases
                 insert into purchase_bill (workspace_id, id, supplier_id, supplier_reference, bill_date, due_date, description, expense_account_id, vat_code, net, vat, gross, document_id, journal_entry_id, created_by, cost_centre_id, supply_date)
                 values (@ws,@id,@sup,@ref,@bd::date,@dd::date,@desc,@exp,@code,@net,@vat,@gross,@doc,@entry,@actor,@cc,@supplied::date)
                 """,
-                new { ws = ctx.WorkspaceId, id, sup = b.SupplierId, @ref = reference, bd = b.BillDate, dd = b.DueDate, desc = b.Description!.Trim(), exp = expense.Id, code = t.Code,
+                new { ws = ctx.WorkspaceId, id, sup = b.SupplierId, @ref = reference, bd = b.BillDate, dd = b.DueDate, desc = b.Description!.Trim(), exp = costAccount, code = t.Code,
                     net, vat = charged, gross, doc = b.DocumentId, entry = posted.EntryId, actor = ctx.UserId, cc, supplied = b.SupplyDate }, tx);
+            if (plan is not null) await FixedAssets.Register(c, tx, ctx, id, plan);
             List<string> rubrics = [];
             if (selfAssessed) rubrics.Add(t.DueRubric!);
             if (deductible) rubrics.Add(t.PurchaseRubric);
@@ -129,6 +132,12 @@ public static class Purchases
             await ctx.Audit(c, tx, "bill.posted", "purchase_bill", id, new { gross = Money.Str(gross), reference });
             return (201, (object)new { id, journalEntryId = posted.EntryId, net = Money.Str(net), vat = Money.Str(charged), gross = Money.Str(gross), selfAssessedVat = selfAssessed ? Money.Str(vat) : null });
         });
+    }
+
+    static async Task<Guid> ExpenseAccount(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, string? code)
+    {
+        var account = await Ledger.AccountByCode(c, tx, ctx.WorkspaceId, code ?? "");
+        return account.Type == "expense" && account.SystemRole is null ? account.Id : throw AppError.Invalid("Kies een kostenrekening.");
     }
 
     /// <summary>
@@ -150,6 +159,7 @@ public static class Purchases
             if (b.reversal_entry_id is not null) throw AppError.Conflict("ALREADY_REVERSED", "Deze inkoopfactuur is al teruggedraaid.");
             if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from bill_payment where workspace_id=@ws and bill_id=@billId and reversal_entry_id is null)", new { ws = ctx.WorkspaceId, billId }, tx))
                 throw AppError.Conflict("BILL_HAS_PAYMENTS", "Aan deze inkoopfactuur is een betaling gekoppeld. Draai eerst die betaling terug.");
+            await FixedAssets.RequireUntouched(c, tx, ctx.WorkspaceId, billId);
             string reference = b.supplier_reference;
             Guid entry = b.journal_entry_id;
             string booked = Rows.Date(await c.QuerySingleAsync<DateTime>("select posting_date::timestamp from journal_entry where workspace_id=@ws and id=@entry", new { ws = ctx.WorkspaceId, entry }, tx));

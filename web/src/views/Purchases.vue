@@ -16,6 +16,9 @@ const newSupplier = ref('');
 const f = reactive({ supplierId: '', supplierReference: '', billDate: today(), dueDate: today(), description: '', expenseAccountCode: '4500', vatCode: 'NL_HIGH_21', net: '', vat: '', documentId: '', costCentre: '', supplyDate: '' });
 const treatment = computed(() => treatments.value.find((t) => t.code === f.vatCode));
 const selfAssessed = computed(() => !!treatment.value?.dueRubric);
+const asset = reactive({ on: false, years: '5', residual: '', inUseFrom: '' });
+// From € 450 on (excl. VAT when it is deductible) something that lasts longer than a year is depreciated.
+const looksLikeAsset = computed(() => !asset.on && (Number(toDecimal(f.net)) || 0) + (korActive.value && selfAssessed.value ? ownVat.value : 0) >= 450);
 const noDeduction = computed(() => f.vatCode === 'KOR');
 const ownVat = computed(() => (Number(toDecimal(f.net)) || 0) * (treatment.value?.rateBp ?? 0) / 10000);
 const fileKey = ref(0); // a new key empties the file field, so the next bill does not seem to have this receipt
@@ -74,11 +77,13 @@ async function save() {
     const body: any = { ...f, net: toDecimal(f.net) };
     if (!selfAssessed.value || !f.supplyDate) delete body.supplyDate;
     if (f.vat && !selfAssessed.value && !noDeduction.value) body.vat = toDecimal(f.vat); else delete body.vat;
+    if (asset.on) body.asset = { years: Number(asset.years), residual: asset.residual ? toDecimal(asset.residual) : null, inUseFrom: asset.inUseFrom || f.billDate };
     if (!f.documentId) delete body.documentId;
     if (!f.costCentre) delete body.costCentre;
     if (lateBill.value) body.bookingDate = bookingDate.value;
     await api('POST', '/purchase-bills', body, { idempotent: true });
-    msg.value = { kind: 'ok', text: 'Inkoopfactuur geboekt.' };
+    msg.value = { kind: 'ok', text: asset.on ? 'Inkoopfactuur geboekt. Je vindt het bedrijfsmiddel bij Bedrijfsmiddelen.' : 'Inkoopfactuur geboekt.' };
+    Object.assign(asset, { on: false, years: '5', residual: '', inUseFrom: '' });
     Object.assign(f, { supplierReference: '', description: '', net: '', vat: '', documentId: '', supplyDate: '' });
     fileKey.value++; lateBill.value = false;
     filter.clear(); // the new bill must be visible
@@ -99,12 +104,20 @@ async function save() {
       <div class="field"><label for="bd">Factuurdatum</label><input id="bd" v-model="f.billDate" type="date" required /></div>
       <div class="field"><label for="dd">Vervaldatum</label><input id="dd" v-model="f.dueDate" type="date" required /></div></div>
     <div class="field"><label for="desc">Omschrijving</label><input id="desc" v-model="f.description" required /></div>
-    <div class="row"><div class="field"><label for="acc">Kostenrekening</label><select id="acc" v-model="f.expenseAccountCode"><option v-for="a in expenseAccounts()" :key="a.code" :value="a.code">{{ a.code }} {{ a.name }}</option></select></div>
+    <div class="row"><div v-if="!asset.on" class="field"><label for="acc">Kostenrekening</label><select id="acc" v-model="f.expenseAccountCode"><option v-for="a in expenseAccounts()" :key="a.code" :value="a.code">{{ a.code }} {{ a.name }}</option></select></div>
       <div class="field"><label for="cc">Kostenplaats</label><select id="cc" v-model="f.costCentre"><option value="">Standaard</option><option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.code" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div>
       <div class="field"><label for="vc">Btw</label><select id="vc" v-model="f.vatCode"><option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}</option></select></div></div>
     <div class="row"><div class="field"><label for="net">{{ noDeduction ? 'Bedrag inclusief btw' : 'Bedrag excl. btw' }}</label><input id="net" v-model="f.net" inputmode="decimal" required /></div>
       <div v-if="selfAssessed" class="field"><label for="supply">Datum levering (optioneel)</label><input id="supply" v-model="f.supplyDate" type="date" /><div class="hint">Vul in als die in een andere maand valt dan de factuurdatum. De levering kan bepalen in welke aangifte de btw komt.</div></div>
       <div v-else-if="!noDeduction" class="field"><label for="vat">Btw volgens bon (optioneel)</label><input id="vat" v-model="f.vat" inputmode="decimal" /><div class="hint">Leeg laten om te berekenen.</div></div></div>
+    <div class="field"><label class="check"><input v-model="asset.on" type="checkbox" /> Dit is een bedrijfsmiddel waarop ik afschrijf</label>
+      <div v-if="looksLikeAsset" class="hint">Kost het € 450 of meer en gebruik je het langer dan een jaar, zoals een laptop? Dan schrijf je erop af. Vink dit dan aan.</div></div>
+    <div v-if="asset.on" class="row">
+      <div class="field"><label for="as-years">Aantal jaren in gebruik</label><input id="as-years" v-model="asset.years" type="number" min="1" max="50" required /></div>
+      <div class="field"><label for="as-residual">Restwaarde (optioneel)</label><input id="as-residual" v-model="asset.residual" inputmode="decimal" /><div class="hint">Wat het na die jaren nog waard is.</div></div>
+      <div class="field"><label for="as-from">In gebruik vanaf</label><input id="as-from" v-model="asset.inUseFrom" type="date" /><div class="hint">Leeg: de factuurdatum.</div></div>
+    </div>
+    <p v-if="asset.on" class="alert info">De aanschafprijs komt op de balans en gaat verdeeld over de jaren naar de kosten, hoogstens 20% per jaar. Gebruik dit niet voor een gebouw, grond of goodwill; daarvoor gelden andere regels.</p>
     <p v-if="selfAssessed" class="alert info">De leverancier rekent geen btw. Je geeft ongeveer {{ euro(ownVat.toFixed(2)) }} btw zelf aan (rubriek {{ treatment.dueRubric }}){{ korActive ? '. Door de KOR trek je die niet af; ze telt mee als kosten.' : ' en trekt hetzelfde bedrag af (5b).' }} Aan de leverancier betaal je alleen het bedrag excl. btw. Voor sommige buitenlandse diensten geldt dit niet, zoals een hotel, een restaurant, personenvervoer of een toegangskaartje. Staat er buitenlandse btw op de factuur, gebruik deze keuze dan niet.</p>
     <p v-if="noDeduction" class="alert info">Je doet mee aan de KOR. De btw op de bon trek je niet af; het hele bedrag is kosten.</p>
     <div class="field"><label for="file">Bon of factuur (PDF, PNG of JPEG, max. 10 MB)</label><input id="file" :key="fileKey" type="file" accept="application/pdf,image/png,image/jpeg" capture="environment" @change="upload" /></div>

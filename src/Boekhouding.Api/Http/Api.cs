@@ -315,6 +315,10 @@ public static class Api
         });
 
         ws.MapPost("/documents", async (HttpContext h, UploadInput b) => J(await Purchases.UploadReceipt(C(h), b), 201));
+        ws.MapGet("/assets", H(async (HttpContext h) => J(await FixedAssets.List(C(h)))));
+        ws.MapPost("/assets/depreciation", async (HttpContext h, DepreciateInput b) => R(h, await FixedAssets.Depreciate(C(h), b, Idem(h))));
+        ws.MapPost("/assets/{billId:guid}/dispose", async (HttpContext h, Guid billId, DisposeInput b) => R(h, await FixedAssets.Dispose(C(h), billId, b, Idem(h))));
+        ws.MapPost("/assets/{billId:guid}/reverse", async (HttpContext h, Guid billId, ReverseInput b) => R(h, await FixedAssets.ReverseLast(C(h), billId, b, Idem(h))));
         ws.MapGet("/kor", H(async (HttpContext h) => J(await SmallBusiness.Get(C(h)))));
         ws.MapPost("/kor", async (HttpContext h, KorStartInput b) => J(await SmallBusiness.Start(C(h), b), 201));
         ws.MapPut("/kor/{id:guid}", async (HttpContext h, Guid id, KorEndInput b) => J(await SmallBusiness.End(C(h), id, b)));

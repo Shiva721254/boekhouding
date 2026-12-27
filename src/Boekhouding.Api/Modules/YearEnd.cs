@@ -86,6 +86,10 @@ public static class YearEnd
         if (active is null && lastStatus != "open")
             blockers.Add(new("LAST_PERIOD_LOCKED", $"De laatste periode ({Nl(to)}) is {lastStatus}. Zet hem op open, zodat de afsluitboeking gemaakt kan worden."));
 
+        var undepreciated = active is null ? await FixedAssets.CountMissing(c, tx, ws, year) : 0;
+        if (undepreciated > 0)
+            blockers.Add(new("DEPRECIATION_MISSING", $"Van {(undepreciated == 1 ? "1 bedrijfsmiddel" : $"{undepreciated} bedrijfsmiddelen")} is de afschrijving over {year} nog niet geboekt. Doe dat eerst bij Bedrijfsmiddelen.", undepreciated));
+
         var warnings = new List<Check>();
         var drafts = await c.QuerySingleAsync<int>("select count(*)::int from sales_invoice where workspace_id=@ws and status='draft' and invoice_date between @from::date and @to::date",
             new { ws, from = Iso(from), to = Iso(to) }, tx);
