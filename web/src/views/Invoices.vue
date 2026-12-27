@@ -122,9 +122,9 @@ async function saveDraft() {
 async function issue() {
   try {
     const r = await api('POST', `/sales-invoices/${detail.value.id}/issue`, {}, { idempotent: true });
+    await load(); // first the new state, then the message: a quick next click must not act on the old draft
     const late = (r.warnings ?? []).map((w: any) => w.message).join(' ');
     msg.value = late ? { kind: 'warn', text: `Factuur ${r.number} is uitgereikt en geboekt. ${late}` } : { kind: 'ok', text: `Factuur ${r.number} is uitgereikt en geboekt.` };
-    await load();
   } catch (e) { fail(e); }
 }
 // Sending happens in the background: look again until the message is sent or failed.
