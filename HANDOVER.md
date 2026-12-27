@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `023_invoice_email_login_failure.sql`; the next one is 024 |
+| Latest migration | `024_quote.sql`; the next one is 025 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -18,8 +18,9 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #57 (`b100cfc`, 27 December 2026): everything in the next row, migration 023 |
-| `develop` | The clearer mail login error (PR #50, migration 023); the QR code for two-step login, reset and invitation links while logged in, erasure of unused customers and suppliers, and monthly Dependabot updates (PR #51); the creditors report (PR #53); deleting a draft invoice (PR #54) |
+| `main` | Release PR #57 (`b100cfc`, 27 December 2026): see the third row, migration 023 |
+| `develop`, not released yet | The browser asks for a new version on every visit (PR #68); package updates (PR #61, #62, #64, #65); quotes: make, change, delete, make final, PDF (migration 024) |
+| In `main` since PR #57 | The clearer mail login error (PR #50, migration 023); the QR code for two-step login, reset and invitation links while logged in, erasure of unused customers and suppliers, and monthly Dependabot updates (PR #51); the creditors report (PR #53); deleting a draft invoice (PR #54) |
 | Test site `shivaboekhouding.nl` | `b100cfc`, updated and checked on 27 December 2026 (migration 023). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
