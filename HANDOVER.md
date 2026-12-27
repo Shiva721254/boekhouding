@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `023_invoice_email_login_failure.sql`; the next one is 024 |
+| Latest migration | `026_quote_email.sql`; the next one is 027 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -18,16 +18,16 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #49 (`eb95287`): everything up to payment reminders and copying invoices, migration 022. The release of 27 December 2026 adds everything in the next row. |
-| `develop` | The clearer mail login error (PR #50, migration 023); the QR code for two-step login, reset and invitation links while logged in, erasure of unused customers and suppliers, and monthly Dependabot updates (PR #51); the creditors report (PR #53); deleting a draft invoice (PR #54) |
-| Test site `shivaboekhouding.nl` | `eb95287`. Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
+| `main` | Release PR #57 (`b100cfc`, 27 December 2026): see the third row, migration 023 |
+| `develop`, not released yet | The browser asks for a new version on every visit (PR #68); package updates (PR #61, #62, #64, #65); quotes: make, change, delete, make final, PDF (migration 024); accept or decline a quote and turn it into a draft invoice (migration 025); send a quote by e-mail (migration 026) |
+| In `main` since PR #57 | The clearer mail login error (PR #50, migration 023); the QR code for two-step login, reset and invitation links while logged in, erasure of unused customers and suppliers, and monthly Dependabot updates (PR #51); the creditors report (PR #53); deleting a draft invoice (PR #54) |
+| Test site `shivaboekhouding.nl` | `b100cfc`, updated and checked on 27 December 2026 (migration 023). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
 
-**1. Release of 27 December 2026 (needs the owner's OK)**
+**1. Release of 27 December 2026: done**
 
-1. The owner merges the release pull request `develop` to `main` with **Create a merge commit**.
-2. After the owner merges it, the owner updates the test site: [docs/DEPLOY.md, "Test site: update, check and go back"](docs/DEPLOY.md#test-site-update-check-and-go-back). Migration 023 is applied at start-up.
+Release PR #57 is merged and the test site runs it. Checked there with made-up data: supplier, purchase invoice, creditors report, deleting a draft and an invitation link while logged in. Not tried there: the QR code for two-step login (covered by the browser tests).
 
 **2. Owner actions**
 

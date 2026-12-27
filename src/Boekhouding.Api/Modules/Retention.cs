@@ -8,7 +8,7 @@ namespace Boekhouding.Api.Modules;
 
 public sealed record RetentionHoldInput(bool Hold, string? Reason);
 public sealed record AccountRetentionInput(int Years);
-public sealed record RetentionCounts(int Invoices, int Bills, int BankItems, int BankImports, int Parties, int Drafts);
+public sealed record RetentionCounts(int Invoices, int Bills, int BankItems, int BankImports, int Parties, int Drafts, int Quotes = 0);
 
 /// <summary>
 /// Retention and erasure (owner decision D-REC-1). Records are kept 7 years, data on real estate 10 years
@@ -110,11 +110,11 @@ public static class Retention
         {
             if (ct.IsCancellationRequested) break;
             var n = await EraseWorkspace(db, ws, today);
-            total = new(total.Invoices + n.Invoices, total.Bills + n.Bills, total.BankItems + n.BankItems, total.BankImports + n.BankImports, total.Parties + n.Parties, total.Drafts + n.Drafts);
+            total = new(total.Invoices + n.Invoices, total.Bills + n.Bills, total.BankItems + n.BankItems, total.BankImports + n.BankImports, total.Parties + n.Parties, total.Drafts + n.Drafts, total.Quotes + n.Quotes);
         }
-        var processed = total.Invoices + total.Bills + total.BankItems + total.BankImports + total.Parties + total.Drafts;
+        var processed = total.Invoices + total.Bills + total.BankItems + total.BankImports + total.Parties + total.Drafts + total.Quotes;
         return new(Jobs.Retention, processed, 0,
-            $"today {today:yyyy-MM-dd}: invoices {total.Invoices}, bills {total.Bills}, bank items {total.BankItems}, bank files {total.BankImports}, parties {total.Parties}, drafts {total.Drafts}; workspaces on hold {held}");
+            $"today {today:yyyy-MM-dd}: invoices {total.Invoices}, bills {total.Bills}, bank items {total.BankItems}, bank files {total.BankImports}, parties {total.Parties}, drafts {total.Drafts}, quotes {total.Quotes}; workspaces on hold {held}");
     }
 
     /// <summary>
@@ -245,8 +245,19 @@ public static class Retention
         var drafts = await c.ExecuteAsync("delete from sales_invoice where workspace_id=@ws and status='draft' and extract(year from invoice_date)::int + @years < @year",
             new { ws, years = DefaultYears, year = today.Year }, tx);
 
+        // Quotes, final or not, from more than 7 years ago. Nothing is booked on a quote, so it is deleted as a whole.
+        // A quote that became an invoice stays as long as that invoice: it shows what was agreed.
+        var quotes = (await c.QueryAsync<Guid>(
+            """
+            delete from quote q where q.workspace_id=@ws and extract(year from q.quote_date)::int + @years < @year
+               and not exists (select 1 from sales_invoice i where i.workspace_id=@ws and i.id=q.invoice_id and i.erased_at is null)
+            returning id
+            """,
+            new { ws, years = DefaultYears, year = today.Year }, tx)).ToArray();
+        await EraseAudit(c, tx, ws, quotes);
+
         // 6. Parties whose every invoice or bill is erased, and parties that never had one and were last created or
-        //    changed more than 7 years ago. A party on a draft that still exists is in use and stays.
+        //    changed more than 7 years ago. A party on a draft or quote that still exists is in use and stays.
         var parties = (await c.QueryAsync<Guid>(
             """
             select p.id from party p
@@ -256,6 +267,7 @@ public static class Retention
                     or extract(year from greatest(p.created_at, (select max(e.created_at) from audit_event e
                          where e.workspace_id=@ws and e.target_type='party' and e.target_id=p.id)) at time zone 'Europe/Amsterdam')::int + @years < @year)
                and not exists (select 1 from sales_invoice i where i.workspace_id=@ws and i.customer_id=p.id and i.status='draft')
+               and not exists (select 1 from quote q where q.workspace_id=@ws and q.customer_id=p.id)
                and not exists (select 1 from sales_invoice i where i.workspace_id=@ws and i.customer_id=p.id and i.status='issued' and i.erased_at is null)
                and not exists (select 1 from purchase_bill b where b.workspace_id=@ws and b.supplier_id=p.id and b.erased_at is null)
             """, new { ws, years = DefaultYears, year = today.Year }, tx)).ToArray();
@@ -273,8 +285,8 @@ public static class Retention
         await c.ExecuteAsync("delete from idempotency_key where workspace_id=@ws and extract(year from created_at at time zone 'Europe/Amsterdam')::int + @years < @year",
             new { ws, years = DefaultYears, year = today.Year }, tx);
 
-        var counts = new RetentionCounts(invoices.Length, bills.Length, bankItems.Count, imports.Length, parties.Length, drafts);
-        if (invoices.Length + bills.Length + bankItems.Count + imports.Length + parties.Length + drafts > 0)
+        var counts = new RetentionCounts(invoices.Length, bills.Length, bankItems.Count, imports.Length, parties.Length, drafts, quotes.Length);
+        if (invoices.Length + bills.Length + bankItems.Count + imports.Length + parties.Length + drafts + quotes.Length > 0)
             await c.ExecuteAsync(
                 """
                 insert into audit_event (workspace_id, actor_id, action, target_type, target_id, data, correlation_id)

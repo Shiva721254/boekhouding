@@ -41,6 +41,30 @@ public class SecurityHardeningTests : IAsyncLifetime
         }
     }
 
+    /// <summary>After an update the browser must not keep showing the previous version: it asks the server each time (304 when unchanged).</summary>
+    [Fact]
+    public async Task The_page_is_checked_for_a_new_version_on_every_visit()
+    {
+        var dist = Directory.CreateTempSubdirectory("webdist").FullName;
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(dist, "index.html"), "<p>old</p>");
+            await using var f = new AppFactory(settings: new() { ["WebDist"] = dist });
+            var http = f.CreateClient();
+            foreach (var path in new[] { "/", "/index.html", "/some/page" })
+            {
+                using var first = await http.GetAsync(path);
+                Assert.Equal(200, (int)first.StatusCode);
+                Assert.Equal("no-cache", first.Headers.CacheControl?.ToString());
+                using var again = new HttpRequestMessage(HttpMethod.Get, path);
+                again.Headers.IfNoneMatch.Add(first.Headers.ETag!);
+                using var second = await http.SendAsync(again);
+                Assert.Equal(304, (int)second.StatusCode);
+            }
+        }
+        finally { Directory.Delete(dist, true); }
+    }
+
     [Fact]
     public async Task A_password_only_session_does_not_become_a_full_session_when_mfa_is_enabled_elsewhere()
     {

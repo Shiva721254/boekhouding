@@ -104,9 +104,9 @@ public static class Sales
         return Rows.Many(await c.QueryAsync("select * from party where workspace_id=@ws and kind=@kind order by name", new { ws = ctx.WorkspaceId, kind }));
     }
 
-    static List<LineInput> ParseLines(List<DraftLineInput>? lines)
+    internal static List<LineInput> ParseLines(List<DraftLineInput>? lines, string document = "factuur")
     {
-        if (lines is null || lines.Count is 0 or > 200) throw AppError.Invalid("Een factuur heeft 1 tot 200 regels.");
+        if (lines is null || lines.Count is 0 or > 200) throw AppError.Invalid($"Een {document} heeft 1 tot 200 regels.");
         try
         {
             return lines.Select(l => new LineInput(Req(l.Description, "omschrijving", 500), Money.Parse(l.Quantity, 4), Money.Parse(l.UnitPrice, 4), l.VatCode ?? "")).ToList();
@@ -114,7 +114,7 @@ public static class Sales
         catch (MoneyException e) { throw AppError.Invalid(e.Message); }
     }
 
-    static InvoiceCalc Calc(List<LineInput> lines, RoundingMethod method)
+    internal static InvoiceCalc Calc(List<LineInput> lines, RoundingMethod method)
     {
         try { return Vat.Calculate(lines, method); }
         catch (VatBlockedException e) { throw AppError.Conflict("VAT_TREATMENT_BLOCKED", e.Message, new { vatCode = e.VatCode }); }
@@ -122,7 +122,7 @@ public static class Sales
     }
 
     /// <summary>Kostenplaats per draft line: the chosen active one, or the workspace default.</summary>
-    static async Task<List<Guid?>> ResolveCostCentres(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, List<DraftLineInput> lines)
+    internal static async Task<List<Guid?>> ResolveCostCentres(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, List<DraftLineInput> lines)
     {
         var def = await CostCentres.Default(c, tx, ctx.WorkspaceId);
         var result = new List<Guid?>();
@@ -221,6 +221,29 @@ public static class Sales
         });
     }
 
+    internal static string DueDate(string invoiceDate, int termsDays) => DateOnly.ParseExact(invoiceDate, "yyyy-MM-dd").AddDays(termsDays).ToString("yyyy-MM-dd");
+
+    /// <summary>
+    /// A new draft from lines that already exist, of an invoice or a quote (description, quantity, unit_price, vat_code,
+    /// cost_centre_id, cost_centre_active). A cost centre that is no longer active becomes the default one.
+    /// </summary>
+    internal static async Task<(Guid Id, int Version, InvoiceCalc Calc)> InsertDraft(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid customerId, Guid seriesId,
+        (string Invoice, string Supply, string Due) dates, List<dynamic> source)
+    {
+        var lines = source.Select(l => new LineInput((string)l.description, (decimal)l.quantity, (decimal)l.unit_price, (string)l.vat_code)).ToList();
+        var defCc = await CostCentres.Default(c, tx, ctx.WorkspaceId);
+        var costCentres = source.Select(l => l.cost_centre_id is Guid ccId && l.cost_centre_active is true ? (Guid?)ccId : defCc).ToList();
+        var k = Calc(lines, Vat.ParseMethod(await c.QuerySingleAsync<string>("select vat_rounding from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx)));
+        var row = await c.QuerySingleAsync(
+            """
+            insert into sales_invoice (workspace_id, customer_id, series_id, invoice_date, supply_date, due_date, net_total, vat_total, gross_total)
+            values (@ws,@customerId,@seriesId,@inv::date,@sup::date,@due::date,@net,@vat,@gross) returning id, version
+            """,
+            new { ws = ctx.WorkspaceId, customerId, seriesId, inv = dates.Invoice, sup = dates.Supply, due = dates.Due, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
+        await WriteLines(c, tx, ctx, (Guid)row.id, k, costCentres);
+        return ((Guid)row.id, (int)row.version, k);
+    }
+
     /// <summary>
     /// Copies an earlier invoice (draft or issued) into a brand-new draft with fresh dates and no invoice number.
     /// Frozen/issued metadata is never copied; inactive cost centres fall back to the workspace default.
@@ -263,29 +286,15 @@ public static class Sales
             if (srcLines.Count == 0)
                 throw AppError.Invalid("De bronfactuur heeft geen regels.");
 
-            var lines = srcLines.Select(l => new LineInput((string)l.description, (decimal)l.quantity, (decimal)l.unit_price, (string)l.vat_code)).ToList();
-            var defCc = await CostCentres.Default(c, tx, ctx.WorkspaceId);
-            var costCentres = srcLines.Select(l => l.cost_centre_id is Guid ccId && l.cost_centre_active is true ? (Guid?)ccId : defCc).ToList();
-
-            var method = Vat.ParseMethod(await c.QuerySingleAsync<string>("select vat_rounding from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx));
-            var k = Calc(lines, method);
-            var due = dueDate ?? DateOnly.ParseExact(invoiceDate, "yyyy-MM-dd").AddDays((int)cust.payment_terms_days).ToString("yyyy-MM-dd");
-
-            var row = await c.QuerySingleAsync(
-                """
-                insert into sales_invoice (workspace_id, customer_id, series_id, invoice_date, supply_date, due_date, net_total, vat_total, gross_total)
-                values (@ws,@cust,@series,@inv::date,@sup::date,@due::date,@net,@vat,@gross) returning id, version
-                """,
-                new { ws = ctx.WorkspaceId, cust = (Guid)src.customer_id, series = (Guid)src.series_id, inv = invoiceDate, sup = supplyDate, due, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
-            Guid newId = row.id;
-            await WriteLines(c, tx, ctx, newId, k, costCentres);
+            var due = dueDate ?? DueDate(invoiceDate, (int)cust.payment_terms_days);
+            var (newId, version, k) = await InsertDraft(c, tx, ctx, (Guid)src.customer_id, (Guid)src.series_id, (invoiceDate, supplyDate, due), srcLines);
             await ctx.Audit(c, tx, "invoice.draft_copied", "sales_invoice", newId, new { sourceInvoiceId = id, sourceNumber = (string?)src.number, gross = Money.Str(k.Gross) });
-            return (201, (object)new { id = newId, version = (int)row.version, copiedFromId = id, totals = new { net = k.Net, vat = k.Vat, gross = k.Gross } });
+            return (201, (object)new { id = newId, version, copiedFromId = id, totals = new { net = k.Net, vat = k.Vat, gross = k.Gross } });
         });
     }
 
     /// <summary>Mandatory particulars (Belastingdienst factuureisen; KVK number on business correspondence).</summary>
-    static List<string> ParticularsProblems(dynamic ws, dynamic cust)
+    internal static List<string> ParticularsProblems(dynamic ws, dynamic cust)
     {
         var p = new List<string>();
         if (string.IsNullOrEmpty((string)ws.legal_name)) p.Add("Je bedrijfsnaam ontbreekt.");
@@ -300,6 +309,16 @@ public static class Sales
     /// <summary>Put an amount on its natural side; a negative amount (credit note) moves to the other side.</summary>
     static PostingLine Side(Guid account, decimal amount, bool naturalDebit, Guid? party, string desc) =>
         (naturalDebit == amount >= 0) ? new PostingLine(account, Math.Abs(amount), 0, party, desc) : new PostingLine(account, 0, Math.Abs(amount), party, desc);
+
+    // The parts of a snapshot that invoices and quotes share.
+    internal static object SnapshotSupplier(dynamic ws) =>
+        new { name = (string)ws.legal_name, address = (string)ws.address_line, postalCode = (string)ws.postal_code, city = (string)ws.city, kvk = (string)ws.kvk_number, vat = (string)ws.vat_number, iban = (string)ws.iban };
+    internal static object SnapshotCustomer(dynamic cust) =>
+        new { name = (string)cust.name, address = (string)cust.address_line, postalCode = (string)cust.postal_code, city = (string)cust.city, country = (string)cust.country, kvk = (string)cust.kvk_number, vat = (string)cust.vat_number };
+    internal static object SnapshotLines(InvoiceCalc k) =>
+        k.Lines.Select(l => new { description = l.Description, quantity = l.Quantity.ToString("0.0000", CultureInfo.InvariantCulture), unitPrice = l.UnitPrice.ToString("0.0000", CultureInfo.InvariantCulture), vatCode = l.VatCode, net = Money.Str(l.Net) });
+    internal static object SnapshotGroups(InvoiceCalc k) =>
+        k.Groups.Select(g => new { vatCode = g.VatCode, label = Vat.Treatments[g.VatCode].Label, ratePercent = g.RateBp / 100m, @base = Money.Str(g.Base), vat = Money.Str(g.Vat) });
 
     /// <summary>
     /// Issue: number, snapshot, journal entry and tax facts in one transaction. A failure rolls back the
@@ -361,10 +380,7 @@ public static class Sales
         var snapshot = new
         {
             kind = (string)inv.kind, number, invoiceDate, supplyDate = Rows.Date(inv.supply_date), dueDate = Rows.Date(inv.due_date), creditsInvoiceNumber = originalNumber,
-            supplier = new { name = (string)ws.legal_name, address = (string)ws.address_line, postalCode = (string)ws.postal_code, city = (string)ws.city, kvk = (string)ws.kvk_number, vat = (string)ws.vat_number, iban = (string)ws.iban },
-            customer = new { name = (string)cust.name, address = (string)cust.address_line, postalCode = (string)cust.postal_code, city = (string)cust.city, country = (string)cust.country, kvk = (string)cust.kvk_number, vat = (string)cust.vat_number },
-            lines = k.Lines.Select(l => new { description = l.Description, quantity = l.Quantity.ToString("0.0000", CultureInfo.InvariantCulture), unitPrice = l.UnitPrice.ToString("0.0000", CultureInfo.InvariantCulture), vatCode = l.VatCode, net = Money.Str(l.Net) }),
-            groups = k.Groups.Select(g => new { vatCode = g.VatCode, label = Vat.Treatments[g.VatCode].Label, ratePercent = g.RateBp / 100m, @base = Money.Str(g.Base), vat = Money.Str(g.Vat) }),
+            supplier = SnapshotSupplier(ws), customer = SnapshotCustomer(cust), lines = SnapshotLines(k), groups = SnapshotGroups(k),
             totals = new { net = Money.Str(k.Net), vat = Money.Str(k.Vat), gross = Money.Str(k.Gross) },
             roundingMethod = Vat.MethodName(k.Method), ruleVersion = Vat.RuleVersion,
             logoDocumentId = (Guid?)ws.logo_document_id,
@@ -493,20 +509,34 @@ public static class Sales
 
     public static byte[] RenderPdf(JsonElement s, DateTimeOffset issuedAt, PdfImage? logo = null)
     {
-        string G(JsonElement e, string p) => e.GetProperty(p).ValueKind == JsonValueKind.Null ? "" : e.GetProperty(p).GetString() ?? "";
-        string Eur(string v) => Money.Euro(decimal.Parse(v, CultureInfo.InvariantCulture));
-        string D(string iso) => string.Join('-', iso.Split('-').Reverse());
         var credit = G(s, "kind") == "credit_note";
-        var sup = s.GetProperty("supplier"); var cus = s.GetProperty("customer");
         var pdf = new SimplePdf { Title = $"{(credit ? "Creditnota" : "Factuur")} {G(s, "number")}", Created = issuedAt, Logo = logo };
         pdf.Line(credit ? "CREDITNOTA" : "FACTUUR", 20, true).Space();
+        PdfParties(pdf, s);
+        pdf.Space().Line($"Factuurnummer: {G(s, "number")}").Line($"Factuurdatum: {D(G(s, "invoiceDate"))}").Line($"Leverdatum: {D(G(s, "supplyDate"))}");
+        if (!credit) pdf.Line($"Vervaldatum: {D(G(s, "dueDate"))}");
+        if (G(s, "creditsInvoiceNumber") != "") pdf.Line($"Correctie op factuur: {G(s, "creditsInvoiceNumber")}");
+        PdfLines(pdf, s);
+        pdf.Space().Line($"Totaal te betalen: {Eur(G(s.GetProperty("totals"), "gross"))}", 12, true);
+        return pdf.Render();
+    }
+
+    // Shared by invoices and quotes.
+    internal static string G(JsonElement e, string p) => e.GetProperty(p).ValueKind == JsonValueKind.Null ? "" : e.GetProperty(p).GetString() ?? "";
+    internal static string Eur(string v) => Money.Euro(decimal.Parse(v, CultureInfo.InvariantCulture));
+    internal static string D(string iso) => string.Join('-', iso.Split('-').Reverse());
+
+    internal static void PdfParties(SimplePdf pdf, JsonElement s)
+    {
+        var sup = s.GetProperty("supplier"); var cus = s.GetProperty("customer");
         pdf.Line(G(sup, "name"), 10, true).Line(G(sup, "address")).Line($"{G(sup, "postalCode")} {G(sup, "city")}")
            .Line($"KVK-nummer: {G(sup, "kvk")}").Line($"Btw-id: {G(sup, "vat")}").Line($"IBAN: {G(sup, "iban")}").Space();
         pdf.Line("Aan:").Line(G(cus, "name"), 10, true).Line(G(cus, "address")).Line($"{G(cus, "postalCode")} {G(cus, "city")}");
         if (G(cus, "vat") != "") pdf.Line($"Btw-id klant: {G(cus, "vat")}");
-        pdf.Space().Line($"Factuurnummer: {G(s, "number")}").Line($"Factuurdatum: {D(G(s, "invoiceDate"))}").Line($"Leverdatum: {D(G(s, "supplyDate"))}");
-        if (!credit) pdf.Line($"Vervaldatum: {D(G(s, "dueDate"))}");
-        if (G(s, "creditsInvoiceNumber") != "") pdf.Line($"Correctie op factuur: {G(s, "creditsInvoiceNumber")}");
+    }
+
+    internal static void PdfLines(SimplePdf pdf, JsonElement s)
+    {
         pdf.Space();
         foreach (var l in s.GetProperty("lines").EnumerateArray())
         {
@@ -517,9 +547,13 @@ public static class Sales
         pdf.Space();
         foreach (var g in s.GetProperty("groups").EnumerateArray())
             pdf.Line($"Grondslag {G(g, "label")}: {Eur(G(g, "base"))}    Btw: {Eur(G(g, "vat"))}");
-        pdf.Space().Line($"Totaal te betalen: {Eur(G(s.GetProperty("totals"), "gross"))}", 12, true);
-        return pdf.Render();
     }
+
+    /// <summary>The logo the document was made final with (snapshot), not today's: invoices issued before 018 have none.</summary>
+    internal static async Task<PdfImage?> SnapshotLogo(NpgsqlConnection c, Ctx ctx, JsonElement snapshot) =>
+        snapshot.TryGetProperty("logoDocumentId", out var lp) && lp.ValueKind == JsonValueKind.String
+            ? PdfImage.Parse(await c.QuerySingleAsync<byte[]>("select content from document where workspace_id=@ws and id=@id and kind='logo'", new { ws = ctx.WorkspaceId, id = lp.GetGuid() }))
+            : null;
 
     public static async Task<(Guid DocumentId, string Sha256)> EnsurePdf(Ctx ctx, Guid id)
     {
@@ -532,13 +566,7 @@ public static class Sales
             if (inv.pdf_document_id is Guid existing)
                 return (existing, await c0.QuerySingleAsync<string>("select sha256 from document where workspace_id=@ws and id=@existing", new { ws = ctx.WorkspaceId, existing }));
             using var snap = JsonDocument.Parse((string)inv.snapshot);
-            // The logo the invoice was issued with (snapshot), not today's: invoices issued before 018 have none.
-            PdfImage? logo = null;
-            if (snap.RootElement.TryGetProperty("logoDocumentId", out var lp) && lp.ValueKind == JsonValueKind.String)
-            {
-                var content = await c0.QuerySingleAsync<byte[]>("select content from document where workspace_id=@ws and id=@id and kind='logo'", new { ws = ctx.WorkspaceId, id = lp.GetGuid() });
-                logo = PdfImage.Parse(content);
-            }
+            var logo = await SnapshotLogo(c0, ctx, snap.RootElement);
             var bytes = RenderPdf(snap.RootElement, new DateTimeOffset(DateTime.SpecifyKind((DateTime)inv.issued_at, DateTimeKind.Utc)), logo);
             var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
             string number = inv.number;
@@ -657,6 +685,7 @@ public static class Sales
         }
         d["emails"] = Rows.Many(await c.QueryAsync(
             "select id, kind, amount_due, recipient, status, failure, attempts, requested_at, finished_at from invoice_email where workspace_id=@ws and invoice_id=@id order by requested_at", new { ws = ctx.WorkspaceId, id }));
+        d["quote"] = await c.QuerySingleOrDefaultAsync("select id, number from quote where workspace_id=@ws and invoice_id=@id", new { ws = ctx.WorkspaceId, id }) is { } quote ? Rows.One(quote) : null;
         d["refunds"] = Rows.Many(await c.QueryAsync(
             """
             select r.id, r.amount, r.created_at, r.reversed_at, r.reversal_reason, r.journal_entry_id, r.reversal_entry_id, b.booking_date, b.description as bank_description

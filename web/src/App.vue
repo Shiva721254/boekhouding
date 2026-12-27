@@ -4,6 +4,7 @@ import { api, session } from './api';
 import Login from './views/Login.vue';
 import Dashboard from './views/Dashboard.vue';
 import Invoices from './views/Invoices.vue';
+import Quotes from './views/Quotes.vue';
 import Bank from './views/Bank.vue';
 import Purchases from './views/Purchases.vue';
 import Reports from './views/Reports.vue';
@@ -21,6 +22,7 @@ window.addEventListener('hashchange', () => { route.value = currentRoute(); docu
 const pages: Record<string, { title: string; comp: any }> = {
   overzicht: { title: 'Overzicht', comp: Dashboard },
   facturen: { title: 'Facturen', comp: Invoices },
+  offertes: { title: 'Offertes', comp: Quotes },
   bank: { title: 'Bank', comp: Bank },
   inkoop: { title: 'Inkoop', comp: Purchases },
   relaties: { title: 'Relaties', comp: Parties },

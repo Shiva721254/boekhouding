@@ -5,6 +5,7 @@ let nextMsg: { kind: string; text: string } | null = null;
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
+import { mailStatus, pending } from '../mail';
 
 const props = defineProps<{ route: string }>();
 const list = ref<any[]>([]);
@@ -132,13 +133,6 @@ const canRemind = computed(() => canMail.value && detail.value.kind === 'invoice
 const sending = ref(false);
 let poll: ReturnType<typeof setTimeout> | undefined;
 onUnmounted(() => clearTimeout(poll));
-const pending = (m: any) => m.status === 'queued' || m.status === 'sending';
-const mailStatus = (m: any) => m.status === 'sent' ? `verstuurd op ${new Date(m.finished_at).toLocaleString('nl-NL', { timeZone: 'Europe/Amsterdam', dateStyle: 'short', timeStyle: 'short' })}`
-  : m.status !== 'failed' ? (m.attempts ? 'nog niet gelukt, we proberen het opnieuw' : 'wordt verstuurd')
-  : m.failure === 'changed' ? 'niet verstuurd: het openstaande bedrag was intussen veranderd'
-  : m.failure === 'unknown' ? 'onzeker: vraag je klant of de e-mail is aangekomen voordat je hem opnieuw verstuurt'
-  : m.failure === 'login' ? 'niet verstuurd: inloggen bij de mailserver is geweigerd. Controleer het wachtwoord van de mailbox op de server en verstuur opnieuw'
-  : m.failure === 'refused' ? 'geweigerd door de mailserver: controleer het e-mailadres' : 'niet gelukt: de mailserver was niet bereikbaar';
 async function refreshMails(id: string, tries: number) {
   try {
     const d = await api('GET', `/sales-invoices/${id}`);
@@ -195,6 +189,7 @@ async function credit(all: boolean) {
     <div v-if="detail.erased_at" class="alert warn" data-testid="invoice-erased">De bewaartermijn van deze factuur is verstreken. De inhoud, de klantgegevens en de PDF zijn verwijderd; de bedragen staan nog in de boekhouding.</div>
     <p><span :class="['badge', statusClass(detail.display_status)]" data-testid="invoice-status">{{ detail.display_status }}</span>
       Factuurdatum {{ datum(detail.invoice_date) }} · leverdatum {{ datum(detail.supply_date) }} · vervaldatum {{ datum(detail.due_date) }}</p>
+    <p v-if="detail.quote" data-testid="from-quote">Gemaakt van offerte <a :href="`#offertes/${detail.quote.id}`">{{ detail.quote.number }}</a>.</p>
     <div v-if="detail.deadline && detail.deadline.state !== 'ok' && detail.deadline.state !== 'on_time'"
       :class="['alert', detail.deadline.state === 'soon' ? 'warn' : 'error']" data-testid="deadline-warning">
       <template v-if="detail.status === 'draft' && detail.deadline.state === 'soon'">
