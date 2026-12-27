@@ -96,7 +96,7 @@ test('unsupported VAT treatments are visible but cannot be chosen', async ({ pag
   await page.getByRole('link', { name: 'Facturen' }).click();
   await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
   await expect(page.locator('#vat0 option', { hasText: 'nog niet beschikbaar' }).first()).toBeDisabled();
-  await expect(page.locator('#vat0 option:not([disabled])')).toHaveCount(2);
+  await expect(page.locator('#vat0 option:not([disabled])')).toHaveCount(5);
 });
 
 test('supplier bill → outgoing bank payment → allocation → reversal', async ({ page }) => {
@@ -545,13 +545,14 @@ test('retention: the owner sees the 7/10-year overview, sets and lifts a legal h
   await expect(page.getByTestId('retention-hold')).toHaveText('bewaarstop actief');
   await expect(card).toContainText('Reden: boekenonderzoek Belastingdienst');
 
-  // Mark 4100 as real estate (10 years), then back.
+  // 4100 (rent) starts at 10 years; the owner can change it.
   await card.getByText('Rekeningen met gegevens over onroerende zaken (10 jaar)').click();
-  await card.getByLabel('4100 Huisvestingskosten').check();
-  await expect(page.getByRole('status')).toContainText('4100 Huisvestingskosten: bewaartermijn 10 jaar.');
+  await expect(card.getByLabel('4100 Huisvestingskosten')).toBeChecked();
   await card.screenshot({ path: 'docs/evidence/11-bewaartermijn.png' });
   await card.getByLabel('4100 Huisvestingskosten').uncheck();
   await expect(page.getByRole('status')).toContainText('bewaartermijn 7 jaar');
+  await card.getByLabel('4100 Huisvestingskosten').check();
+  await expect(page.getByRole('status')).toContainText('4100 Huisvestingskosten: bewaartermijn 10 jaar.');
 
   await card.getByRole('button', { name: 'Bewaarstop opheffen' }).click();
   await expect(page.getByTestId('retention-hold')).toHaveText('automatisch verwijderen actief');

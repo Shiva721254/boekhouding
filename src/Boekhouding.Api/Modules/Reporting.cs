@@ -201,13 +201,14 @@ public static class Reporting
     // A bill counts from its posting date until its reversal (on the same date), a payment until its reversal is posted: the same dates as account 1600.
     const string PayablesAsOfSql = """
         select b.id, b.supplier_reference, b.supplier_id, b.bill_date, b.due_date, b.gross, p.name as supplier_name,
-          (case when b.reversal_entry_id is not null then 0 else b.gross end
+          (case when rev.posting_date <= @asOf::date then 0 else b.gross end
            - coalesce((select sum(x.amount) from bill_payment x join journal_entry e on e.workspace_id=x.workspace_id and e.id=x.journal_entry_id
                         where x.workspace_id=b.workspace_id and x.bill_id=b.id and e.posting_date <= @asOf::date),0)
            + coalesce((select sum(x.amount) from bill_payment x join journal_entry e on e.workspace_id=x.workspace_id and e.id=x.reversal_entry_id
                         where x.workspace_id=b.workspace_id and x.bill_id=b.id and e.posting_date <= @asOf::date),0))::numeric(19,2) as outstanding
           from purchase_bill b join party p on p.workspace_id=b.workspace_id and p.id=b.supplier_id
           join journal_entry j on j.workspace_id=b.workspace_id and j.id=b.journal_entry_id
+          left join journal_entry rev on rev.workspace_id=b.workspace_id and rev.id=b.reversal_entry_id
          where b.workspace_id=@ws and j.posting_date <= @asOf::date
          order by b.due_date, b.supplier_reference
         """;
@@ -239,6 +240,51 @@ public static class Reporting
         finally { if (own) await c.DisposeAsync(); }
     }
 
+    public sealed record VatPeriod(List<Dictionary<string, object?>> Facts, VatReturnCalc Calc, decimal LedgerOutput, decimal LedgerInput)
+    {
+        public bool Reconciled => LedgerOutput == Calc.OutputVat && LedgerInput == Calc.InputVat;
+    }
+
+    /// <summary>
+    /// VAT facts of a period next to the movement on 1810/1820. Clearing a filed return and an opening balance also touch
+    /// those accounts, but are not VAT of the period itself. Corrections in a suppletie are left out on both sides.
+    /// </summary>
+    internal static async Task<VatPeriod> VatState(NpgsqlConnection c, NpgsqlTransaction? tx, Guid ws, string from, string to)
+    {
+        var facts = Rows.Many(await c.QueryAsync(
+            $"""
+            select rubric, vat_code, sum(base)::numeric(19,2) as base, sum(vat)::numeric(19,2) as vat, count(*)::int as facts from tax_fact t
+             where workspace_id=@ws and tax_date between @from::date and @to::date and not {VatCorrections.InSupplementSql} group by rubric, vat_code order by rubric, vat_code
+            """, new { ws, from, to }, tx));
+        var led = (await c.QueryAsync(
+            $"""
+            select a.system_role, coalesce(sum(l.credit - l.debit),0) as cmd
+              from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
+              join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
+             where l.workspace_id=@ws and a.system_role in ('vat_output','vat_input') and e.posting_date between @from::date and @to::date
+               and e.source_type not in ('vat_return','vat_supplement','opening_balance')
+               and not exists (select 1 from tax_fact t where t.workspace_id=e.workspace_id and t.journal_entry_id=e.id and {VatCorrections.InSupplementSql})
+             group by a.system_role
+            """, new { ws, from, to }, tx)).ToDictionary(r => (string)r.system_role, r => (decimal)r.cmd);
+        var calc = VatReturn.Calculate(facts.Select(f => ((string)f["rubric"]!, (decimal)f["base"]!, (decimal)f["vat"]!)));
+        return new(facts, calc, led.GetValueOrDefault("vat_output"), -led.GetValueOrDefault("vat_input"));
+    }
+
+    /// <summary>
+    /// Services to businesses in other EU countries per VAT number, for the ICP statement. The total equals box 3b, because
+    /// both come from the same facts. The number is the one on the invoice; a credit note follows the invoice it credits.
+    /// </summary>
+    static async Task<List<Dictionary<string, object?>>> Icp(NpgsqlConnection c, NpgsqlTransaction? tx, Guid ws, string from, string to) => Rows.Many(await c.QueryAsync(
+        $"""
+        select x.vat_number, max(x.country) as country, max(x.name) as customer_name, sum(x.base)::numeric(19,2) as services
+          from (select t.base, s->>'vat' as vat_number, s->>'country' as country, s->>'name' as name
+                  from tax_fact t join sales_invoice i on i.workspace_id=t.workspace_id and i.id=t.source_id
+                  left join sales_invoice o on o.workspace_id=i.workspace_id and o.id=i.credits_invoice_id
+                  cross join lateral (select coalesce(o.snapshot, i.snapshot)->'customer' as s) snap
+                 where t.workspace_id=@ws and t.source_type='sales_invoice' and t.rubric='3b' and t.tax_date between @from::date and @to::date and not {VatCorrections.InSupplementSql}) x
+         group by x.vat_number order by x.vat_number
+        """, new { ws, from, to }, tx));
+
     /// <summary>VAT per return rubric, reconciled to the VAT control accounts over the same dates.</summary>
     public static async Task<Dictionary<string, object?>> VatOverview(Ctx ctx, string from, string to, NpgsqlConnection? conn = null, NpgsqlTransaction? tx = null)
     {
@@ -246,36 +292,17 @@ public static class Reporting
         var own = conn is null; var c = conn ?? await ctx.Db.OpenAsync();
         try
         {
-            var facts = Rows.Many(await c.QueryAsync(
-                """
-                select rubric, vat_code, sum(base)::numeric(19,2) as base, sum(vat)::numeric(19,2) as vat, count(*)::int as facts from tax_fact
-                 where workspace_id=@ws and tax_date between @from::date and @to::date group by rubric, vat_code order by rubric, vat_code
-                """, new { ws = ctx.WorkspaceId, from, to }, tx));
-            static bool IsInput(string rubric) => rubric.StartsWith('5');
-            var output = facts.Where(f => !IsInput((string)f["rubric"]!)).Sum(f => (decimal)f["vat"]!);
-            var input = facts.Where(f => IsInput((string)f["rubric"]!)).Sum(f => (decimal)f["vat"]!);
-            var led = (await c.QueryAsync(
-                """
-                select a.system_role, coalesce(sum(l.credit - l.debit),0) as cmd
-                  from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
-                  join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
-                 where l.workspace_id=@ws and a.system_role in ('vat_output','vat_input') and e.posting_date between @from::date and @to::date
-                 group by a.system_role
-                """, new { ws = ctx.WorkspaceId, from, to }, tx)).ToDictionary(r => (string)r.system_role, r => (decimal)r.cmd);
-            var ledgerOutput = led.GetValueOrDefault("vat_output");
-            var ledgerInput = -led.GetValueOrDefault("vat_input");
-            foreach (var f in facts)
-            {
-                f["baseWholeEuros"] = Money.WholeEurosDown((decimal)f["base"]!).ToString("0");
-                f["vatWholeEuros"] = Money.WholeEurosDown((decimal)f["vat"]!).ToString("0");
-            }
+            var v = await VatState(c, tx, ctx.WorkspaceId, from, to);
+            var r = v.Calc;
             return new()
             {
-                ["from"] = from, ["to"] = to, ["ledgerCutoff"] = await Cutoff(c, ctx, tx), ["basis"] = "factuurstelsel", ["rubrics"] = facts,
-                ["outputVat"] = Money.Str(output), ["inputVat"] = Money.Str(input), ["netPayable"] = Money.Str(output - input),
-                ["ledger"] = new { outputVat = Money.Str(ledgerOutput), inputVat = Money.Str(ledgerInput) },
-                ["reconciled"] = ledgerOutput == output && ledgerInput == input,
-                ["note"] = "Concept voor controle. Indienen gebeurt buiten deze applicatie (Mijn Belastingdienst Zakelijk of via je boekhouder).",
+                ["from"] = from, ["to"] = to, ["ledgerCutoff"] = await Cutoff(c, ctx, tx), ["basis"] = "factuurstelsel", ["rubrics"] = v.Facts,
+                ["boxes"] = VatReturns.Boxes(r), ["icp"] = await Icp(c, tx, ctx.WorkspaceId, from, to),
+                ["outputVat"] = Money.Str(r.OutputVat), ["inputVat"] = Money.Str(r.InputVat), ["netPayable"] = Money.Str(r.NetPayable),
+                ["payableWholeEuros"] = r.PayableWholeEuros.ToString("0"), ["roundingAdvantage"] = Money.Str(r.RoundingAdvantage),
+                ["ledger"] = new { outputVat = Money.Str(v.LedgerOutput), inputVat = Money.Str(v.LedgerInput) },
+                ["reconciled"] = v.Reconciled,
+                ["note"] = "Concept voor controle. Indienen gebeurt buiten deze applicatie (Mijn Belastingdienst Zakelijk of via je boekhouder). Btw die je met een suppletie hebt gecorrigeerd, staat niet in dit overzicht.",
             };
         }
         finally { if (own) await c.DisposeAsync(); }

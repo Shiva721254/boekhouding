@@ -57,6 +57,9 @@ public static class Retention
           union all select b.id, b.reversal_entry_id from purchase_bill b where b.workspace_id = @ws and b.id in (select id from roots) and b.reversal_entry_id is not null
           union all select p.bill_id, p.journal_entry_id from bill_payment p where p.workspace_id = @ws and p.bill_id in (select id from roots)
           union all select p.bill_id, p.reversal_entry_id from bill_payment p where p.workspace_id = @ws and p.bill_id in (select id from roots) and p.reversal_entry_id is not null
+          -- An asset's bill stays current until its last depreciation or its disposal.
+          union all select f.bill_id, f.journal_entry_id from fixed_asset_entry f where f.workspace_id = @ws and f.bill_id in (select id from roots)
+          union all select f.bill_id, f.reversal_entry_id from fixed_asset_entry f where f.workspace_id = @ws and f.bill_id in (select id from roots) and f.reversal_entry_id is not null
         )
         select ce.root as id, max(e.posting_date) as last_date, max(a.retention_years) as years
           from case_entries ce
@@ -178,6 +181,8 @@ public static class Retention
                 union select reversal_entry_id from purchase_bill where workspace_id=@ws and id = any(@bills) and reversal_entry_id is not null
                 union select journal_entry_id from bill_payment where workspace_id=@ws and bill_id = any(@bills)
                 union select reversal_entry_id from bill_payment where workspace_id=@ws and bill_id = any(@bills) and reversal_entry_id is not null
+                union select journal_entry_id from fixed_asset_entry where workspace_id=@ws and bill_id = any(@bills)
+                union select reversal_entry_id from fixed_asset_entry where workspace_id=@ws and bill_id = any(@bills) and reversal_entry_id is not null
                 """, new { ws, bills }, tx)).ToArray();
             await c.ExecuteAsync("update purchase_bill set description=@ph, reversal_reason=case when reversal_reason is null then null else @ph end, document_id=null, erased_at=now() where workspace_id=@ws and id = any(@bills)", new { ws, ph = Placeholder, bills }, tx);
             await c.ExecuteAsync("update bill_payment set reversal_reason=@ph where workspace_id=@ws and bill_id = any(@bills) and reversal_reason is not null", new { ws, ph = Placeholder, bills }, tx);

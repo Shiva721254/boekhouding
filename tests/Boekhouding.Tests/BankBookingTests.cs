@@ -147,7 +147,6 @@ public class BankBookingTests : IAsyncLifetime
     public async Task Retention_erases_booking_texts_after_the_account_s_own_term()
     {
         var c = await Client.NewOwner(f, "bret", new() { ["fiscalYear"] = 2025 });
-        Assert.Equal(200, (await c.Post("/accounts/4100/retention", new { years = 10 }, false)).Code);
         var fee = await ImportRow(c, F("retention|standardRow"));
         var rent = await ImportRow(c, F("retention|realEstateRow"));
         Assert.Equal(201, (await c.Post("/bank-bookings", new { bankItemId = fee, accountCode = "4900", amount = "12.50" })).Code);

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { api, ApiError, datum, euro, session } from '../api';
+import SmallBusinessScheme from '../components/SmallBusinessScheme.vue';
 
 const periods = ref<any[]>([]);
 const audit = ref<any[]>([]);
@@ -97,6 +98,13 @@ async function closeYear() {
     await load();
   } catch (e) { fail(e); }
 }
+async function resultToEquity() {
+  try {
+    const r = await api('POST', `/fiscal-years/${year.value}/result-to-equity`, {}, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Resultaat en privé van ${r.year} staan op 0500 Eigen vermogen (${euro(r.toEquity)}), geboekt op ${datum(r.date)}.` };
+    await load();
+  } catch (e) { fail(e); }
+}
 async function reopenYear() {
   try {
     await api('POST', `/fiscal-years/${year.value}/reopen`, { reason: reopenReason.value });
@@ -170,6 +178,11 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
         <thead><tr><th>Rekening</th><th>Kostenplaats</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>
         <tbody><tr v-for="l in preview.lines" :key="`${l.code}-${l.costCentre ?? ''}`"><td>{{ l.code }}</td><td>{{ l.costCentre }}</td><td class="num">{{ Number(l.debit) ? euro(l.debit) : '' }}</td><td class="num">{{ Number(l.credit) ? euro(l.credit) : '' }}</td></tr></tbody></table>
       <p v-else-if="!preview.closed" class="muted">Geen opbrengsten of kosten in dit jaar: er komt geen afsluitboeking, alleen de periodes worden afgesloten.</p>
+      <p v-if="preview.equity?.moved" class="muted">Het resultaat en de privéopnamen staan op 0500 Eigen vermogen.</p>
+      <div v-else-if="preview.equity?.possible" class="alert info" data-testid="year-equity">
+        <p>Heb je een eenmanszaak? Boek het resultaat dan over naar je eigen vermogen: {{ euro(preview.equity.result) }} van 0900 en {{ euro(preview.equity.privateBalance) }} van 0510 Privé. Samen {{ euro(preview.equity.toEquity) }} naar 0500, op 1 januari {{ Number(year) + 1 }}. Bij een bv beslissen de aandeelhouders over de winst; gebruik deze knop dan niet.</p>
+        <button v-if="session.role !== 'viewer'" type="button" class="secondary" @click="resultToEquity">Naar eigen vermogen boeken</button>
+      </div>
       <div class="row" style="margin-top: 12px">
         <button v-if="!preview.closed" class="shrink" :disabled="!preview.canClose" @click="closeYear">Boekjaar {{ year }} afsluiten</button>
         <template v-if="preview.closed && session.role === 'owner'">
@@ -201,7 +214,7 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
       <button v-else class="secondary" @click="setHold(false)">Bewaarstop opheffen</button>
       <details style="margin-top: 12px">
         <summary>Rekeningen met gegevens over onroerende zaken (10 jaar)</summary>
-        <p class="hint">Vink een rekening aan als de boekingen erop over onroerende zaken gaan. Twijfel je, vraag het je boekhouder: langer bewaren mag altijd.</p>
+        <p class="hint">Huisvestingskosten (4100) staat standaard op 10 jaar. Vink een andere rekening aan als de boekingen erop over onroerende zaken gaan. Twijfel je, vraag het je boekhouder: langer bewaren mag altijd.</p>
         <table><caption class="sr-only">Bewaartermijn per rekening</caption><tbody>
           <tr v-for="a in accounts" :key="a.id"><td><label :for="`re-${a.code}`">{{ a.code }} {{ a.name }}</label></td>
             <td><input :id="`re-${a.code}`" type="checkbox" :checked="a.retention_years === 10" @change="setYears(a, ($event.target as HTMLInputElement).checked)" /></td></tr>
@@ -237,6 +250,7 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
       <button type="submit" class="shrink">Kostenplaats toevoegen</button>
     </form>
   </div>
+  <SmallBusinessScheme />
   <div class="card" data-testid="logo"><h2>Logo op facturen</h2>
     <p class="hint">PNG of JPEG, maximaal 1 MB. Het logo komt rechtsboven op elke factuur en creditnota die je vanaf nu uitreikt
       (maximaal 150 × 60 punt, verhouding blijft gelijk). Een al uitgereikte factuur verandert niet.</p>

@@ -1,0 +1,15 @@
+{
+  "_comment": "Marking a VAT return as filed and clearing 1810/1820 against 1830. Derived by hand from docs/ARCHITECTURE-v2.0.md §4.1 and the amounts in vat-rounding.expected.json before the code was written; do not regenerate from code output. EUR.",
+  "_derivation": [
+    "Q1: due 421.05 + 9.50 = 430.55, deductible 26.90. On the return 421 + 9 - 27 = 403. 1810 is emptied (debit 430.55), 1820 is emptied (credit 26.90), 403.00 is owed on 1830 and the rounding advantage 430.55 - 26.90 - 403.00 = 0.65 is a gain on 4990.",
+    "Paying 403.00 from the bank to 1830 brings 1830 to zero.",
+    "Q2: only a bill of 50.02 x 21% = 10.5042 -> 10.50 deductible, 11 on the return. Claim 11.00 on 1830 (debit), 1820 emptied (credit 10.50), gain 0.50."
+  ],
+  "journals": {
+    "q1": [["1810", "430.55", "0.00"], ["1820", "0.00", "26.90"], ["1830", "0.00", "403.00"], ["4990", "0.00", "0.65"]],
+    "q1Undone": [["1810", "0.00", "430.55"], ["1820", "26.90", "0.00"], ["1830", "403.00", "0.00"], ["4990", "0.65", "0.00"]],
+    "q2": [["1820", "0.00", "10.50"], ["1830", "11.00", "0.00"], ["4990", "0.00", "0.50"]]
+  },
+  "q1": { "payable": "403", "paid": "-403,00" },
+  "q2": { "net": "50.02", "payable": "-11" }
+}

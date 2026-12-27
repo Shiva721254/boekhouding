@@ -15,6 +15,8 @@ public static class Ledger
     /// <summary>Dutch default chart (subset). RGS mapping is open decision D-COA-1.</summary>
     public static readonly (string Code, string Name, string Type, string? Role)[] DefaultChart =
     [
+        ("0200", "Bedrijfsmiddelen (aanschafwaarde)", "asset", "fixed_assets"),
+        ("0290", "Afschrijving bedrijfsmiddelen", "asset", "accumulated_depreciation"),
         ("0500", "Eigen vermogen", "equity", "equity"),
         ("0510", "Privéstortingen en -opnamen", "equity", null),
         ("0900", "Resultaat lopend boekjaar (afsluiting)", "equity", "retained_earnings"),
@@ -30,15 +32,20 @@ public static class Ledger
         ("4500", "Kantoorkosten", "expense", null),
         ("4600", "Reis- en verblijfkosten", "expense", null),
         ("4700", "Software en abonnementen", "expense", null),
+        ("4800", "Afschrijvingskosten", "expense", "depreciation"),
         ("4900", "Algemene kosten", "expense", null),
+        ("4990", "Afrondingsverschillen btw", "expense", "vat_rounding"),
         ("8000", "Omzet dienstverlening", "revenue", "revenue_services"),
     ];
+
+    /// <summary>Rent is kept 10 years, as records on real estate are; the owner can change it per account (migration 034).</summary>
+    const string HousingCosts = "4100";
 
     public static async Task SeedChart(NpgsqlConnection c, NpgsqlTransaction tx, Guid ws)
     {
         foreach (var a in DefaultChart)
-            await c.ExecuteAsync("insert into account (workspace_id, code, name, type, system_role) values (@ws,@Code,@Name,@Type,@Role)",
-                new { ws, a.Code, a.Name, a.Type, a.Role }, tx);
+            await c.ExecuteAsync("insert into account (workspace_id, code, name, type, system_role, retention_years) values (@ws,@Code,@Name,@Type,@Role,@years)",
+                new { ws, a.Code, a.Name, a.Type, a.Role, years = a.Code == HousingCosts ? Retention.RealEstateYears : Retention.DefaultYears }, tx);
         var alg = await c.QuerySingleAsync<Guid>("insert into cost_centre (workspace_id, code, name) values (@ws,'ALG','Algemeen') returning id", new { ws }, tx);
         await c.ExecuteAsync("update workspace set default_cost_centre_id=@alg where id=@ws", new { ws, alg }, tx);
     }

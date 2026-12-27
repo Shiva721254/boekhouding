@@ -77,20 +77,13 @@ public class VatTests
     }
 
     [Theory]
-    [InlineData("KOR")] [InlineData("EXEMPT")] [InlineData("NL_ZERO_0")] [InlineData("REVERSE_CHARGE_NL")] [InlineData("EU_B2B_SERVICES")] [InlineData("OSS")] [InlineData("NOPE")]
+    [InlineData("EXEMPT")] [InlineData("NL_ZERO_0")] [InlineData("EU_SERVICES_21")] [InlineData("OSS")] [InlineData("NOPE")]
     public void Unsupported_treatments_are_blocked(string code) =>
         Assert.Throws<VatBlockedException>(() => Vat.Calculate(Lines(1, 10m, code), RoundingMethod.PerInvoice));
 
     [Fact]
     public void Credit_note_mirrors_signs() =>
         Assert.Equal(-1210m, Vat.Calculate([new LineInput("x", -1, 1000m, "NL_HIGH_21")], RoundingMethod.PerInvoice).Gross);
-
-    [Fact]
-    public void Whole_euro_return_presentation()
-    {
-        Assert.Equal(210m, Money.WholeEurosDown(210.99m));
-        Assert.Equal(-1m, Money.WholeEurosDown(-0.50m));
-    }
 }
 
 public class BankCsvTests

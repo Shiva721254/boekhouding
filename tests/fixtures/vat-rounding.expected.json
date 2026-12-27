@@ -1,0 +1,17 @@
+{
+  "_comment": "Whole euros on the VAT return (D-VAT-3). Derived by hand from the rule of the Belastingdienst (VAT amounts in whole euros, rounding in the entrepreneur's own favour) before the code was written; do not regenerate from code output. EUR.",
+  "_source": "https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken/btw-bedrag_afronden",
+  "_derivation": [
+    "Rubric 1a: 2005.00 x 21% = 421.05. Due, so down: 421.",
+    "Rubric 1b: 105.50 x 9% = 9.495, on the invoice 9.50. Due, so down: 9. Turnover 105.50 down: 105.",
+    "Rubric 5b is one box for both rates: 101.43 x 21% = 21.3003 -> 21.30 and 62.22 x 9% = 5.5998 -> 5.60, together 26.90. Deductible, so up, once: 27. Rounding each rate first would give 22 + 6 = 28, which is wrong.",
+    "Exact: 421.05 + 9.50 - 26.90 = 403.65. On the return: 421 + 9 - 27 = 403. Advantage 0.65."
+  ],
+  "sales": [["2005.00", "NL_HIGH_21"], ["105.50", "NL_LOW_9"]],
+  "bills": [["101.43", "NL_HIGH_21"], ["62.22", "NL_LOW_9"]],
+  "boxes": [["1a", "2005.00", "421.05", "2005", "421"], ["1b", "105.50", "9.50", "105", "9"], ["5b", "163.65", "26.90", "", "27"]],
+  "netPayable": "403.65",
+  "payableWholeEuros": "403",
+  "roundingAdvantage": "0.65",
+  "negative": { "due": ["-4.20", "-5"], "deductible": ["-4.20", "-4"] }
+}

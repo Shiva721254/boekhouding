@@ -237,9 +237,17 @@ public static class Api
         ws.MapPatch("/cost-centres/{id:guid}", async (HttpContext h, Guid id, CostCentrePatch b) => J(await CostCentres.Update(C(h), id, b)));
         ws.MapGet("/periods", H(async (HttpContext h) => J(await Ledger.ListPeriods(C(h)))));
         ws.MapPost("/fiscal-years", async (HttpContext h, YearInput b) => J(await Ledger.CreateYear(C(h), b.Year)));
+        ws.MapGet("/vat-returns", H(async (HttpContext h) => J(await VatReturns.List(C(h)))));
+        ws.MapGet("/vat-returns/preview", H(async (HttpContext h) => J(await VatReturns.Preview(C(h), Q(h, "from"), Q(h, "to")))));
+        ws.MapPost("/vat-returns", async (HttpContext h, VatReturnInput b) => R(h, await VatReturns.File(C(h), b, Idem(h))));
+        ws.MapGet("/vat-corrections", H(async (HttpContext h) => J(await VatCorrections.List(C(h)))));
+        ws.MapPost("/vat-returns/{id:guid}/supplements", async (HttpContext h, Guid id, VatSupplementInput b) => R(h, await VatCorrections.FileSupplement(C(h), id, b, Idem(h))));
+        ws.MapPost("/vat-supplements/{id:guid}/undo", async (HttpContext h, Guid id, VatReturnUndoInput b) => R(h, await VatCorrections.UndoSupplement(C(h), id, b, Idem(h))));
+        ws.MapPost("/vat-returns/{id:guid}/undo", async (HttpContext h, Guid id, VatReturnUndoInput b) => R(h, await VatReturns.Undo(C(h), id, b, Idem(h))));
         ws.MapGet("/fiscal-years", H(async (HttpContext h) => J(await YearEnd.List(C(h)))));
         ws.MapGet("/fiscal-years/{year:int}/close", async (HttpContext h, int year) => J(await YearEnd.Preview(C(h), year)));
         ws.MapPost("/fiscal-years/{year:int}/close", async (HttpContext h, int year) => R(h, await YearEnd.Close(C(h), year, Idem(h))));
+        ws.MapPost("/fiscal-years/{year:int}/result-to-equity", async (HttpContext h, int year) => R(h, await YearResult.Move(C(h), year, Idem(h))));
         ws.MapPost("/fiscal-years/{year:int}/reopen", async (HttpContext h, int year, YearReopenInput b) => J(await YearEnd.Reopen(C(h), year, b.Reason)));
         ws.MapGet("/retention", H(async (HttpContext h) => J(await Retention.Overview(C(h)))));
         ws.MapPost("/retention/hold", async (HttpContext h, RetentionHoldInput b) => J(await Retention.SetHold(C(h), b)));
@@ -307,6 +315,14 @@ public static class Api
         });
 
         ws.MapPost("/documents", async (HttpContext h, UploadInput b) => J(await Purchases.UploadReceipt(C(h), b), 201));
+        ws.MapGet("/assets", H(async (HttpContext h) => J(await FixedAssets.List(C(h)))));
+        ws.MapPost("/assets/depreciation", async (HttpContext h, DepreciateInput b) => R(h, await FixedAssets.Depreciate(C(h), b, Idem(h))));
+        ws.MapPost("/assets/{billId:guid}/dispose", async (HttpContext h, Guid billId, DisposeInput b) => R(h, await FixedAssets.Dispose(C(h), billId, b, Idem(h))));
+        ws.MapPost("/assets/{billId:guid}/reverse", async (HttpContext h, Guid billId, ReverseInput b) => R(h, await FixedAssets.ReverseLast(C(h), billId, b, Idem(h))));
+        ws.MapGet("/kor", H(async (HttpContext h) => J(await SmallBusiness.Get(C(h)))));
+        ws.MapPost("/kor", async (HttpContext h, KorStartInput b) => J(await SmallBusiness.Start(C(h), b), 201));
+        ws.MapPut("/kor/{id:guid}", async (HttpContext h, Guid id, KorEndInput b) => J(await SmallBusiness.End(C(h), id, b)));
+        ws.MapDelete("/kor/{id:guid}", async (HttpContext h, Guid id) => J(await SmallBusiness.Remove(C(h), id)));
         ws.MapPut("/logo", async (HttpContext h, UploadInput b) => J(await Branding.SetLogo(C(h), b)));
         ws.MapDelete("/logo", H(async (HttpContext h) => J(await Branding.RemoveLogo(C(h)))));
         ws.MapGet("/logo", H(async (HttpContext h) => await Branding.GetLogo(C(h)) is { } l

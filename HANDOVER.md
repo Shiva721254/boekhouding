@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `029_product.sql`; the next one is 030 |
+| Latest migration | `036_fixed_asset.sql` (on `develop`); the next one is 037 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -18,15 +18,15 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #73 (`2dfb898`, 27 December 2026), migration 026. New since PR #57: quotes (make, change, delete, make final, PDF, accept or decline, turn into a draft invoice, send by e-mail: PR #70, #71, #72); the browser asks for a new version on every visit (PR #68); package updates (PR #61, #62, #64, #65) |
-| `develop`, not released yet | Invoice totals under the right column (PR #75); a stored receipt can be downloaded on the page Inkoop (PR #76); a wrongly booked purchase bill can be reversed and booked again (migration 027); search and filter in the lists of invoices, quotes and purchase bills (PR #79); recurring invoices: an issued invoice can be repeated as a draft every month, quarter or year (PR #80, migration 028); a list of products and services to fill in invoice and quote lines (migration 029) |
-| Test site `shivaboekhouding.nl` | `2dfb898`, updated and checked on 27 December 2026 (migration 026). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
+| `main` | Release PR #82 (`f121e87`, 27 December 2026), migration 029. New since PR #73: invoice totals under the right column (PR #75); a stored receipt can be downloaded on the page Inkoop (PR #76); a wrongly booked purchase bill can be reversed and booked again (PR #77, migration 027); the message after issuing an invoice appears once the page is up to date (PR #78); search and filter in the lists of invoices, quotes and purchase bills (PR #79); recurring invoices: an issued invoice can be repeated as a draft every month, quarter or year (PR #80, migration 028); a list of products and services to fill in invoice and quote lines (PR #81, migration 029) |
+| `develop` | Same as `main`, plus: VAT return rounded per box in the entrepreneur's favour (D-VAT-3, answered from the published rule); a VAT return can be marked as filed, which clears 1810/1820 against 1830 (migration 030); VAT of a filed return can be corrected, with a suppletie above € 1,000 (migration 031); purchases from abroad and with reverse-charged VAT (boxes 2a, 4a, 4b; migration 032); reverse-charged sales and services to EU businesses, with the ICP list (boxes 1e, 3b); the KOR, with its dates and turnover limit (migration 033); rent on 4100 kept 10 years (migration 034); the result and private withdrawals of a closed year to equity, for a sole trader (migration 035); business assets with depreciation, page Bedrijfsmiddelen (migration 036) |
+| Test site `shivaboekhouding.nl` | `f121e87`, updated and checked on 27 December 2026 (migration 029). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
 
 **1. Release of 27 December 2026: done**
 
-Release PR #73 is merged and the test site runs it. Checked there with made-up data: make a quote, make it final, send it by e-mail through the real mail server, accept it and turn it into a draft invoice. The first release of that day (PR #57) was checked too, except the QR code for two-step login (covered by the browser tests).
+Release PR #82 is merged and the test site runs it. Checked there with made-up data: add a product and use it in a draft invoice, search and filter, start, pause, resume and stop a recurring invoice, book a purchase bill with a receipt, open the receipt and reverse the bill. Not seen there yet: a recurring draft made by the server on its date (covered by the automated tests). The earlier releases of that day (PR #57 and #73) were checked too, except the QR code for two-step login (covered by the browser tests).
 
 **2. Owner actions**
 
@@ -45,11 +45,10 @@ The review pack with worked examples is [docs/BOOKKEEPER-REVIEW.md](docs/BOOKKEE
 | # | Question | What waits for it |
 |---|---|---|
 | V1 | Year result to 0900, or straight to 0500? | Profit appropriation |
-| V2 | Whole-euro rounding on the VAT return (D-VAT-3) | Filing any return; clearing 1810/1820 against 1830 |
 | V3, V4 | Retention of 7 and 10 years, and what counts as real estate | Confirmation of the built rules |
 | V5 | The last credit note takes the VAT rounding difference | Confirmation |
 | V6 | Opening items without VAT through 0990 | Confirmation |
-| New | Use of account 1830 Btw-afdracht for VAT paid or received (added after the pack was sent) | Confirmation |
+| New | Use of account 1830 Btw-afdracht, and 4990 for the rounding advantage on the return (added after the pack was sent) | Confirmation |
 | New | Number ranges for own ledger accounts: balance sheet 0 to 3, expenses 4 to 7 and 9, other income 9 | Confirmation |
 | D-COA-1 | Map the chart of accounts to RGS? | RGS mapping |
 
@@ -82,10 +81,11 @@ The plan is to keep all Shiva Computers bookkeeping in this app from 1 April 202
 
 ## Known gaps (not built and not claimed)
 
-- Profit appropriation (moving 0900 into equity or reserves after the year), depreciation and accruals.
+- Profit appropriation for a BV (0900 to reserves or dividend) and accruals. A sole trader can move 0900 and 0510 to 0500.
+- Depreciation: assets come from a purchase bill, one asset per bill. Assets bought before this administration started cannot be added yet. Goodwill, buildings and land are not built.
 - Two-step login is required for everyone (D-SEC-1). The owner can reset a member's two-step login (Periodes en logboek → Toegang, with a reason in the audit log), but only for a member of that workspace alone; a person with access to several workspaces, or an owner, still needs a database action by an administrator.
-- Retention: which accounts hold data on real estate (10 years) is marked by the owner; a bookkeeper should confirm. OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet.
-- Chart of accounts not yet mapped to RGS (D-COA-1). Whole-euro rounding on the VAT return not confirmed (D-VAT-3).
+- Retention: rent (4100) is kept 10 years by the owner's decision; other accounts with data on real estate are marked by the owner. OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet.
+- Chart of accounts not yet mapped to RGS (D-COA-1).
 - Bank match suggestions (docs/BANK-MATCHING.md): invoice number, amount, earlier IBAN and name are scored; partial and combined payments are proposed; nothing is booked without the user confirming. Not yet tried on a real bank export.
 - Bank files: camt.053 and MT940 are read next to our CSV template (docs/BANK-CSV-FORMAT.md). Tested with synthetic fixtures only: import one real export per bank in a test workspace before relying on it. No live bank connection (PSD2, D-BANK-1).
 - E-mail: a bounce arrives in the sender mailbox and is not read by the app. Reminders carry no collection costs or interest and are never sent automatically.

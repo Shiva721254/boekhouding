@@ -31,6 +31,34 @@ Test counts and "not deployed" remarks inside an item describe the day it was wr
 | #32, #34 | Domain, e-mail settings and shared-server mode | [DEPLOY.md](DEPLOY.md) |
 | #36, #40, #41, #42, #44 | Bank lines without an invoice, own accounts, Relaties, invoice e-mail, reminders | below |
 
+## VAT return: rounding and marking as filed (27 December 2026)
+
+The rules come from the published pages of the Belastingdienst, because the bookkeeper's answers were still open. The owner chose to build on them.
+
+- **Rounding (PR #84).** Every box is added up over all rates and rounded once: due VAT and turnover down, deductible VAT up. Before, deductible VAT was rounded down and per VAT code. Code `Domain/VatReturn.cs`, fixture `vat-rounding.expected.json`.
+- **Marking a return as filed.** Migration `030_vat_return.sql`, *Rapporten → Btw → Aangifte ingediend?*. Filing itself stays outside the app. The clearing entry is dated on the filing date, so a month that is already locked is no problem. The filed period is closed for VAT only, not for other entries: locking the months would block the year-end close, which posts on 31 December. The account numbers 1830 and 4990 are a choice, not an official rule. Fixture `vat-return.expected.json`.
+- **Correcting filed VAT.** Migration `031_vat_correction.sql`. A late bill or a reversal in a filed period is booked on a later date and remembers what it corrects. Above € 1,000 the next return is blocked until the suppletie is marked. The limit is checked per filed return and for all together, because the official page does not say which one counts. Fixture `vat-correction.expected.json`.
+
+## Purchases from abroad and reverse-charged VAT (27 December 2026)
+
+A purchase bill can now be a service or goods from another EU country (box 4b), a service from outside the EU (4a) or reverse-charged in the Netherlands (2a). The supplier is owed the net amount; the VAT is booked as due and as deductible at once, so nothing is paid on balance. The landcode of the supplier must fit the choice. Not covered: goods from outside the EU (customs), foreign VAT charged by the supplier, other rates, Northern Ireland, and businesses that may not deduct all VAT. Migration `032_bill_supply_date.sql`, fixture `purchases-abroad.expected.json`.
+
+## Business assets and depreciation (27 December 2026)
+
+Tick *Dit is een bedrijfsmiddel* when booking a bill at *Inkoop*. The cost goes to 0200 instead of a cost account. *Bedrijfsmiddelen* books the depreciation of a year for all assets at once, in order of years; closing a year is refused while its depreciation is missing. Yearly amounts are differences of rounded totals, so they always add up to cost minus residual value. A sold or broken asset leaves the books and its book value becomes a cost. The bill is kept 7 years after the last entry on the asset. Migration 036. Fixture: `tests/fixtures/depreciation.expected.json`.
+
+## Result of a closed year to equity (27 December 2026)
+
+*Periodes en logboek → Jaarafsluiting* offers this for a closed year, for a sole trader only. On 1 January of the next year, 0900 and 0510 go to zero against 0500, so the balance sheet of 31 December still shows them apart. Reopening the year takes the entry back. It uses the balances up to 31 December, so earlier years that were never moved go along. Migration 035. Fixture: `tests/fixtures/result-to-equity.expected.json`.
+
+## KOR, the small business scheme (27 December 2026)
+
+The owner sets the start date at *Periodes en logboek*, and later the first day with normal VAT. In between, sales have no VAT and the invoice mentions the exemption; the VAT on a bill is part of the cost. The invoice that takes the turnover of the calendar year over € 20.000 is refused, because it must already have VAT. VAT that the buyer calculates (a service from abroad) stays due and is not deducted. Not built: herziening, and services to businesses in other EU countries during the KOR. Migration 033. Fixture: `tests/fixtures/small-business-scheme.expected.json`.
+
+## Reverse-charged sales and the ICP list (27 December 2026)
+
+An invoice line can be reverse-charged in the Netherlands (box 1e) or be a service to a business in another EU country (box 3b). The invoice carries "btw verlegd" and the customer's VAT number. *Rapporten → Btw* shows the ICP list per VAT number; it comes from the same facts as box 3b, so the totals agree. The user checks the number on the VIES site; the app does not call it. No migration. Fixture `reverse-charge-sales.expected.json`.
+
 ## Kostenplaatsen (14 December 2026)
 
 Migration `016_cost_centres.sql` (renumbered from 004 when main and develop were reunited; it adds row-level security to `cost_centre`), API `GET/POST /cost-centres`, `PATCH /cost-centres/{id}`, kostenplaats on invoice lines and bills, `GET /reports/profit-and-loss?costCentre=CODE` and `GET /reports/profit-and-loss-by-cost-centre`, UI in Instellingen, Facturen, Inkoop and Rapporten. Tests: 4 new xUnit tests + 1 Playwright test. Part of the plan to keep all Shiva Computers bookkeeping in this app (switch planned 1 April 2027). The general ledger report and the accountant export (`accountant-export-v2`) show the kostenplaats per line; the export also has `kostenplaatsen.csv` (result per kostenplaats).

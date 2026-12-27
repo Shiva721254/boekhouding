@@ -1,0 +1,18 @@
+{
+  "_comment": "Correcting VAT of a return that is already filed. Derived by hand from docs/ARCHITECTURE-v2.0.md §4.1 and the published correction rule before the code was written; do not regenerate from code output. EUR.",
+  "_derivation": [
+    "Q1 as filed: bills of 100.00 and 6000.10, VAT 21.00 + 1260.021 -> 1260.02, together 1281.02 deductible. On the return 1282 back; 1820 emptied (credit 1281.02), claim 1282.00 on 1830, gain 0.98.",
+    "Small, in Q2: the bill of 100.00 is reversed (5b -21.00) and a Q1 bill of 50.02 arrives late (50.02 x 21% = 10.5042 -> 10.50). Net 21.00 - 10.50 = 10.50 to pay, not above 1000, so it goes in the Q2 return: 5b = -10.50, rounded up = -10, so 10 to pay. 1820 holds 10.50 credit and is emptied by a debit, 10.00 owed on 1830, gain 0.50.",
+    "Large, in Q2: the bill of 6000.10 is reversed, 1260.02 to pay, above 1000, so by suppletie. Q1 becomes 21.00 deductible, 21 back. 1282 was claimed, so 1261 is to be paid. 1820 emptied (debit 1260.02), 1261.00 owed on 1830, and the earlier gain of 0.98 falls away (debit 4990). 1830 then holds 21.00 claim, which is what the corrected Q1 return says. Q2 itself is a nil return."
+  ],
+  "bills": { "small": "100.00", "large": "6000.10", "late": "50.02" },
+  "journals": {
+    "q1": [["1820", "0.00", "1281.02"], ["1830", "1282.00", "0.00"], ["4990", "0.00", "0.98"]],
+    "smallReversed": [["1600", "121.00", "0.00"], ["1820", "0.00", "21.00"], ["4500", "0.00", "100.00"]],
+    "smallQ2": [["1820", "10.50", "0.00"], ["1830", "0.00", "10.00"], ["4990", "0.00", "0.50"]],
+    "supplement": [["1820", "1260.02", "0.00"], ["1830", "0.00", "1261.00"], ["4990", "0.98", "0.00"]],
+    "supplementUndone": [["1820", "0.00", "1260.02"], ["1830", "1261.00", "0.00"], ["4990", "0.00", "0.98"]]
+  },
+  "small": { "net": "10.50", "payable": "10" },
+  "large": { "net": "1260.02", "newPayable": "-21", "payable": "1261", "after1830": "21.00" }
+}

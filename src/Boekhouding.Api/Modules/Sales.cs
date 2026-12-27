@@ -306,6 +306,27 @@ public static class Sales
         return p;
     }
 
+    /// <summary>Without VAT on the invoice, the customer must be a business in the right country with a VAT number.</summary>
+    static IEnumerable<string> ReverseChargeProblems(List<VatTreatment> used, string country, string vatNumber)
+    {
+        if (used.All(t => t.Region == PartyRegion.Any)) yield break;
+        foreach (var t in used.Where(t => !CrossBorder.Fits(t.Region, country)))
+            yield return $"\"{t.Label}\" past niet bij het land van de klant ({country}). Pas de landcode aan bij Relaties, of kies een andere btw-behandeling.";
+        if (!VatNumber.Fits(vatNumber, country)) yield return "Het btw-id van de klant ontbreekt of past niet bij het land van de klant. Vul het in bij Relaties.";
+        if (used.Count > 1 && used.Any(t => t.CountsOnDelivery)) yield return "Zet een dienst aan een ondernemer in een ander EU-land op een eigen factuur, zonder regels met een andere btw-behandeling.";
+    }
+
+    /// <summary>
+    /// A service to an EU business counts in the period of delivery, also on the ICP list; a credit note counts on its own
+    /// date. If the return over the delivery date is already filed, the invoice counts on its own date as a correction.
+    /// </summary>
+    static async Task<(string Date, string? Corrects)> TaxDate(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, VatTreatment t, string invoiceDate, string supplyDate, bool isCredit)
+    {
+        if (!t.CountsOnDelivery || isCredit || supplyDate == invoiceDate) return (invoiceDate, null);
+        if (!await VatCorrections.IsFiled(c, tx, ctx.WorkspaceId, supplyDate)) return (supplyDate, null);
+        return (invoiceDate, string.CompareOrdinal(supplyDate, invoiceDate) < 0 ? supplyDate : null);
+    }
+
     /// <summary>Put an amount on its natural side; a negative amount (credit note) moves to the other side.</summary>
     static PostingLine Side(Guid account, decimal amount, bool naturalDebit, Guid? party, string desc) =>
         (naturalDebit == amount >= 0) ? new PostingLine(account, Math.Abs(amount), 0, party, desc) : new PostingLine(account, 0, Math.Abs(amount), party, desc);
@@ -333,7 +354,6 @@ public static class Sales
         var ws = await c.QuerySingleAsync("select * from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx);
         var cust = await c.QuerySingleAsync("select * from party where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id = (Guid)inv.customer_id }, tx);
         List<string> problems = ParticularsProblems(ws, cust);
-        if (problems.Count > 0) throw AppError.Invalid("De factuur mist verplichte gegevens.", new { problems });
 
         var lineRows = await c.QueryAsync("select * from sales_invoice_line where workspace_id=@ws and invoice_id=@id order by line_no", new { ws = ctx.WorkspaceId, id }, tx);
         var lines = lineRows.Select(l => new LineInput((string)l.description, (decimal)l.quantity, (decimal)l.unit_price, (string)l.vat_code)).ToList();
@@ -341,16 +361,22 @@ public static class Sales
         if ((string)inv.kind == "credit_note" && inv.credits_invoice_id is Guid creditsId)
             k = await ClosingCreditAdjustment(c, tx, ctx, creditsId, lineRows.ToList(), k);
 
+        var isCredit = (string)inv.kind == "credit_note";
+        if (!isCredit) problems.AddRange(ReverseChargeProblems(k.Groups.Select(g => Vat.Treatments[g.VatCode]).ToList(), (string)cust.country, (string)cust.vat_number));
+        if (problems.Count > 0) throw AppError.Invalid("De factuur mist verplichte gegevens.", new { problems });
+
         // The series row lock serialises issuance: numbers are unique and gapless per series.
         Guid seriesId = inv.series_id;
         var s = await c.QuerySingleAsync("select prefix, next_number from number_series where workspace_id=@ws and id=@seriesId for update", new { ws = ctx.WorkspaceId, seriesId }, tx);
         var number = $"{(string)s.prefix}{((long)s.next_number).ToString(CultureInfo.InvariantCulture).PadLeft(4, '0')}";
         await c.ExecuteAsync("update number_series set next_number = next_number + 1 where workspace_id=@ws and id=@seriesId", new { ws = ctx.WorkspaceId, seriesId }, tx);
 
+        // After the series lock, so two invoices issued at once cannot both fit under the turnover limit.
+        if (!isCredit) await SmallBusiness.RequireSaleFits(c, tx, ctx.WorkspaceId, k, (string)Rows.Date(inv.supply_date));
+
         var receivables = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "receivables");
         var revenue = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "revenue_services");
         var vatOut = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_output");
-        var isCredit = (string)inv.kind == "credit_note";
         var label = isCredit ? "Creditnota" : "Factuur";
         Guid custId = cust.id;
         var postLines = new List<PostingLine> { Side(receivables, k.Gross, true, custId, $"{label} {number}") };
@@ -366,13 +392,16 @@ public static class Sales
         var invoiceDate = Rows.Date(inv.invoice_date);
         var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(invoiceDate, $"{label} {number} – {(string)cust.name}", "sales_invoice", id, $"sales_invoice.issue:{id}", postLines));
 
-        foreach (var g in k.Groups)
+        foreach (var g in k.Groups.Where(g => g.VatCode != SmallBusinessScheme.Code)) // the KOR has no box on the return
+        {
+            (string taxDate, string? corrects) = await TaxDate(c, tx, ctx, Vat.Treatments[g.VatCode], (string)invoiceDate, (string)Rows.Date(inv.supply_date), (bool)isCredit);
             await c.ExecuteAsync(
                 """
-                insert into tax_fact (workspace_id, source_type, source_id, journal_entry_id, tax_date, vat_code, rubric, base, vat, rule_version)
-                values (@ws,'sales_invoice',@id,@entry,@date::date,@code,@rubric,@base,@vat,@rule)
+                insert into tax_fact (workspace_id, source_type, source_id, journal_entry_id, tax_date, vat_code, rubric, base, vat, rule_version, corrects_date)
+                values (@ws,'sales_invoice',@id,@entry,@date::date,@code,@rubric,@base,@vat,@rule,@corrects::date)
                 """,
-                new { ws = ctx.WorkspaceId, id, entry = posted.EntryId, date = invoiceDate, code = g.VatCode, rubric = Vat.Treatments[g.VatCode].SalesRubric, @base = g.Base, vat = g.Vat, rule = Vat.RuleVersion }, tx);
+                new { ws = ctx.WorkspaceId, id, entry = posted.EntryId, date = taxDate, corrects, code = g.VatCode, rubric = Vat.Treatments[g.VatCode].SalesRubric, @base = g.Base, vat = g.Vat, rule = Vat.RuleVersion }, tx);
+        }
 
         string? originalNumber = inv.credits_invoice_id is Guid orig
             ? await c.QuerySingleOrDefaultAsync<string>("select number from sales_invoice where workspace_id=@ws and id=@orig", new { ws = ctx.WorkspaceId, orig }, tx)
@@ -532,6 +561,7 @@ public static class Sales
         pdf.Line(G(sup, "name"), 10, true).Line(G(sup, "address")).Line($"{G(sup, "postalCode")} {G(sup, "city")}")
            .Line($"KVK-nummer: {G(sup, "kvk")}").Line($"Btw-id: {G(sup, "vat")}").Line($"IBAN: {G(sup, "iban")}").Space();
         pdf.Line("Aan:").Line(G(cus, "name"), 10, true).Line(G(cus, "address")).Line($"{G(cus, "postalCode")} {G(cus, "city")}");
+        if (G(cus, "country") is not ("NL" or "")) pdf.Line($"Land: {G(cus, "country")}");
         if (G(cus, "vat") != "") pdf.Line($"Btw-id klant: {G(cus, "vat")}");
     }
 
@@ -545,8 +575,10 @@ public static class Sales
             pdf.Line($"{G(l, "description")}  {q} × {price}  ({Vat.Treatments[G(l, "vatCode")].Label})  {Eur(G(l, "net"))}");
         }
         pdf.Space();
-        foreach (var g in s.GetProperty("groups").EnumerateArray())
+        foreach (var g in s.GetProperty("groups").EnumerateArray().Where(g => G(g, "vatCode") != SmallBusinessScheme.Code)) // no VAT at all on the document
             pdf.Line($"Grondslag {G(g, "label")}: {Eur(G(g, "base"))}    Btw: {Eur(G(g, "vat"))}");
+        foreach (var note in s.GetProperty("groups").EnumerateArray().Select(g => Vat.Treatments[G(g, "vatCode")].Note).OfType<string>().Distinct())
+            pdf.Line(note, 10, true);
     }
 
     /// <summary>The logo the document was made final with (snapshot), not today's: invoices issued before 018 have none.</summary>

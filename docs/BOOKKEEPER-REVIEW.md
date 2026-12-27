@@ -60,7 +60,9 @@ Elke bankregel gaat eerst naar **1090 Kruisposten**. Pas bij het koppelen gaat h
 
 Ingeschakeld: 21% (rubriek 1a, voorbelasting 5b) en 9% (rubriek 1b, voorbelasting 5b).
 
-Geblokkeerd met uitleg: KOR, vrijgesteld, 0%, btw verlegd, EU-diensten en OSS. De software weigert deze tot de regels zijn gecontroleerd.
+Sinds 27 december 2026 ook ingeschakeld, op basis van de gepubliceerde regels van de Belastingdienst en nog te controleren: inkoop uit het buitenland en naar ons verlegde btw (2a, 4a, 4b), btw verlegd bij verkoop (1e) en diensten aan ondernemers in de EU (3b, met ICP-lijst).
+
+Geblokkeerd met uitleg: vrijgesteld, 0% en OSS. De KOR werkt sinds 27 december 2026 (geen btw op verkoop, geen aftrek, grens van € 20.000). De software weigert deze tot de regels zijn gecontroleerd.
 
 **Afronding:** rekenkundig op 2 decimalen (0,005 gaat omhoog). Per administratie wordt één keer gekozen: afronden **per factuur** (op het totaal) of **per regel**. Die keuze ligt daarna vast en wordt op elke uitgereikte factuur bewaard; een creditnota gebruikt de methode van de oorspronkelijke factuur. Bron: [Belastingdienst – Btw-bedrag afronden](https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/administratie_bijhouden/facturen_maken/btw-bedrag_afronden).
 
@@ -200,17 +202,17 @@ Daarna verwijdert de software automatisch de persoonsgegevens en omschrijvingen 
 
 Een bewaarstop (bijv. bij een controle of geschil) houdt het wissen tegen.
 
-Standaard is geen enkele rekening gemarkeerd als onroerend goed; de eigenaar kan een rekening markeren.
+Standaard is alleen 4100 Huisvestingskosten gemarkeerd (10 jaar); de eigenaar kan dit per rekening wijzigen.
 
 ## Open vragen voor de reviewer
 
-**V1 – Resultaat naar 0900 of direct naar 0500?** De software boekt het jaarresultaat naar 0900 “Resultaat lopend boekjaar (afsluiting)” en laat het daar staan. Alternatief: direct naar 0500 Eigen vermogen, of 0900 later met een aparte resultaatverdeling naar 0500 boeken. Welke werkwijze past bij een eenmanszaak / bv en bij uw jaarwerk?
+**V1 – Resultaat naar 0900 of direct naar 0500?** De software boekt het jaarresultaat naar 0900 “Resultaat lopend boekjaar (afsluiting)” en laat het daar staan. Alternatief: direct naar 0500 Eigen vermogen, of 0900 later met een aparte resultaatverdeling naar 0500 boeken. Welke werkwijze past bij een eenmanszaak / bv en bij uw jaarwerk? Sinds 27 december 2026: na het afsluiten kan een eenmanszaak 0900 en 0510 met één knop naar 0500 boeken, op 1 januari van het volgende jaar.
 
 **V2 – Afronding van de btw-aangifte op hele euro's (D-VAT-3).** In de aangifte omzetbelasting staan bedragen in hele euro's. De software rondt in het overzicht nu als concept naar beneden af (in het voordeel van de ondernemer), maar dit is **niet** bevestigd met een bron. Klopt dit, en geldt het voor omzet én btw per rubriek?
 
 **V3 – Bewaartermijn 7/10 jaar en automatisch anonimiseren.** Is 7 jaar (10 jaar voor onroerende zaken) vanaf het einde van het jaar van laatste boeking juist? Is anonimiseren met behoud van bedragen voldoende, of moeten er stukken (pdf's van facturen) langer of korter bewaard blijven?
 
-**V4 – Wat valt onder “onroerende zaken”?** De eigenaar heeft besloten dat huur (4100) niet als onroerende zaak telt. Welke rekeningen of dossiers zou u wel zo markeren (bijv. aankoop of verbouwing van een pand)?
+**V4 – Wat valt onder “onroerende zaken”?** De eigenaar heeft op 27 december 2026 besloten huur (4100) uit voorzichtigheid 10 jaar te bewaren. Welke andere rekeningen of dossiers zou u wel zo markeren (bijv. aankoop of verbouwing van een pand)?
 
 **V5 – Afronding per factuur of per regel.** De standaard is per factuur. Is de regel “laatste creditnota neemt het afrondingsverschil” (voorbeeld 5) voor u acceptabel?
 
@@ -237,7 +239,7 @@ Vul per regel in of u akkoord bent en zet eventuele opmerkingen erbij. U kunt oo
 | 13 | V2: hele euro's in de btw-aangifte |  |  |
 | 14 | V3: bewaartermijn 7/10 jaar en anonimiseren |  |  |
 | 15 | V4: wat telt als onroerende zaak |  |  |
-| 16 | Geblokkeerde gevallen (KOR, vrijgesteld, verlegd, EU, OSS) terecht geblokkeerd |  |  |
+| 16 | Geblokkeerde gevallen (vrijgesteld, 0%, OSS) terecht geblokkeerd |  |  |
 
 **Naam reviewer:** …………………………
 
