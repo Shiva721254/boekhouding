@@ -1,0 +1,25 @@
+{
+  "_comment": "Creditors ageing. Derived by hand from the posting rules in docs/ARCHITECTURE-v2.0.md §4.1, before the code was run; do not regenerate from code output. EUR.",
+  "_derivation": [
+    "OFFICE: 100.00 + 21% = 121.00, billed 2026-03-10, due 2026-04-09. PRINT: 200.00 + 21% = 242.00, billed 2026-02-01, due 2026-03-03.",
+    "50.00 of OFFICE is paid on 2026-03-20 and that payment is reversed on 2026-04-02.",
+    "2026-02-28: only PRINT exists, not yet due. 2026-03-18: PRINT 15 days late. 2026-03-31: PRINT 28 days late, OFFICE 121.00 - 50.00 = 71.00 not yet due.",
+    "2026-06-15: OFFICE is 121.00 again and 21 + 31 + 15 = 67 days late; PRINT is 28 + 30 + 31 + 15 = 104 days late."
+  ],
+  "bills": {
+    "office": { "supplier": "Kantoorartikelen Test", "reference": "OFFICE", "billDate": "2026-03-10", "dueDate": "2026-04-09", "net": "100.00" },
+    "print": { "supplier": "Drukkerij Test", "reference": "PRINT", "billDate": "2026-02-01", "dueDate": "2026-03-03", "net": "200.00" }
+  },
+  "payment": { "amount": "50.00", "bankRow": "20-03-2026;-50,00;NL00TEST0444444444;Kantoorartikelen Test;Deelbetaling OFFICE;REF-AGE-1", "reversedOn": "2026-04-02" },
+  "asOf": {
+    "2026-02-28": { "rows": ["PRINT 242.00 niet vervallen"], "suppliers": ["Drukkerij Test 242.00"], "total": "242.00", "control": "242.00" },
+    "2026-03-18": { "rows": ["PRINT 242.00 1-30 dagen", "OFFICE 121.00 niet vervallen"], "suppliers": ["Drukkerij Test 242.00", "Kantoorartikelen Test 121.00"], "total": "363.00", "control": "363.00" },
+    "2026-03-31": { "rows": ["PRINT 242.00 1-30 dagen", "OFFICE 71.00 niet vervallen"], "suppliers": ["Drukkerij Test 242.00", "Kantoorartikelen Test 71.00"], "total": "313.00", "control": "313.00" },
+    "2026-06-15": { "rows": ["PRINT 242.00 > 90 dagen", "OFFICE 121.00 61-90 dagen"], "suppliers": ["Drukkerij Test 242.00", "Kantoorartikelen Test 121.00"], "total": "363.00", "control": "363.00" }
+  },
+  "export20260331": [
+    "factuur;leverancier;factuurdatum;vervaldatum;bedrag;openstaand;ouderdom",
+    "PRINT;Drukkerij Test;2026-02-01;2026-03-03;242.00;242.00;1-30 dagen",
+    "OFFICE;Kantoorartikelen Test;2026-03-10;2026-04-09;121.00;71.00;niet vervallen"
+  ]
+}
