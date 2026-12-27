@@ -255,12 +255,10 @@ public static class Api
         ws.MapGet("/sales-invoices", H(async (HttpContext h) => J(await Sales.List(C(h), AsOf(h)))));
         ws.MapPost("/sales-invoices", async (HttpContext h, DraftInput b) => J(await Sales.CreateDraft(C(h), b), 201));
         ws.MapGet("/sales-invoices/{id:guid}", async (HttpContext h, Guid id) => J(await Sales.Get(C(h), id, AsOf(h))));
-        ws.MapPut("/sales-invoices/{id:guid}", async (HttpContext h, Guid id, DraftInput b) =>
-        {
-            if (!int.TryParse(h.Request.Headers.IfMatch.FirstOrDefault()?.Trim('"'), out var v) || v < 1)
-                throw new AppError(428, "PRECONDITION_REQUIRED", "Header If-Match (versie) ontbreekt.");
-            return J(await Sales.UpdateDraft(C(h), id, v, b));
-        });
+        static int ExpectedVersion(HttpContext h) => int.TryParse(h.Request.Headers.IfMatch.FirstOrDefault()?.Trim('"'), out var v) && v >= 1
+            ? v : throw new AppError(428, "PRECONDITION_REQUIRED", "Header If-Match (versie) ontbreekt.");
+        ws.MapPut("/sales-invoices/{id:guid}", async (HttpContext h, Guid id, DraftInput b) => J(await Sales.UpdateDraft(C(h), id, ExpectedVersion(h), b)));
+        ws.MapDelete("/sales-invoices/{id:guid}", async (HttpContext h, Guid id) => J(await Sales.DeleteDraft(C(h), id, ExpectedVersion(h))));
         ws.MapPost("/sales-invoices/{id:guid}/copy", async (HttpContext h, Guid id) =>
         {
             var b = h.Request.HasJsonContentType() && (h.Request.ContentLength is null or > 0)
