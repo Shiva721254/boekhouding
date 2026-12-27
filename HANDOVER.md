@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `030_vat_return.sql` (on `develop`); the next one is 031 |
+| Latest migration | `031_vat_correction.sql` (on `develop`); the next one is 032 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #82 (`f121e87`, 27 December 2026), migration 029. New since PR #73: invoice totals under the right column (PR #75); a stored receipt can be downloaded on the page Inkoop (PR #76); a wrongly booked purchase bill can be reversed and booked again (PR #77, migration 027); the message after issuing an invoice appears once the page is up to date (PR #78); search and filter in the lists of invoices, quotes and purchase bills (PR #79); recurring invoices: an issued invoice can be repeated as a draft every month, quarter or year (PR #80, migration 028); a list of products and services to fill in invoice and quote lines (PR #81, migration 029) |
-| `develop` | Same as `main`, plus: VAT return rounded per box in the entrepreneur's favour (D-VAT-3, answered from the published rule); a VAT return can be marked as filed, which clears 1810/1820 against 1830 (migration 030) |
+| `develop` | Same as `main`, plus: VAT return rounded per box in the entrepreneur's favour (D-VAT-3, answered from the published rule); a VAT return can be marked as filed, which clears 1810/1820 against 1830 (migration 030); VAT of a filed return can be corrected, with a suppletie above € 1,000 (migration 031) |
 | Test site `shivaboekhouding.nl` | `f121e87`, updated and checked on 27 December 2026 (migration 029). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps

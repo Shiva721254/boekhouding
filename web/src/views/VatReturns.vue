@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { api, ApiError, datum, session, today } from '../api';
+import VatCorrections from './VatCorrections.vue';
 
 const props = defineProps<{ from: string; to: string }>();
+const emit = defineEmits<{ changed: [] }>();
 const preview = ref<any>(null);
 const problem = ref('');
 const returns = ref<any[]>([]);
@@ -59,5 +61,6 @@ onMounted(load);
         <div class="row"><button type="submit" class="danger shrink">Markering ongedaan maken</button><button type="button" class="secondary shrink" @click="undoing = null">Annuleren</button></div>
       </form>
     </template>
+    <VatCorrections @changed="load(); emit('changed')" />
   </section>
 </template>
