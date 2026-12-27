@@ -41,6 +41,8 @@ public static class VatReturns
             blockers.Add(new("VAT_RETURN_FILED", "De aangifte over (een deel van) deze periode is al als ingediend gemarkeerd."));
         if (InvoiceDeadline.DutchToday() <= to) blockers.Add(new("PERIOD_NOT_ENDED", $"Deze periode loopt nog tot en met {Nl(to)}. Aangifte doen kan pas daarna."));
         if (!vat.Reconciled) blockers.Add(new("VAT_NOT_RECONCILED", "Het btw-overzicht sluit niet aan op het grootboek. Zoek eerst het verschil op 1810 en 1820 uit."));
+        if (await VatCorrections.OverLimit(c, tx, ctx.WorkspaceId, args.from, args.to))
+            blockers.Add(new("SUPPLEMENT_REQUIRED", "In deze periode staan correcties op eerdere aangiften van samen meer dan € 1.000. Die mogen niet mee in deze aangifte. Dien eerst een suppletie in en markeer die hieronder."));
         var warnings = new List<Check>();
         if (await c.ExecuteScalarAsync<bool>(
             """
@@ -52,7 +54,7 @@ public static class VatReturns
     }
 
     /// <summary>Empties 1810 and 1820, puts the whole-euro amount on 1830 and the rounding advantage on its own account.</summary>
-    static async Task<List<PostingLine>> Settlement(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, VatReturnCalc r)
+    internal static async Task<List<PostingLine>> Settlement(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, decimal outputVat, decimal inputVat, decimal payable, string form = "aangifte")
     {
         async Task<PostingLine> Line(string role, decimal debit, string description)
         {
@@ -61,11 +63,19 @@ public static class VatReturns
         }
         return
         [
-            await Line("vat_output", r.OutputVat, "Verschuldigde btw"),
-            await Line("vat_input", -r.InputVat, "Voorbelasting"),
-            await Line("vat_settlement", -r.PayableWholeEuros, "Btw volgens aangifte"),
-            await Line("vat_rounding", -r.RoundingAdvantage, "Afronding op hele euro's"),
+            await Line("vat_output", outputVat, "Verschuldigde btw"),
+            await Line("vat_input", -inputVat, "Voorbelasting"),
+            await Line("vat_settlement", -payable, $"Btw volgens {form}"),
+            await Line("vat_rounding", -(outputVat - inputVat - payable), "Afronding op hele euro's"),
         ];
+    }
+
+    /// <summary>Posts the exact opposite of a clearing entry.</summary>
+    internal static async Task<Guid> Mirror(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid entry, string date, string description, string sourceType, Guid sourceId, string key)
+    {
+        var lines = (await c.QueryAsync("select account_id, debit, credit, description, cost_centre_id from journal_line where workspace_id=@ws and entry_id=@entry order by line_no", new { ws = ctx.WorkspaceId, entry }, tx))
+            .Select(l => new PostingLine((Guid)l.account_id, (decimal)l.credit, (decimal)l.debit, null, (string)l.description, (Guid?)l.cost_centre_id)).ToList();
+        return (await Ledger.Post(c, tx, ctx, new PostingCommand(date, description, sourceType, sourceId, key, lines, entry))).EntryId;
     }
 
     internal static object Boxes(VatReturnCalc r) => r.Boxes.Select(b => new
@@ -112,7 +122,7 @@ public static class VatReturns
             if (s.Blockers.Count > 0) throw AppError.Conflict(s.Blockers[0].Code, s.Blockers[0].Message, new { blockers = s.Blockers.Select(Out) });
             if (filedOn <= to || filedOn > InvoiceDeadline.DutchToday()) throw AppError.Invalid($"De datum van indienen ligt na {Nl(to)} en niet in de toekomst.");
             var id = Guid.NewGuid();
-            var lines = await Settlement(c, tx, ctx, s.Calc);
+            var lines = await Settlement(c, tx, ctx, s.Calc.OutputVat, s.Calc.InputVat, s.Calc.PayableWholeEuros);
             Guid? entry = lines.All(l => l.Debit == 0 && l.Credit == 0) ? null
                 : (await Ledger.Post(c, tx, ctx, new PostingCommand(input.FiledOn!, $"Btw-aangifte {Label(from, to)}", SourceType, id, $"vat_return:{id}", lines))).EntryId;
             await c.ExecuteAsync(
@@ -142,13 +152,10 @@ public static class VatReturns
             string from = Rows.Date(r.start_date), to = Rows.Date(r.end_date), filedOn = Rows.Date(r.filed_on);
             if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from vat_return where workspace_id=@ws and undone_at is null and start_date > @to::date)", new { ws = ctx.WorkspaceId, to }, tx))
                 throw AppError.Conflict("LATER_RETURN_FILED", "Er is al een latere aangifte als ingediend gemarkeerd. Maak eerst die ongedaan.");
-            Guid? reversal = null;
-            if (r.journal_entry_id is Guid entry)
-            {
-                var mirror = (await c.QueryAsync("select account_id, debit, credit, description, cost_centre_id from journal_line where workspace_id=@ws and entry_id=@entry order by line_no", new { ws = ctx.WorkspaceId, entry }, tx))
-                    .Select(l => new PostingLine((Guid)l.account_id, (decimal)l.credit, (decimal)l.debit, null, (string)l.description, (Guid?)l.cost_centre_id)).ToList();
-                reversal = (await Ledger.Post(c, tx, ctx, new PostingCommand(filedOn, $"Btw-aangifte {from} t/m {to} ongedaan gemaakt: {reason}", SourceType, id, $"vat_return_undo:{id}", mirror, entry))).EntryId;
-            }
+            if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from tax_fact where workspace_id=@ws and corrects_date between @from::date and @to::date)", new { ws = ctx.WorkspaceId, from, to }, tx))
+                throw AppError.Conflict("CORRECTIONS_BOOKED", "Er zijn al correcties op deze aangifte geboekt. De markering kan daarom niet meer ongedaan worden gemaakt.");
+            Guid? reversal = r.journal_entry_id is Guid entry
+                ? await Mirror(c, tx, ctx, entry, filedOn, $"Btw-aangifte {from} t/m {to} ongedaan gemaakt: {reason}", SourceType, id, $"vat_return_undo:{id}") : null;
             await c.ExecuteAsync("update vat_return set undone_at=now(), undone_by=@actor, undo_reason=@reason, reversal_entry_id=@reversal where workspace_id=@ws and id=@id",
                 new { ws = ctx.WorkspaceId, id, actor = ctx.UserId, reason, reversal }, tx);
             await ctx.Audit(c, tx, "vat_return.undone", "vat_return", id, new { from, to, reason, reversalEntryId = reversal });

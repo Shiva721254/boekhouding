@@ -8,7 +8,7 @@ namespace Boekhouding.Api.Modules;
 
 public sealed record UploadInput(string? FileName, string? ContentBase64);
 public sealed record BillInput(Guid SupplierId, string? SupplierReference, string? BillDate, string? DueDate, string? Description,
-    string? ExpenseAccountCode, string? VatCode, string? Net, string? Vat, Guid? DocumentId, string? CostCentre = null);
+    string? ExpenseAccountCode, string? VatCode, string? Net, string? Vat, Guid? DocumentId, string? CostCentre = null, string? BookingDate = null);
 
 public static class Purchases
 {
@@ -88,7 +88,9 @@ public static class Purchases
             var cc = await CostCentres.ResolveForNewLine(c, tx, ctx.WorkspaceId, b.CostCentre) ?? await CostCentres.Default(c, tx, ctx.WorkspaceId);
             var id = Guid.NewGuid();
             var gross = net + vat;
-            var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(b.BillDate!, $"Inkoopfactuur {reference} – {supName}", "purchase_bill", id, $"purchase_bill:{id}",
+            // A bill that turns up after its VAT return was filed is booked later, as a correction of that return.
+            var date = await VatCorrections.BookingDate(c, tx, ctx.WorkspaceId, b.BillDate!, b.BookingDate);
+            var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(date, $"Inkoopfactuur {reference} – {supName}", "purchase_bill", id, $"purchase_bill:{id}",
             [
                 new PostingLine(expense.Id, net, 0, b.SupplierId, b.Description!.Trim(), cc),
                 new PostingLine(await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_input"), vat, 0, null, $"Voorbelasting {t.Label}"),
@@ -103,25 +105,25 @@ public static class Purchases
                     net, vat, gross, doc = b.DocumentId, entry = posted.EntryId, actor = ctx.UserId, cc }, tx);
             await c.ExecuteAsync(
                 """
-                insert into tax_fact (workspace_id, source_type, source_id, journal_entry_id, tax_date, vat_code, rubric, base, vat, rule_version)
-                values (@ws,'purchase_bill',@id,@entry,@d::date,@code,@rubric,@net,@vat,@rule)
-                """, new { ws = ctx.WorkspaceId, id, entry = posted.EntryId, d = b.BillDate, code = t.Code, rubric = t.PurchaseRubric, net, vat, rule = Domain.Vat.RuleVersion }, tx);
+                insert into tax_fact (workspace_id, source_type, source_id, journal_entry_id, tax_date, vat_code, rubric, base, vat, rule_version, corrects_date)
+                values (@ws,'purchase_bill',@id,@entry,@d::date,@code,@rubric,@net,@vat,@rule,@corrects::date)
+                """, new { ws = ctx.WorkspaceId, id, entry = posted.EntryId, d = date, corrects = date == b.BillDate ? null : b.BillDate, code = t.Code, rubric = t.PurchaseRubric, net, vat, rule = Domain.Vat.RuleVersion }, tx);
             await ctx.Audit(c, tx, "bill.posted", "purchase_bill", id, new { gross = Money.Str(gross), reference });
             return (201, (object)new { id, journalEntryId = posted.EntryId, net = Money.Str(net), vat = Money.Str(vat), gross = Money.Str(gross) });
         });
     }
 
     /// <summary>
-    /// Takes back a wrongly booked bill with the exact mirror of its entry and VAT fact, on the bill's own date. So the
-    /// period and the VAT return of that date end at zero for this bill. A closed period is refused: a correction in a
-    /// later VAT period follows other rules, which a bookkeeper must confirm first.
+    /// Takes back a wrongly booked bill with the exact mirror of its entry and VAT fact, on the date it was booked. So
+    /// the period and the VAT return of that date end at zero for this bill. When that return is already filed, the mirror goes
+    /// on a later date and its VAT counts as a correction of the filed return.
     /// </summary>
     public static async Task<Recorded> ReverseBill(Ctx ctx, Guid billId, ReverseInput input, string? idemKey)
     {
         ctx.Require(Permission.Post);
         var reason = (input.Reason ?? "").Trim();
         if (reason.Length is < 3 or > 500) throw AppError.Invalid("Geef een reden voor het terugdraaien (3 tot 500 tekens).");
-        return await Idempotency.Run(ctx, idemKey, "purchase_bill.reverse", new { billId, reason }, async (c, tx) =>
+        return await Idempotency.Run(ctx, idemKey, "purchase_bill.reverse", new { billId, reason, input.Date }, async (c, tx) =>
         {
             // The same row lock as a payment takes, so a bill cannot be paid and reversed at the same time.
             var b = await c.QuerySingleOrDefaultAsync("select * from purchase_bill where workspace_id=@ws and id=@billId for update", new { ws = ctx.WorkspaceId, billId }, tx)
@@ -130,8 +132,10 @@ public static class Purchases
             if (b.reversal_entry_id is not null) throw AppError.Conflict("ALREADY_REVERSED", "Deze inkoopfactuur is al teruggedraaid.");
             if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from bill_payment where workspace_id=@ws and bill_id=@billId and reversal_entry_id is null)", new { ws = ctx.WorkspaceId, billId }, tx))
                 throw AppError.Conflict("BILL_HAS_PAYMENTS", "Aan deze inkoopfactuur is een betaling gekoppeld. Draai eerst die betaling terug.");
-            string date = Rows.Date(b.bill_date), reference = b.supplier_reference;
+            string reference = b.supplier_reference;
             Guid entry = b.journal_entry_id;
+            string booked = Rows.Date(await c.QuerySingleAsync<DateTime>("select posting_date::timestamp from journal_entry where workspace_id=@ws and id=@entry", new { ws = ctx.WorkspaceId, entry }, tx));
+            var date = await VatCorrections.BookingDate(c, tx, ctx.WorkspaceId, booked, input.Date);
             var mirror = (await c.QueryAsync("select account_id, debit, credit, party_id, description, cost_centre_id from journal_line where workspace_id=@ws and entry_id=@entry order by line_no", new { ws = ctx.WorkspaceId, entry }, tx))
                 .Select(l => new PostingLine((Guid)l.account_id, (decimal)l.credit, (decimal)l.debit, (Guid?)l.party_id, (string)l.description, (Guid?)l.cost_centre_id)).ToList();
             Guid reversal;
@@ -142,14 +146,17 @@ public static class Purchases
             }
             catch (AppError e) when (e.Code == "PERIOD_CLOSED")
             {
-                throw AppError.Conflict("PERIOD_CLOSED", "De periode van deze inkoopfactuur is afgesloten, dus de btw kan al zijn aangegeven. Overleg met je boekhouder hoe je dit corrigeert.");
+                throw AppError.Conflict("PERIOD_CLOSED", date == booked
+                    ? "De periode van deze inkoopfactuur is afgesloten. Is de btw-aangifte al ingediend, markeer die dan eerst bij Rapporten, Btw. Zo niet, heropen dan de periode."
+                    : "De periode van de gekozen boekdatum is afgesloten. Kies een latere datum.");
             }
             await c.ExecuteAsync(
-                """
-                insert into tax_fact (workspace_id, source_type, source_id, journal_entry_id, tax_date, vat_code, rubric, base, vat, rule_version)
-                select workspace_id, 'purchase_bill_reversal', source_id, @reversal, tax_date, vat_code, rubric, -base, -vat, rule_version
-                  from tax_fact where workspace_id=@ws and journal_entry_id=@entry
-                """, new { ws = ctx.WorkspaceId, reversal, entry }, tx);
+                $"""
+                insert into tax_fact (workspace_id, source_type, source_id, journal_entry_id, tax_date, vat_code, rubric, base, vat, rule_version, corrects_date)
+                select workspace_id, 'purchase_bill_reversal', source_id, @reversal, @date::date, vat_code, rubric, -base, -vat, rule_version,
+                       case when tax_date = @date::date or {VatCorrections.InSupplementSql} then corrects_date else tax_date end
+                  from tax_fact t where workspace_id=@ws and journal_entry_id=@entry
+                """, new { ws = ctx.WorkspaceId, reversal, entry, date }, tx);
             await c.ExecuteAsync("update purchase_bill set reversal_entry_id=@reversal, reversed_at=now(), reversed_by=@actor, reversal_reason=@reason where workspace_id=@ws and id=@billId",
                 new { ws = ctx.WorkspaceId, billId, reversal, actor = ctx.UserId, reason }, tx);
             await ctx.Audit(c, tx, "bill.reversed", "purchase_bill", billId, new { gross = Money.Str((decimal)b.gross), reference, reason, reversalEntryId = reversal });

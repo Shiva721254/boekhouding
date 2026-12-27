@@ -37,6 +37,7 @@ The rules come from the published pages of the Belastingdienst, because the book
 
 - **Rounding (PR #84).** Every box is added up over all rates and rounded once: due VAT and turnover down, deductible VAT up. Before, deductible VAT was rounded down and per VAT code. Code `Domain/VatReturn.cs`, fixture `vat-rounding.expected.json`.
 - **Marking a return as filed.** Migration `030_vat_return.sql`, *Rapporten → Btw → Aangifte ingediend?*. Filing itself stays outside the app. The clearing entry is dated on the filing date, so a month that is already locked is no problem. The filed period is closed for VAT only, not for other entries: locking the months would block the year-end close, which posts on 31 December. The account numbers 1830 and 4990 are a choice, not an official rule. Fixture `vat-return.expected.json`.
+- **Correcting filed VAT.** Migration `031_vat_correction.sql`. A late bill or a reversal in a filed period is booked on a later date and remembers what it corrects. Above € 1,000 the next return is blocked until the suppletie is marked. The limit is checked per filed return and for all together, because the official page does not say which one counts. Fixture `vat-correction.expected.json`.
 
 ## Kostenplaatsen (14 December 2026)
 

@@ -215,6 +215,7 @@ public static class Fixture
     public static readonly JsonNode RecurringInvoice = Load("recurring-invoice.expected.json");
     public static readonly JsonNode VatRounding = Load("vat-rounding.expected.json");
     public static readonly JsonNode VatReturn = Load("vat-return.expected.json");
+    public static readonly JsonNode VatCorrection = Load("vat-correction.expected.json");
     public static readonly JsonNode ReverseBill = Load("reverse-bill.expected.json");
     public static readonly JsonNode BillPayment = Load("bill-payment.expected.json");
     public static readonly JsonNode BankBooking = Load("bank-booking.expected.json");

@@ -240,6 +240,9 @@ public static class Api
         ws.MapGet("/vat-returns", H(async (HttpContext h) => J(await VatReturns.List(C(h)))));
         ws.MapGet("/vat-returns/preview", H(async (HttpContext h) => J(await VatReturns.Preview(C(h), Q(h, "from"), Q(h, "to")))));
         ws.MapPost("/vat-returns", async (HttpContext h, VatReturnInput b) => R(h, await VatReturns.File(C(h), b, Idem(h))));
+        ws.MapGet("/vat-corrections", H(async (HttpContext h) => J(await VatCorrections.List(C(h)))));
+        ws.MapPost("/vat-returns/{id:guid}/supplements", async (HttpContext h, Guid id, VatSupplementInput b) => R(h, await VatCorrections.FileSupplement(C(h), id, b, Idem(h))));
+        ws.MapPost("/vat-supplements/{id:guid}/undo", async (HttpContext h, Guid id, VatReturnUndoInput b) => R(h, await VatCorrections.UndoSupplement(C(h), id, b, Idem(h))));
         ws.MapPost("/vat-returns/{id:guid}/undo", async (HttpContext h, Guid id, VatReturnUndoInput b) => R(h, await VatReturns.Undo(C(h), id, b, Idem(h))));
         ws.MapGet("/fiscal-years", H(async (HttpContext h) => J(await YearEnd.List(C(h)))));
         ws.MapGet("/fiscal-years/{year:int}/close", async (HttpContext h, int year) => J(await YearEnd.Preview(C(h), year)));

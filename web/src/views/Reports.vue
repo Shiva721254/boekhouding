@@ -9,6 +9,9 @@ const to = ref(today());
 const data = ref<any>(null);
 const tabs = [['proefbalans', 'Proefbalans'], ['wv', 'Winst en verlies'], ['kp', 'Per kostenplaats'], ['balans', 'Balans'], ['debiteuren', 'Debiteuren'], ['crediteuren', 'Crediteuren'], ['btw', 'Btw'], ['grootboek', 'Grootboek'], ['export', 'Export']];
 
+// Without emptying the page first, so the message about what changed stays visible.
+async function refreshVat() { data.value = await api('GET', `/reports/vat?from=${from.value}&to=${to.value}`); }
+
 async function load() {
   const p = `from=${from.value}&to=${to.value}`;
   data.value = null;
@@ -101,7 +104,7 @@ const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
         <tbody><tr v-for="r in data.rubrics" :key="r.rubric + r.vat_code"><td>{{ r.rubric }}</td><td>{{ r.vat_code }}</td><td class="num">{{ euro(r.base) }}</td><td class="num">{{ euro(r.vat) }}</td></tr></tbody>
         <tfoot><tr><td colspan="3">Verschuldigd − voorbelasting</td><td class="num">{{ euro(data.netPayable) }}</td></tr></tfoot></table>
       <p>Controle met het grootboek: {{ ok(data.reconciled) }}</p>
-      <VatReturns :from="from" :to="to" />
+      <VatReturns :from="from" :to="to" @changed="refreshVat" />
     </template>
     <template v-else-if="tab === 'grootboek'">
       <table><thead><tr><th>Nr</th><th>Datum</th><th>Omschrijving</th><th>Rekening</th><th>Kostenplaats</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>

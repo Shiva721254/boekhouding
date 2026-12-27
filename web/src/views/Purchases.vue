@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue';
+import { onMounted, reactive, ref, watch } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import ListFilter from '../components/ListFilter.vue';
 import { useListFilter } from '../listFilter';
@@ -17,7 +17,7 @@ const fileKey = ref(0); // a new key empties the file field, so the next bill do
 const open = ref<any>(null);
 const reason = ref('');
 const statusClass = (st: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels betaald': 'warn', openstaand: 'warn' } as any)[st] ?? '';
-async function toggle(b: any) { reason.value = ''; open.value = open.value?.id === b.id ? null : await api('GET', `/purchase-bills/${b.id}`); }
+async function toggle(b: any) { reason.value = ''; lateReversal.value = false; open.value = open.value?.id === b.id ? null : await api('GET', `/purchase-bills/${b.id}`); }
 async function reversePayment(p: any) {
   if (reason.value.trim().length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
   try {
@@ -30,11 +30,17 @@ const canReverse = (b: any) => b.kind === 'bill' && !b.reversed_at && b.payments
 async function reverseBill(b: any) {
   if (reason.value.trim().length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
   try {
-    await api('POST', `/purchase-bills/${b.id}/reverse`, { reason: reason.value.trim() }, { idempotent: true });
-    msg.value = { kind: 'ok', text: `Inkoopfactuur ${b.supplier_reference} teruggedraaid. Je kunt hetzelfde nummer nu opnieuw boeken.` }; reason.value = '';
+    await api('POST', `/purchase-bills/${b.id}/reverse`, { reason: reason.value.trim(), date: lateReversal.value ? bookingDate.value : undefined }, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Inkoopfactuur ${b.supplier_reference} teruggedraaid. Je kunt hetzelfde nummer nu opnieuw boeken.` }; reason.value = ''; lateReversal.value = false;
     await load(); open.value = await api('GET', `/purchase-bills/${b.id}`);
-  } catch (e) { fail(e); }
+  } catch (e) { if (filed(e)) lateReversal.value = true; fail(e); }
 }
+// The VAT return over the bill's date is already filed: ask for a later date, so it is booked as a correction.
+const filed = (e: unknown) => e instanceof ApiError && e.code === 'VAT_RETURN_FILED';
+const lateBill = ref(false);
+const lateReversal = ref(false);
+const bookingDate = ref(today());
+watch(() => f.billDate, () => { lateBill.value = false; });
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
 const expenseAccounts = () => accounts.value.filter((a) => a.type === 'expense' && a.is_active && !a.system_role);
@@ -63,13 +69,14 @@ async function save() {
     if (f.vat) body.vat = toDecimal(f.vat); else delete body.vat;
     if (!f.documentId) delete body.documentId;
     if (!f.costCentre) delete body.costCentre;
+    if (lateBill.value) body.bookingDate = bookingDate.value;
     await api('POST', '/purchase-bills', body, { idempotent: true });
     msg.value = { kind: 'ok', text: 'Inkoopfactuur geboekt.' };
     Object.assign(f, { supplierReference: '', description: '', net: '', vat: '', documentId: '' });
-    fileKey.value++;
+    fileKey.value++; lateBill.value = false;
     filter.clear(); // the new bill must be visible
     await load();
-  } catch (e) { fail(e); }
+  } catch (e) { if (filed(e)) lateBill.value = true; fail(e); }
 }
 </script>
 
@@ -91,6 +98,7 @@ async function save() {
     <div class="row"><div class="field"><label for="net">Bedrag excl. btw</label><input id="net" v-model="f.net" inputmode="decimal" required /></div>
       <div class="field"><label for="vat">Btw volgens bon (optioneel)</label><input id="vat" v-model="f.vat" inputmode="decimal" /><div class="hint">Leeg laten om te berekenen.</div></div></div>
     <div class="field"><label for="file">Bon of factuur (PDF, PNG of JPEG, max. 10 MB)</label><input id="file" :key="fileKey" type="file" accept="application/pdf,image/png,image/jpeg" capture="environment" @change="upload" /></div>
+    <div v-if="lateBill" class="field"><label for="booking-date">Boekdatum van de correctie</label><input id="booking-date" v-model="bookingDate" type="date" required /><div class="hint">De factuurdatum blijft staan. De kosten en de btw komen op deze datum in de boeken, en de btw telt mee als correctie. Je ziet haar terug bij Rapporten, Btw.</div></div>
     <button type="submit">Boeken</button>
   </form>
   <div class="card table-wrap"><ListFilter :filter="filter" hint="Leverancier, nummer, omschrijving of bedrag" /><table>
@@ -111,7 +119,8 @@ async function save() {
                 <td>{{ p.reversed_at ? `teruggedraaid: ${p.reversal_reason}` : 'betaald' }}</td>
                 <td><button v-if="!p.reversed_at" class="danger" @click="reversePayment(p)">Terugdraaien</button></td></tr></tbody></table>
           <template v-if="canReverse(open)">
-            <p class="hint">Verkeerd geboekt? Draai de inkoopfactuur terug en boek die daarna opnieuw. De boeking en de btw worden op de factuurdatum tegengeboekt.</p>
+            <p class="hint">Verkeerd geboekt? Draai de inkoopfactuur terug en boek die daarna opnieuw. De boeking en de btw worden op dezelfde datum tegengeboekt.</p>
+            <div v-if="lateReversal" class="field"><label for="reversal-date">Boekdatum van de correctie</label><input id="reversal-date" v-model="bookingDate" type="date" required /><div class="hint">De btw-aangifte is al ingediend. De tegenboeking komt op deze datum en de btw telt mee als correctie. Je ziet haar terug bij Rapporten, Btw.</div></div>
             <button class="danger" @click="reverseBill(open)">Inkoopfactuur terugdraaien</button>
           </template>
         </td></tr>
