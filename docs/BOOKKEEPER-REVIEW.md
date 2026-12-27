@@ -206,7 +206,7 @@ Standaard is alleen 4100 Huisvestingskosten gemarkeerd (10 jaar); de eigenaar ka
 
 ## Open vragen voor de reviewer
 
-**V1 – Resultaat naar 0900 of direct naar 0500?** De software boekt het jaarresultaat naar 0900 “Resultaat lopend boekjaar (afsluiting)” en laat het daar staan. Alternatief: direct naar 0500 Eigen vermogen, of 0900 later met een aparte resultaatverdeling naar 0500 boeken. Welke werkwijze past bij een eenmanszaak / bv en bij uw jaarwerk?
+**V1 – Resultaat naar 0900 of direct naar 0500?** De software boekt het jaarresultaat naar 0900 “Resultaat lopend boekjaar (afsluiting)” en laat het daar staan. Alternatief: direct naar 0500 Eigen vermogen, of 0900 later met een aparte resultaatverdeling naar 0500 boeken. Welke werkwijze past bij een eenmanszaak / bv en bij uw jaarwerk? Sinds 27 december 2026: na het afsluiten kan een eenmanszaak 0900 en 0510 met één knop naar 0500 boeken, op 1 januari van het volgende jaar.
 
 **V2 – Afronding van de btw-aangifte op hele euro's (D-VAT-3).** In de aangifte omzetbelasting staan bedragen in hele euro's. De software rondt in het overzicht nu als concept naar beneden af (in het voordeel van de ondernemer), maar dit is **niet** bevestigd met een bron. Klopt dit, en geldt het voor omzet én btw per rubriek?
 

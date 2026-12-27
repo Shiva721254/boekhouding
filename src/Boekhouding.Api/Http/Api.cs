@@ -247,6 +247,7 @@ public static class Api
         ws.MapGet("/fiscal-years", H(async (HttpContext h) => J(await YearEnd.List(C(h)))));
         ws.MapGet("/fiscal-years/{year:int}/close", async (HttpContext h, int year) => J(await YearEnd.Preview(C(h), year)));
         ws.MapPost("/fiscal-years/{year:int}/close", async (HttpContext h, int year) => R(h, await YearEnd.Close(C(h), year, Idem(h))));
+        ws.MapPost("/fiscal-years/{year:int}/result-to-equity", async (HttpContext h, int year) => R(h, await YearResult.Move(C(h), year, Idem(h))));
         ws.MapPost("/fiscal-years/{year:int}/reopen", async (HttpContext h, int year, YearReopenInput b) => J(await YearEnd.Reopen(C(h), year, b.Reason)));
         ws.MapGet("/retention", H(async (HttpContext h) => J(await Retention.Overview(C(h)))));
         ws.MapPost("/retention/hold", async (HttpContext h, RetentionHoldInput b) => J(await Retention.SetHold(C(h), b)));

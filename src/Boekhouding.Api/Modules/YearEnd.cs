@@ -32,7 +32,7 @@ public static class YearEnd
              where l.workspace_id=@ws and a.system_role=@role and e.posting_date <= @to::date
             """, new { ws, role, to = Iso(to) }, tx);
 
-    static async Task<dynamic?> ActiveClose(NpgsqlConnection c, NpgsqlTransaction? tx, Guid ws, int year, bool forUpdate = false) =>
+    internal static async Task<dynamic?> ActiveClose(NpgsqlConnection c, NpgsqlTransaction? tx, Guid ws, int year, bool forUpdate = false) =>
         await c.QuerySingleOrDefaultAsync($"select * from fiscal_year_close where workspace_id=@ws and year=@year and reopened_at is null{(forUpdate ? " for update" : "")}", new { ws, year }, tx);
 
     static async Task<State> Evaluate(NpgsqlConnection c, NpgsqlTransaction? tx, Ctx ctx, int year)
@@ -93,14 +93,14 @@ public static class YearEnd
         return new State(from, to, lines, result, blockers, warnings, active);
     }
 
-    static object Out(int year, State s) => new
+    static object Out(int year, State s, object? equity) => new
     {
         year, from = Iso(s.From), to = Iso(s.To), closed = s.ActiveClose is not null,
         closedAt = s.ActiveClose?.closed_at, result = Money.Str(s.ActiveClose is null ? s.Result : (decimal)s.ActiveClose.result),
         lines = s.Lines.Select(l => new { code = l.Code, costCentre = l.CostCentre, debit = Money.Str(l.Debit), credit = Money.Str(l.Credit) }),
         blockers = s.Blockers.Select(b => new { code = b.Code, message = b.Message }),
         warnings = s.Warnings.Select(w => new { code = w.Code, message = w.Message, count = w.Count }),
-        canClose = s.Blockers.Count == 0,
+        canClose = s.Blockers.Count == 0, equity,
     };
 
     public static async Task<object> List(Ctx ctx)
@@ -120,7 +120,8 @@ public static class YearEnd
     {
         ctx.Require(Permission.Read);
         await using var c = await ctx.Db.OpenAsync();
-        return Out(year, await Evaluate(c, null, ctx, year));
+        var s = await Evaluate(c, null, ctx, year);
+        return Out(year, s, await YearResult.Preview(c, ctx.WorkspaceId, year, s.ActiveClose));
     }
 
     public static async Task<Recorded> Close(Ctx ctx, int year, string? idemKey)
@@ -166,6 +167,7 @@ public static class YearEnd
             var close = await ActiveClose(c, tx, ctx.WorkspaceId, year, forUpdate: true) ?? throw AppError.Conflict("NOT_CLOSED", $"Boekjaar {year} is niet afgesloten.");
             if (await ActiveClose(c, tx, ctx.WorkspaceId, year + 1) is not null)
                 throw AppError.Conflict("NEXT_YEAR_CLOSED", $"Boekjaar {year + 1} is al afgesloten. Heropen eerst dat jaar.");
+            await YearResult.TakeBack(c, tx, ctx, year, close, why);
             await c.ExecuteAsync("update fiscal_period set status='open' where workspace_id=@ws and extract(year from start_date)=@year", new { ws = ctx.WorkspaceId, year }, tx);
             Guid? reversal = null;
             if (close.journal_entry_id is Guid entryId)
