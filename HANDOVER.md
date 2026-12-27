@@ -18,15 +18,15 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #73 (`2dfb898`, 27 December 2026), migration 026. New since PR #57: quotes (make, change, delete, make final, PDF, accept or decline, turn into a draft invoice, send by e-mail: PR #70, #71, #72); the browser asks for a new version on every visit (PR #68); package updates (PR #61, #62, #64, #65) |
-| `develop`, not released yet | Invoice totals under the right column (PR #75); a stored receipt can be downloaded on the page Inkoop (PR #76); a wrongly booked purchase bill can be reversed and booked again (migration 027); search and filter in the lists of invoices, quotes and purchase bills (PR #79); recurring invoices: an issued invoice can be repeated as a draft every month, quarter or year (PR #80, migration 028); a list of products and services to fill in invoice and quote lines (migration 029) |
-| Test site `shivaboekhouding.nl` | `2dfb898`, updated and checked on 27 December 2026 (migration 026). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
+| `main` | Release PR #82 (`f121e87`, 27 December 2026), migration 029. New since PR #73: invoice totals under the right column (PR #75); a stored receipt can be downloaded on the page Inkoop (PR #76); a wrongly booked purchase bill can be reversed and booked again (PR #77, migration 027); the message after issuing an invoice appears once the page is up to date (PR #78); search and filter in the lists of invoices, quotes and purchase bills (PR #79); recurring invoices: an issued invoice can be repeated as a draft every month, quarter or year (PR #80, migration 028); a list of products and services to fill in invoice and quote lines (PR #81, migration 029) |
+| `develop` | Same as `main`, plus the update of this page |
+| Test site `shivaboekhouding.nl` | `f121e87`, updated and checked on 27 December 2026 (migration 029). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
 
 **1. Release of 27 December 2026: done**
 
-Release PR #73 is merged and the test site runs it. Checked there with made-up data: make a quote, make it final, send it by e-mail through the real mail server, accept it and turn it into a draft invoice. The first release of that day (PR #57) was checked too, except the QR code for two-step login (covered by the browser tests).
+Release PR #82 is merged and the test site runs it. Checked there with made-up data: add a product and use it in a draft invoice, search and filter, start, pause, resume and stop a recurring invoice, book a purchase bill with a receipt, open the receipt and reverse the bill. Not seen there yet: a recurring draft made by the server on its date (covered by the automated tests). The earlier releases of that day (PR #57 and #73) were checked too, except the QR code for two-step login (covered by the browser tests).
 
 **2. Owner actions**
 
