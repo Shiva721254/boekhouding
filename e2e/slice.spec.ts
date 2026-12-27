@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { fromBase32, totp } from './totp';
 
 // The A–D slice through the Dutch UI, against a fresh seeded database (scripts/e2e-server.sh).
@@ -110,9 +111,17 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   await page.getByLabel('Factuurnummer leverancier').fill('KA-2026-17');
   await page.getByLabel('Omschrijving', { exact: true }).fill('Printerpapier');
   await page.getByLabel('Bedrag excl. btw').fill('100,00');
+  const receipt = Buffer.from('%PDF-1.4 testbon');
+  await page.getByLabel('Bon of factuur').setInputFiles({ name: 'bon-ka-17.pdf', mimeType: 'application/pdf', buffer: receipt });
+  await expect(page.getByRole('status')).toContainText('Bon opgeslagen');
   await page.getByRole('button', { name: 'Boeken' }).click();
   await expect(page.getByRole('status')).toContainText('Inkoopfactuur geboekt');
   await expect(page.getByTestId('bill-outstanding-KA-2026-17')).toContainText('121,00');
+  // The receipt comes back unchanged, and the file field is empty for the next bill.
+  await expect(page.getByLabel('Bon of factuur')).toHaveValue('');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Bon van KA-2026-17 downloaden' }).click()]);
+  expect(download.suggestedFilename()).toBe('bon-ka-17.pdf');
+  expect(readFileSync(await download.path())).toEqual(receipt);
   await page.getByRole('link', { name: 'Rapporten' }).click();
   await page.getByRole('tab', { name: 'Crediteuren' }).click();
   await expect(page.getByTestId('payables-bills').getByRole('row').filter({ hasText: 'KA-2026-17' })).toContainText('121,00');

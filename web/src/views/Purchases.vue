@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
-import { api, ApiError, datum, euro, toDecimal, today } from '../api';
+import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 
 const suppliers = ref<any[]>([]);
 const bills = ref<any[]>([]);
@@ -10,6 +10,7 @@ const costCentres = ref<any[]>([]);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const newSupplier = ref('');
 const f = reactive({ supplierId: '', supplierReference: '', billDate: today(), dueDate: today(), description: '', expenseAccountCode: '4500', vatCode: 'NL_HIGH_21', net: '', vat: '', documentId: '', costCentre: '' });
+const fileKey = ref(0); // a new key empties the file field, so the next bill does not seem to have this receipt
 const open = ref<any>(null);
 const reason = ref('');
 const statusClass = (st: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels betaald': 'warn', openstaand: 'warn' } as any)[st] ?? '';
@@ -53,6 +54,7 @@ async function save() {
     await api('POST', '/purchase-bills', body, { idempotent: true });
     msg.value = { kind: 'ok', text: 'Inkoopfactuur geboekt.' };
     Object.assign(f, { supplierReference: '', description: '', net: '', vat: '', documentId: '' });
+    fileKey.value++;
     await load();
   } catch (e) { fail(e); }
 }
@@ -75,7 +77,7 @@ async function save() {
       <div class="field"><label for="vc">Btw</label><select id="vc" v-model="f.vatCode"><option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}</option></select></div></div>
     <div class="row"><div class="field"><label for="net">Bedrag excl. btw</label><input id="net" v-model="f.net" inputmode="decimal" required /></div>
       <div class="field"><label for="vat">Btw volgens bon (optioneel)</label><input id="vat" v-model="f.vat" inputmode="decimal" /><div class="hint">Leeg laten om te berekenen.</div></div></div>
-    <div class="field"><label for="file">Bon of factuur (PDF, PNG of JPEG, max. 10 MB)</label><input id="file" type="file" accept="application/pdf,image/png,image/jpeg" capture="environment" @change="upload" /></div>
+    <div class="field"><label for="file">Bon of factuur (PDF, PNG of JPEG, max. 10 MB)</label><input id="file" :key="fileKey" type="file" accept="application/pdf,image/png,image/jpeg" capture="environment" @change="upload" /></div>
     <button type="submit">Boeken</button>
   </form>
   <div class="card table-wrap"><table>
@@ -85,7 +87,7 @@ async function save() {
         <tr><td>{{ datum(b.bill_date) }}</td><td>{{ b.supplier_name }}</td><td>{{ b.supplier_reference }}</td><td>{{ b.description }}</td><td>{{ b.cost_centre }}</td>
           <td class="num">{{ euro(b.gross) }}</td><td class="num" :data-testid="`bill-outstanding-${b.supplier_reference}`">{{ euro(b.outstanding) }}</td>
           <td><span :class="['badge', statusClass(b.display_status)]" :data-testid="`bill-status-${b.supplier_reference}`">{{ b.display_status }}</span></td>
-          <td>{{ b.document_id ? 'ja' : '' }}</td>
+          <td><a v-if="b.document_id" :href="`/api/v1/workspaces/${session.workspaceId}/documents/${b.document_id}`" :aria-label="`Bon van ${b.supplier_reference} downloaden`">Downloaden</a></td>
           <td><button class="secondary" :aria-expanded="open?.id === b.id" @click="toggle(b)">Betalingen</button></td></tr>
         <tr v-if="open?.id === b.id"><td colspan="10">
           <p v-if="!open.payments.length" class="muted">Nog geen betalingen. Koppel een uitgaande banktransactie via Bank.</p>

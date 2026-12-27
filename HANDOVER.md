@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #73 (`2dfb898`, 27 December 2026), migration 026. New since PR #57: quotes (make, change, delete, make final, PDF, accept or decline, turn into a draft invoice, send by e-mail: PR #70, #71, #72); the browser asks for a new version on every visit (PR #68); package updates (PR #61, #62, #64, #65) |
-| `develop` | The same as `main`, plus this page |
+| `develop`, not released yet | Invoice totals under the right column (PR #75); a stored receipt can be downloaded on the page Inkoop |
 | Test site `shivaboekhouding.nl` | `2dfb898`, updated and checked on 27 December 2026 (migration 026). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
