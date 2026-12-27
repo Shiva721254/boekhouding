@@ -86,8 +86,15 @@ if (Directory.Exists(webDist))
 {
     var files = new PhysicalFileProvider(webDist);
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-    app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
-    app.MapFallbackToFile("index.html", new StaticFileOptions { FileProvider = files });
+    // no-cache = the browser asks the server first (304 when nothing changed). Without it a browser may keep showing the
+    // screens of the previous version after an update.
+    var options = new StaticFileOptions
+    {
+        FileProvider = files,
+        OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache",
+    };
+    app.UseStaticFiles(options);
+    app.MapFallbackToFile("index.html", options);
 }
 
 app.Run();
