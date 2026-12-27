@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Boekhouding.Api.Domain;
 using Boekhouding.Api.Infrastructure;
 using Boekhouding.Api.Modules;
 using Dapper;
@@ -136,6 +137,48 @@ public class RetentionTests : IAsyncLifetime
 
         var audit = await Scalar<int>("select count(*)::int from audit_event where workspace_id=@ws::uuid and action='retention.erased'", new { ws = c.WorkspaceId });
         Assert.Equal(2, audit);
+    }
+
+    [Fact]
+    public async Task Parties_without_invoices_or_bills_are_erased_after_their_last_change()
+    {
+        var c = await Client.NewOwner(f, "retparty");
+        var year = InvoiceDeadline.DutchToday().Year;
+        var ids = new Dictionary<string, string>
+        {
+            ["P1"] = await OldParty(c, "customer", year - 3),
+            ["P2"] = await OldParty(c, "supplier", year - 3),
+            ["P3"] = await c.Customer("Klant met concept"),
+        };
+        Assert.Equal(200, (await c.Send(HttpMethod.Patch, $"/customers/{ids["P1"]}", new { city = "Zwolle" })).Code);
+        var draft = await c.Post("/sales-invoices", new { customerId = ids["P3"], invoiceDate = $"{year + 2}-06-01", supplyDate = $"{year + 2}-06-01",
+            lines = new[] { new { description = "Advies", quantity = "1", unitPrice = "100.00", vatCode = "NL_HIGH_21" } } }, false);
+        Assert.True(draft.Code == 201, draft.Body?.ToJsonString());
+
+        foreach (var run in X["unusedParties"]!["runs"]!.AsArray())
+        {
+            var today = DateOnly.ParseExact($"{year + run!["yearOffset"]!.GetValue<int>()}-{run["date"]!.GetValue<string>()}", "yyyy-MM-dd");
+            Assert.NotNull(await Jobs.RunOnce(root, Jobs.Retention, new JobOptions(), default, today));
+            var expected = run["erased"]!.AsArray().Select(p => p!.GetValue<string>()).Order();
+            Assert.Equal(expected, await ErasedParties(ids));
+        }
+        Assert.Equal(0, await Scalar<int>("select count(*)::int from party where workspace_id=@ws::uuid and (name <> @name or city <> '' or email <> '')",
+            new { ws = c.WorkspaceId, name = F("afterErasure|partyName") }));
+        Assert.Equal(0, await Scalar<int>("select count(*)::int from audit_event where target_id=@id::uuid and data <> '{\"erased\":true}'::jsonb", new { id = ids["P1"] }));
+    }
+
+    async Task<string> OldParty(Client c, string kind, int year) => await Scalar<string>(
+        """
+        insert into party (workspace_id, kind, name, city, email, created_at)
+        values (@ws::uuid, @kind, 'Nooit gebruikt', 'Assen', 'oud@voorbeeld.test', make_timestamptz(@year, 6, 1, 12, 0, 0)) returning id::text
+        """, new { ws = c.WorkspaceId, kind, year });
+
+    async Task<List<string>> ErasedParties(Dictionary<string, string> ids)
+    {
+        var erased = new List<string>();
+        foreach (var (key, id) in ids)
+            if (await Scalar<bool>("select erased_at is not null from party where id=@id::uuid", new { id })) erased.Add(key);
+        return [.. erased.Order()];
     }
 
     async Task<(string, string, string, string)> Row4(string sql, string id)

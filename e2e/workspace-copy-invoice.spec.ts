@@ -30,4 +30,12 @@ test('invoice: copy an issued invoice into a new draft and edit the draft', asyn
   await form.getByRole('button', { name: 'Wijzigingen opslaan' }).click();
   await expect(page.getByRole('status')).toContainText('Concept is opgeslagen.');
   await expect(detail).toContainText('Maandelijks onderhoud april');
+
+  // Delete the draft: only after confirming, and it is gone from the list.
+  const address = page.url();
+  await page.getByRole('button', { name: 'Concept verwijderen' }).click();
+  await expect(page.getByTestId('delete-draft-confirm')).toContainText('kan niet ongedaan worden gemaakt');
+  await page.getByRole('button', { name: 'Definitief verwijderen' }).click();
+  await expect(page.getByRole('status')).toContainText('Concept is verwijderd.');
+  await expect(page.locator(`a[href="${new URL(address).hash}"]`)).toHaveCount(0);
 });

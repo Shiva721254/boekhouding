@@ -191,7 +191,7 @@ public static class InvoiceMail
                 if (ct.IsCancellationRequested) break;
                 await using (var c = await wdb.OpenAsync())
                     await c.ExecuteAsync("update invoice_email set status='sending', attempts=attempts+1 where workspace_id=@Ws and id=@Id", m);
-                var failure = await BuildAndDeliver(wdb, mailer, m);
+                var (failure, reason) = await BuildAndDeliver(wdb, mailer, m);
                 if (failure == "temporary" && m.Attempts + 1 < MaxAttempts)
                 {
                     await using var c = await wdb.OpenAsync();
@@ -200,7 +200,7 @@ public static class InvoiceMail
                     retry++;
                     continue;
                 }
-                await Finish(wdb, m, failure);
+                await Finish(wdb, m, failure, reason);
                 if (failure is null) sent++; else failed++;
             }
         }
@@ -216,8 +216,10 @@ public static class InvoiceMail
         return Compose(snap.RootElement, m.Recipient, m.ReplyTo, pdf.Content, m.AmountDue);
     }
 
-    /// <summary>Null when accepted by the mail server, else why not.</summary>
-    static async Task<string?> BuildAndDeliver(Db db, IMailer mailer, Due m)
+    /// <summary>Failure is null when accepted by the mail server, else why not. Reason is the error text for the logbook,
+    /// so a failure can be traced without server access. It is the exception's own message: mail libraries do not put
+    /// the password in it, and the body (which could hold a link) is never part of it.</summary>
+    static async Task<(string? Failure, string? Reason)> BuildAndDeliver(Db db, IMailer mailer, Due m)
     {
         MailMessage msg;
         try
@@ -226,19 +228,25 @@ public static class InvoiceMail
             if (m.AmountDue is { } due)
             {
                 await using var c = await db.OpenAsync();
-                if (await Outstanding(c, null, m.Ws, m.InvoiceId) != due) return "changed";
+                if (await Outstanding(c, null, m.Ws, m.InvoiceId) != due) return ("changed", null);
             }
             msg = await Build(db, m);
         }
-        catch (AppError) { return "refused"; } // for example: erased in the meantime
-        catch (Exception) { return "temporary"; } // nothing was sent; one broken invoice must not hold up the others
+        catch (AppError e) { return ("refused", Reason(e)); } // for example: erased in the meantime
+        catch (Exception e) { return ("temporary", Reason(e)); } // nothing was sent; one broken invoice must not hold up the others
         // Not cancelled on shutdown: half a delivery is worse than a shutdown that takes a moment longer.
-        try { await mailer.SendAsync(msg, CancellationToken.None); return null; }
-        catch (MailNotAcceptedException e) { return e.Temporary ? "temporary" : "refused"; }
-        catch (Exception) { return "unknown"; }
+        try { await mailer.SendAsync(msg, CancellationToken.None); return (null, null); }
+        catch (MailNotAcceptedException e) { return (e.Login ? "login" : e.Temporary ? "temporary" : "refused", Reason(e.InnerException ?? e)); }
+        catch (Exception e) { return ("unknown", Reason(e)); }
     }
 
-    static async Task Finish(Db db, Due m, string? failure)
+    static string Reason(Exception e)
+    {
+        var text = $"{e.GetType().Name}: {e.Message}".ReplaceLineEndings(" ");
+        return text.Length <= 300 ? text : text[..300];
+    }
+
+    static async Task Finish(Db db, Due m, string? failure, string? reason = null)
     {
         var ctx = new Ctx(db, m.RequestedBy, m.Ws, "owner", "job:invoice_mail");
         await Ledger.Command(ctx, async (c, tx) =>
@@ -249,7 +257,7 @@ public static class InvoiceMail
             {
                 (null, null) => "invoice.emailed", (null, _) => "invoice.email_failed",
                 (_, null) => "invoice.reminded", _ => "invoice.reminder_failed",
-            }, "sales_invoice", m.InvoiceId, new { emailId = m.Id, to = m.Recipient, failure });
+            }, "sales_invoice", m.InvoiceId, new { emailId = m.Id, to = m.Recipient, failure, reason });
             return 0;
         });
     }

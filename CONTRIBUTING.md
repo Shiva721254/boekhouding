@@ -17,10 +17,21 @@ git switch -c feature/supplier-payments        # 1. branch from develop
 # ... work in small commits ...
 git push -u origin feature/supplier-payments   # 2. push
 # 3. open a pull request: feature/supplier-payments -> develop
-# 4. CI must be green, and the PR is reviewed, then merged with "Squash and merge"
+# 4. CI must be green, and the PR is reviewed, then merged with "Create a merge commit"
 ```
 
-**Release:** open a pull request `develop -> main` named `Release vX.Y.Z`. After merging, tag `main` with `git tag vX.Y.Z && git push --tags`.
+**Release:** open a pull request `develop -> main` named `Release vX.Y.Z`. Merge a release with **Create a merge commit** too: after a squash, git no longer sees that `main` came from `develop` and the next release reports conflicts. After merging, tag `main` with `git tag vX.Y.Z && git push --tags`.
+
+## One merge per functionality
+
+Every small functionality gets its own branch and its own pull request, merged with **Create a merge commit** (owner decision, 27 December 2026). Do not use "Squash and merge" or "Rebase and merge". Then the history shows what was added when, and one functionality can be taken back without touching the others:
+
+```bash
+git log --first-parent --merges --date=short --format="%h %ad %s | %b" develop   # one line per functionality
+git revert -m 1 <merge commit>                                                   # take one back, on a new branch
+```
+
+Example: a creditors report and a delete button for drafts are two pull requests, not one. Tests, fixtures and documentation belong to the pull request of their functionality.
 
 ## Rules for every pull request
 

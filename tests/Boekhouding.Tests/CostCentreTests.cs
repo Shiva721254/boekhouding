@@ -97,7 +97,7 @@ public class CostCentreTests : IAsyncLifetime
         Assert.Equal(new List<string> { "1000.00 ASSIST Shiva Assist", "500.00 WEB Websites" }, gl);
         var exp = await c.Post("/exports", new { from = "2026-01-01", to = "2026-12-31" }, false);
         Assert.Equal(200, exp.Code);
-        Assert.Equal("accountant-export-v2", exp.S("manifest.schemaVersion"));
+        Assert.Equal("accountant-export-v3", exp.S("manifest.schemaVersion"));
         var csv = exp.Path("files")!["grootboek.csv"]!.GetValue<string>().Trim().Split("\r\n");
         Assert.Equal("boekingsnr;datum;omschrijving;bron;rekening;rekeningnaam;debet;credit;regelomschrijving;kostenplaats;kostenplaatsnaam", csv[0]);
         var cells = csv.Skip(1).Select(l => l.Split(';')).ToList();

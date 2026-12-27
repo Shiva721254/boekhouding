@@ -39,7 +39,15 @@ test('forgot password: the e-mail link sets a new password once', async ({ page,
   await expect(page.getByRole('status')).toContainText('Als dit e-mailadres bij ons bekend is');
 
   const link = await newestLink();
+  // Still logged in on this device: log out first, then the same link continues.
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('herstel@voorbeeld.test');
+  await page.getByLabel('Wachtwoord', { exact: true }).fill('oud-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await expect(page.getByRole('navigation', { name: 'Hoofdmenu' })).toBeVisible();
   await page.goto(link);
+  await expect(page.getByRole('heading', { name: 'Je bent al ingelogd' })).toBeVisible();
+  await page.getByRole('button', { name: 'Uitloggen en doorgaan' }).click();
   await expect(page.getByRole('heading', { name: 'Nieuw wachtwoord kiezen' })).toBeVisible();
   await expect(page).not.toHaveURL(/wachtwoord-herstellen/);
   await page.getByLabel('Nieuw wachtwoord', { exact: true }).fill('nieuw-wachtwoord-2026');

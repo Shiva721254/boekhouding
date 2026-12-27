@@ -51,9 +51,24 @@ Page *Relaties*: add and change customers and suppliers, including e-mail addres
 
 Migration `021_invoice_email.sql`, API `POST /sales-invoices/{id}/email` and `PUT /invoice-reply-to`, button *E-mailen naar klant* on an issued invoice or credit note. The owner first sets the reply address on *Periodes en logboek*. Rules in [ARCHITECTURE](ARCHITECTURE-v2.0.md) §4.1; fixture `invoice-email.expected.json`. Tested with captured messages and `.eml` files only, not yet with a real mail server. "Sent" means accepted by our mail server: a bounce afterwards arrives in the sender mailbox and is not read by the app. The text of the message is fixed.
 
+## Creditors report (27 December 2026)
+
+*Rapporten → Crediteuren*, API `GET /reports/payables-ageing`: what is owed per supplier, per age and per bill on any date, rebuilt from posting dates and compared with account 1600. The accountant export has it as `openstaande_inkoop.csv` (schema `accountant-export-v3`). Fixture `payables-ageing.expected.json`. No migration.
+
 ## Payment reminders (22 December 2026)
 
 Migration `022_payment_reminder.sql`, API `POST /sales-invoices/{id}/reminder`, button *Herinnering sturen* on an overdue invoice. Rules in [ARCHITECTURE](ARCHITECTURE-v2.0.md) §4.1; fixture `payment-reminder.expected.json`. Not built: collection costs, interest, a formal notice, automatic sending, and reminders for opening items (they have no PDF here).
+
+## Closing the known gaps (27 December 2026)
+
+- **QR code for two-step login.** Drawn in the browser with the `uqr` package (`web/src/components/AuthenticatorSteps.vue`), because the code holds the secret: it never goes to an outside service. The key and link remain for people who cannot scan. The browser test reads the code back with `jsqr`.
+- **Reset or invitation link while logged in.** The app now explains it and offers *Uitloggen en doorgaan* or *Ingelogd blijven*. An invitation that no longer works has a way back to the login form.
+- **Unused customers and suppliers.** The retention job erases them 7 years after the year of their last change, the same count as for the records (D-REC-1). A party on an existing draft is kept, also when all its older invoices are erased. Fixture `retention.expected.json`, `unusedParties`. No migration.
+- **Dependabot.** `.github/dependabot.yml`: monthly update proposals into `develop`.
+
+## Deleting a draft invoice (27 December 2026)
+
+Button *Concept verwijderen* with a confirmation, API `DELETE /sales-invoices/{id}`. Rules in [ARCHITECTURE](ARCHITECTURE-v2.0.md) §4.1. No migration.
 
 ## Features 9 to 13 December 2026
 

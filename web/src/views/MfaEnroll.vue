@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { api, ApiError } from '../api';
+import AuthenticatorSteps from '../components/AuthenticatorSteps.vue';
 
 // Shown after the password step when two-step login is required but not set up yet (D-SEC-1).
 // Until it is enabled, the server answers every other request with MFA_SETUP_REQUIRED.
@@ -33,12 +34,7 @@ start();
     <div v-if="error" class="alert error" role="alert">{{ error }}</div>
 
     <form v-if="setup" @submit.prevent="enable">
-      <ol>
-        <li>Kies in je authenticator-app <em>account toevoegen</em> en dan <em>sleutel invoeren</em> (of open de link hieronder op je telefoon).</li>
-        <li>Vul deze sleutel in (tijdgebaseerd, 6 cijfers): <code data-testid="mfa-secret">{{ setup.secret }}</code></li>
-        <li>Vul de code in die de app nu laat zien.</li>
-      </ol>
-      <p class="hint"><a :href="setup.otpauthUri">Openen in authenticator-app</a> · Deel deze sleutel met niemand.</p>
+      <AuthenticatorSteps :secret="setup.secret" :otpauth-uri="setup.otpauthUri" />
       <div class="field"><label for="enroll-code">Code uit de app</label><input id="enroll-code" v-model="code" inputmode="numeric" autocomplete="one-time-code" required /></div>
       <div class="row"><button type="submit" class="shrink">Inschakelen</button>
         <button type="button" class="secondary shrink" @click="emit('logout')">Uitloggen</button></div>

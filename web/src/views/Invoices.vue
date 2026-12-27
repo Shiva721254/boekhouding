@@ -35,6 +35,7 @@ const canCopy = computed(() => detail.value?.kind === 'invoice' && !detail.value
 const canEditDraft = computed(() => detail.value?.status === 'draft' && detail.value?.kind === 'invoice' && session.role !== 'viewer');
 const copying = ref(false);
 const editing = ref(false);
+const confirmDelete = ref(false);
 const editDraft = reactive({ customerId: '', invoiceDate: '', supplyDate: '', dueDate: '', lines: [] as { description: string; quantity: string; unitPrice: string; vatCode: string; costCentre: string }[] });
 
 const trimQty = (v: string) => v.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
@@ -66,6 +67,15 @@ function startEdit() {
     costCentre: l.cost_centre ?? '',
   }));
   editing.value = true;
+}
+
+async function deleteDraft() {
+  msg.value = null;
+  try {
+    await api('DELETE', `/sales-invoices/${detail.value.id}`, undefined, { headers: { 'if-match': `"${detail.value.version}"` } });
+    nextMsg = { kind: 'ok', text: 'Concept is verwijderd.' };
+    location.hash = 'facturen';
+  } catch (e) { confirmDelete.value = false; fail(e); }
 }
 
 async function saveEdit() {
@@ -127,6 +137,7 @@ const mailStatus = (m: any) => m.status === 'sent' ? `verstuurd op ${new Date(m.
   : m.status !== 'failed' ? (m.attempts ? 'nog niet gelukt, we proberen het opnieuw' : 'wordt verstuurd')
   : m.failure === 'changed' ? 'niet verstuurd: het openstaande bedrag was intussen veranderd'
   : m.failure === 'unknown' ? 'onzeker: vraag je klant of de e-mail is aangekomen voordat je hem opnieuw verstuurt'
+  : m.failure === 'login' ? 'niet verstuurd: inloggen bij de mailserver is geweigerd. Controleer het wachtwoord van de mailbox op de server en verstuur opnieuw'
   : m.failure === 'refused' ? 'geweigerd door de mailserver: controleer het e-mailadres' : 'niet gelukt: de mailserver was niet bereikbaar';
 async function refreshMails(id: string, tries: number) {
   try {
@@ -208,11 +219,16 @@ async function credit(all: boolean) {
     <div class="row" style="margin-top: 12px">
       <button v-if="detail.status === 'draft'" class="shrink" @click="issue">Factuur uitreiken</button>
       <button v-if="canEditDraft && !editing" class="secondary shrink" @click="startEdit">Concept bewerken</button>
+      <button v-if="canEditDraft && !editing && !confirmDelete" class="danger shrink" @click="confirmDelete = true">Concept verwijderen</button>
       <button v-if="canCopy" class="secondary shrink" :disabled="copying" @click="copyInvoice">Kopiëren naar concept</button>
       <a v-if="detail.status === 'issued' && !detail.erased_at" class="btn secondary shrink" :href="`/api/v1/workspaces/${detail.workspace_id}/sales-invoices/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
       <button v-if="detail.status === 'issued' && detail.kind === 'invoice' && creditable.length" class="secondary shrink" @click="credit(true)">Alles crediteren</button>
       <button v-if="canMail && detail.customer_email && !mailConfirm" class="secondary shrink" :disabled="detail.emails.some(pending)" @click="mailConfirm = 'invoice'">E-mailen naar klant</button>
       <button v-if="canRemind && detail.customer_email && !mailConfirm" class="secondary shrink" :disabled="detail.emails.some(pending)" @click="mailConfirm = 'reminder'">Herinnering sturen</button>
+    </div>
+    <div v-if="confirmDelete && canEditDraft && !editing" class="card" data-testid="delete-draft-confirm">
+      <p>Dit concept voor <strong>{{ detail.customer_name }}</strong> ({{ euro(detail.gross_total) }}) verwijderen? Dit kan niet ongedaan worden gemaakt. Er is nog niets geboekt en er gaat geen factuurnummer verloren.</p>
+      <div class="row"><button class="danger shrink" @click="deleteDraft">Definitief verwijderen</button><button class="secondary shrink" @click="confirmDelete = false">Annuleren</button></div>
     </div>
     <form v-if="editing && canEditDraft" class="card" style="margin-top: 12px" data-testid="edit-draft-form" @submit.prevent="saveEdit">
       <h3>Concept bewerken</h3>

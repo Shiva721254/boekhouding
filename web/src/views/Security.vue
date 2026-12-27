@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
 import { api, ApiError } from '../api';
+import AuthenticatorSteps from '../components/AuthenticatorSteps.vue';
 
 const status = ref<{ enabled: boolean; recoveryCodesLeft: number; required: boolean } | null>(null);
 const setup = ref<{ secret: string; otpauthUri: string } | null>(null);
@@ -63,12 +64,7 @@ async function changePassword() {
     <template v-if="!status.enabled">
       <button v-if="!setup" class="shrink" @click="start">Instellen</button>
       <form v-else @submit.prevent="enable">
-        <ol>
-          <li>Kies in je authenticator-app <em>account toevoegen</em> en dan <em>sleutel invoeren</em> (of open de link hieronder op je telefoon).</li>
-          <li>Vul deze sleutel in (tijdgebaseerd, 6 cijfers): <code data-testid="mfa-secret">{{ setup.secret }}</code></li>
-          <li>Vul de code in die de app nu laat zien.</li>
-        </ol>
-        <p class="hint"><a :href="setup.otpauthUri">Openen in authenticator-app</a> · Deel deze sleutel met niemand.</p>
+        <AuthenticatorSteps :secret="setup.secret" :otpauth-uri="setup.otpauthUri" />
         <div class="field"><label for="mfa-code">Code uit de app</label><input id="mfa-code" v-model="code" inputmode="numeric" autocomplete="one-time-code" required /></div>
         <button type="submit" class="shrink">Inschakelen</button>
       </form>

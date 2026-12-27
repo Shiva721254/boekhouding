@@ -52,6 +52,7 @@ tfoot td { font-weight: 700; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .check { display: flex; gap: 8px; align-items: center; }
 .check input[type='checkbox'] { width: 18px; height: 18px; min-height: 0; padding: 0; margin: 0; flex: none; }
+.qr { display: block; width: 220px; max-width: 100%; margin: 8px 0; border: 1px solid #d0d7de; }
 .codes { columns: 2; list-style: none; padding: 0; margin: 8px 0 0; } .codes li { margin: 2px 0; }
 button.link { background: none; border: none; padding: 0; color: #0969da; text-decoration: underline; cursor: pointer; width: auto; font: inherit; }
 
