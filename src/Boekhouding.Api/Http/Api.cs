@@ -279,6 +279,12 @@ public static class Api
             return Results.Bytes(d.Content, "application/pdf");
         });
 
+        ws.MapGet("/recurring-invoices", H(async (HttpContext h) => J(await RecurringInvoices.List(C(h)))));
+        ws.MapPost("/recurring-invoices", async (HttpContext h, RecurringInput b) => R(h, await RecurringInvoices.Create(C(h), b, Idem(h))));
+        ws.MapPost("/recurring-invoices/{id:guid}/pause", async (HttpContext h, Guid id) => J(await RecurringInvoices.SetStatus(C(h), id, "paused")));
+        ws.MapPost("/recurring-invoices/{id:guid}/resume", async (HttpContext h, Guid id) => J(await RecurringInvoices.SetStatus(C(h), id, "active")));
+        ws.MapPost("/recurring-invoices/{id:guid}/stop", async (HttpContext h, Guid id) => J(await RecurringInvoices.SetStatus(C(h), id, "stopped")));
+
         ws.MapGet("/quotes", H(async (HttpContext h) => J(await Quotes.List(C(h)))));
         ws.MapPost("/quotes", async (HttpContext h, QuoteInput b) => J(await Quotes.Create(C(h), b), 201));
         ws.MapGet("/quotes/{id:guid}", async (HttpContext h, Guid id) => J(await Quotes.Get(C(h), id)));

@@ -1,0 +1,23 @@
+{
+  "_comment": "Recurring invoices. Dates worked out by hand with a calendar before the code was written; do not regenerate from code output.",
+  "_derivation": [
+    "Every date is counted from the FIRST date, never from the previous one. So a start on the 31st gives the last day of a shorter month and returns to the 31st after it.",
+    "2040 is a leap year, 2041 to 2043 are not, 2044 is.",
+    "Due date = draft date + 30 days: 31 Jan + 30 = 1 Mar (Feb has 29 days in 2040); 29 Feb + 30 = 30 Mar; 31 Mar + 30 = 30 Apr.",
+    "The invoice is 1000.00 + 21% = 1210.00; every draft has the same amounts and books nothing."
+  ],
+  "dates": {
+    "1":  ["2040-01-31", "2040-02-29", "2040-03-31", "2040-04-30"],
+    "3":  ["2040-11-30", "2041-02-28", "2041-05-30", "2041-08-30"],
+    "12": ["2040-02-29", "2041-02-28", "2042-02-28", "2043-02-28", "2044-02-29"]
+  },
+  "run": {
+    "startDate": "2040-01-31", "endDate": "2040-03-31",
+    "today": "2040-03-15",
+    "drafts": ["2040-01-31 2040-03-01 1210.00", "2040-02-29 2040-03-30 1210.00"],
+    "nextDate": "2040-03-31",
+    "lastToday": "2040-04-05",
+    "lastDraft": "2040-03-31 2040-04-30 1210.00"
+  },
+  "pause": { "startDate": "2040-01-31", "resumedOn": "2040-03-15", "nextDate": "2040-03-31" }
+}

@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `027_reverse_bill.sql`; the next one is 028 |
+| Latest migration | `028_recurring_invoice.sql`; the next one is 029 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #73 (`2dfb898`, 27 December 2026), migration 026. New since PR #57: quotes (make, change, delete, make final, PDF, accept or decline, turn into a draft invoice, send by e-mail: PR #70, #71, #72); the browser asks for a new version on every visit (PR #68); package updates (PR #61, #62, #64, #65) |
-| `develop`, not released yet | Invoice totals under the right column (PR #75); a stored receipt can be downloaded on the page Inkoop (PR #76); a wrongly booked purchase bill can be reversed and booked again (migration 027); search and filter in the lists of invoices, quotes and purchase bills |
+| `develop`, not released yet | Invoice totals under the right column (PR #75); a stored receipt can be downloaded on the page Inkoop (PR #76); a wrongly booked purchase bill can be reversed and booked again (migration 027); search and filter in the lists of invoices, quotes and purchase bills (PR #79); recurring invoices: an issued invoice can be repeated as a draft every month, quarter or year (migration 028) |
 | Test site `shivaboekhouding.nl` | `2dfb898`, updated and checked on 27 December 2026 (migration 026). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps

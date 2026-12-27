@@ -7,6 +7,8 @@ import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import { mailStatus, pending } from '../mail';
 import ListFilter from '../components/ListFilter.vue';
+import RecurringForm from '../components/RecurringForm.vue';
+import RecurringList from '../components/RecurringList.vue';
 import { useListFilter } from '../listFilter';
 
 const props = defineProps<{ route: string }>();
@@ -40,6 +42,9 @@ const canEditDraft = computed(() => detail.value?.status === 'draft' && detail.v
 const copying = ref(false);
 const editing = ref(false);
 const confirmDelete = ref(false);
+const repeating = ref(false);
+const canRepeat = computed(() => detail.value?.status === 'issued' && detail.value.kind === 'invoice' && !detail.value.erased_at && session.role !== 'viewer');
+function repeated(text: string) { repeating.value = false; msg.value = { kind: 'ok', text }; }
 const editDraft = reactive({ customerId: '', invoiceDate: '', supplyDate: '', dueDate: '', lines: [] as { description: string; quantity: string; unitPrice: string; vatCode: string; costCentre: string }[] });
 
 const trimQty = (v: string) => v.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
@@ -219,11 +224,13 @@ async function credit(all: boolean) {
       <button v-if="canEditDraft && !editing" class="secondary shrink" @click="startEdit">Concept bewerken</button>
       <button v-if="canEditDraft && !editing && !confirmDelete" class="danger shrink" @click="confirmDelete = true">Concept verwijderen</button>
       <button v-if="canCopy" class="secondary shrink" :disabled="copying" @click="copyInvoice">Kopiëren naar concept</button>
+      <button v-if="canRepeat && !repeating" class="secondary shrink" @click="repeating = true">Herhalen</button>
       <a v-if="detail.status === 'issued' && !detail.erased_at" class="btn secondary shrink" :href="`/api/v1/workspaces/${detail.workspace_id}/sales-invoices/${detail.id}/pdf`" target="_blank" rel="noopener">PDF bekijken</a>
       <button v-if="detail.status === 'issued' && detail.kind === 'invoice' && creditable.length" class="secondary shrink" @click="credit(true)">Alles crediteren</button>
       <button v-if="canMail && detail.customer_email && !mailConfirm" class="secondary shrink" :disabled="detail.emails.some(pending)" @click="mailConfirm = 'invoice'">E-mailen naar klant</button>
       <button v-if="canRemind && detail.customer_email && !mailConfirm" class="secondary shrink" :disabled="detail.emails.some(pending)" @click="mailConfirm = 'reminder'">Herinnering sturen</button>
     </div>
+    <RecurringForm v-if="repeating && canRepeat" :invoice-id="detail.id" :invoice-date="detail.invoice_date" @done="repeated" @cancel="repeating = false" />
     <div v-if="confirmDelete && canEditDraft && !editing" class="card" data-testid="delete-draft-confirm">
       <p>Dit concept voor <strong>{{ detail.customer_name }}</strong> ({{ euro(detail.gross_total) }}) verwijderen? Dit kan niet ongedaan worden gemaakt. Er is nog niets geboekt en er gaat geen factuurnummer verloren.</p>
       <div class="row"><button class="danger shrink" @click="deleteDraft">Definitief verwijderen</button><button class="secondary shrink" @click="confirmDelete = false">Annuleren</button></div>
@@ -337,6 +344,7 @@ async function credit(all: boolean) {
       <p class="muted">Schatting: {{ euro(preview.net) }} + {{ euro(preview.vat) }} btw. Het definitieve bedrag wordt bij opslaan exact berekend.</p>
       <button type="submit">Concept opslaan</button>
     </form>
+    <RecurringList />
     <div class="card table-wrap">
       <ListFilter :filter="filter" hint="Nummer, klant of bedrag" />
       <table>
