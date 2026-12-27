@@ -98,6 +98,13 @@ async function closeYear() {
     await load();
   } catch (e) { fail(e); }
 }
+async function resultToEquity() {
+  try {
+    const r = await api('POST', `/fiscal-years/${year.value}/result-to-equity`, {}, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Resultaat en privé van ${r.year} staan op 0500 Eigen vermogen (${euro(r.toEquity)}), geboekt op ${datum(r.date)}.` };
+    await load();
+  } catch (e) { fail(e); }
+}
 async function reopenYear() {
   try {
     await api('POST', `/fiscal-years/${year.value}/reopen`, { reason: reopenReason.value });
@@ -171,6 +178,11 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
         <thead><tr><th>Rekening</th><th>Kostenplaats</th><th class="num">Debet</th><th class="num">Credit</th></tr></thead>
         <tbody><tr v-for="l in preview.lines" :key="`${l.code}-${l.costCentre ?? ''}`"><td>{{ l.code }}</td><td>{{ l.costCentre }}</td><td class="num">{{ Number(l.debit) ? euro(l.debit) : '' }}</td><td class="num">{{ Number(l.credit) ? euro(l.credit) : '' }}</td></tr></tbody></table>
       <p v-else-if="!preview.closed" class="muted">Geen opbrengsten of kosten in dit jaar: er komt geen afsluitboeking, alleen de periodes worden afgesloten.</p>
+      <p v-if="preview.equity?.moved" class="muted">Het resultaat en de privéopnamen staan op 0500 Eigen vermogen.</p>
+      <div v-else-if="preview.equity?.possible" class="alert info" data-testid="year-equity">
+        <p>Heb je een eenmanszaak? Boek het resultaat dan over naar je eigen vermogen: {{ euro(preview.equity.result) }} van 0900 en {{ euro(preview.equity.privateBalance) }} van 0510 Privé. Samen {{ euro(preview.equity.toEquity) }} naar 0500, op 1 januari {{ Number(year) + 1 }}. Bij een bv beslissen de aandeelhouders over de winst; gebruik deze knop dan niet.</p>
+        <button v-if="session.role !== 'viewer'" type="button" class="secondary" @click="resultToEquity">Naar eigen vermogen boeken</button>
+      </div>
       <div class="row" style="margin-top: 12px">
         <button v-if="!preview.closed" class="shrink" :disabled="!preview.canClose" @click="closeYear">Boekjaar {{ year }} afsluiten</button>
         <template v-if="preview.closed && session.role === 'owner'">

@@ -43,6 +43,10 @@ The rules come from the published pages of the Belastingdienst, because the book
 
 A purchase bill can now be a service or goods from another EU country (box 4b), a service from outside the EU (4a) or reverse-charged in the Netherlands (2a). The supplier is owed the net amount; the VAT is booked as due and as deductible at once, so nothing is paid on balance. The landcode of the supplier must fit the choice. Not covered: goods from outside the EU (customs), foreign VAT charged by the supplier, other rates, Northern Ireland, and businesses that may not deduct all VAT. Migration `032_bill_supply_date.sql`, fixture `purchases-abroad.expected.json`.
 
+## Result of a closed year to equity (27 December 2026)
+
+*Periodes en logboek → Jaarafsluiting* offers this for a closed year, for a sole trader only. On 1 January of the next year, 0900 and 0510 go to zero against 0500, so the balance sheet of 31 December still shows them apart. Reopening the year takes the entry back. It uses the balances up to 31 December, so earlier years that were never moved go along. Migration 035. Fixture: `tests/fixtures/result-to-equity.expected.json`.
+
 ## KOR, the small business scheme (27 December 2026)
 
 The owner sets the start date at *Periodes en logboek*, and later the first day with normal VAT. In between, sales have no VAT and the invoice mentions the exemption; the VAT on a bill is part of the cost. The invoice that takes the turnover of the calendar year over € 20.000 is refused, because it must already have VAT. VAT that the buyer calculates (a service from abroad) stays due and is not deducted. Not built: herziening, and services to businesses in other EU countries during the KOR. Migration 033. Fixture: `tests/fixtures/small-business-scheme.expected.json`.

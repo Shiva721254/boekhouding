@@ -115,6 +115,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Opening open item, customer (from the old system, no VAT) | 1300 Debiteuren | 0990 Tussenrekening beginbalans |
 | Opening open item, supplier (no VAT) | 0990 Tussenrekening beginbalans | 1600 Crediteuren |
 | Opening balance (other balance accounts; 1300/1600/1090 refused) | assets, 0990 if it has a credit balance | equity, liabilities; 0990 if it has a debit balance |
+| Result to equity, sole trader (first day of the next year) | 0900 for a profit | 0500 for the total; 0510 for net private withdrawals (a loss or net deposits: the other side) |
 | Year-end close (last day of the year; ignored by the P&L report) | each revenue account; 0900 if a loss | each expense account; 0900 Resultaat lopend boekjaar if a profit |
 | Mark a suppletie as filed (on its filing date) | 1820 (corrected deductible VAT that falls away); 4990 (rounding advantage that falls away) | 1830 (whole euros payable); mirrored when the correction is a claim, with 1810 for due VAT |
 | Mark a VAT return as filed (on the filing date) | 1810 (exact due VAT); 1830 if the return is a claim | 1820 (exact deductible VAT); 1830 (whole euros payable); 4990 Afrondingsverschillen btw (rounding advantage) |
