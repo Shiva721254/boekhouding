@@ -14,13 +14,22 @@ const fileKey = ref(0); // a new key empties the file field, so the next bill do
 const open = ref<any>(null);
 const reason = ref('');
 const statusClass = (st: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels betaald': 'warn', openstaand: 'warn' } as any)[st] ?? '';
-async function toggle(b: any) { open.value = open.value?.id === b.id ? null : await api('GET', `/purchase-bills/${b.id}`); }
+async function toggle(b: any) { reason.value = ''; open.value = open.value?.id === b.id ? null : await api('GET', `/purchase-bills/${b.id}`); }
 async function reversePayment(p: any) {
   if (reason.value.trim().length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
   try {
     await api('POST', `/bill-payments/${p.id}/reverse`, { reason: reason.value.trim() }, { idempotent: true });
     msg.value = { kind: 'ok', text: 'Betaling teruggedraaid.' }; reason.value = '';
     const id = open.value.id; await load(); open.value = await api('GET', `/purchase-bills/${id}`);
+  } catch (e) { fail(e); }
+}
+const canReverse = (b: any) => b.kind === 'bill' && !b.reversed_at && b.payments.every((p: any) => p.reversed_at);
+async function reverseBill(b: any) {
+  if (reason.value.trim().length < 3) { msg.value = { kind: 'error', text: 'Vul eerst een reden in (minstens 3 tekens).' }; return; }
+  try {
+    await api('POST', `/purchase-bills/${b.id}/reverse`, { reason: reason.value.trim() }, { idempotent: true });
+    msg.value = { kind: 'ok', text: `Inkoopfactuur ${b.supplier_reference} teruggedraaid. Je kunt hetzelfde nummer nu opnieuw boeken.` }; reason.value = '';
+    await load(); open.value = await api('GET', `/purchase-bills/${b.id}`);
   } catch (e) { fail(e); }
 }
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
@@ -90,13 +99,16 @@ async function save() {
           <td><a v-if="b.document_id" :href="`/api/v1/workspaces/${session.workspaceId}/documents/${b.document_id}`" :aria-label="`Bon van ${b.supplier_reference} downloaden`">Downloaden</a></td>
           <td><button class="secondary" :aria-expanded="open?.id === b.id" @click="toggle(b)">Betalingen</button></td></tr>
         <tr v-if="open?.id === b.id"><td colspan="10">
-          <p v-if="!open.payments.length" class="muted">Nog geen betalingen. Koppel een uitgaande banktransactie via Bank.</p>
-          <template v-else>
-            <div class="field"><label for="bp-reason">Reden voor terugdraaien</label><input id="bp-reason" v-model="reason" /></div>
-            <table><thead><tr><th>Bankdatum</th><th>Omschrijving</th><th class="num">Bedrag</th><th>Status</th><th></th></tr></thead>
+          <p v-if="open.reversed_at" class="muted">Deze inkoopfactuur is teruggedraaid: {{ open.reversal_reason }}</p>
+          <p v-else-if="!open.payments.length" class="muted">Nog geen betalingen. Koppel een uitgaande banktransactie via Bank.</p>
+          <div v-if="canReverse(open) || open.payments.some((p: any) => !p.reversed_at)" class="field"><label for="bp-reason">Reden voor terugdraaien</label><input id="bp-reason" v-model="reason" /></div>
+          <table v-if="open.payments.length"><thead><tr><th>Bankdatum</th><th>Omschrijving</th><th class="num">Bedrag</th><th>Status</th><th></th></tr></thead>
               <tbody><tr v-for="p in open.payments" :key="p.id"><td>{{ datum(p.booking_date) }}</td><td>{{ p.bank_description }}</td><td class="num">{{ euro(p.amount) }}</td>
                 <td>{{ p.reversed_at ? `teruggedraaid: ${p.reversal_reason}` : 'betaald' }}</td>
                 <td><button v-if="!p.reversed_at" class="danger" @click="reversePayment(p)">Terugdraaien</button></td></tr></tbody></table>
+          <template v-if="canReverse(open)">
+            <p class="hint">Verkeerd geboekt? Draai de inkoopfactuur terug en boek die daarna opnieuw. De boeking en de btw worden op de factuurdatum tegengeboekt.</p>
+            <button class="danger" @click="reverseBill(open)">Inkoopfactuur terugdraaien</button>
           </template>
         </td></tr>
       </template>

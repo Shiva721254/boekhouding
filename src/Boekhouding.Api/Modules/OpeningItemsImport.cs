@@ -53,7 +53,7 @@ public static class OpeningItemsImport
         // What is already booked, so a second import of the same file is refused row by row instead of booking twice.
         var series = await c.ExecuteScalarAsync<Guid?>("select id from number_series where workspace_id=@ws and kind='opening'", new { ws = ctx.WorkspaceId }, tx);
         var bookedNumbers = series is null ? [] : (await c.QueryAsync<string>("select number from sales_invoice where workspace_id=@ws and series_id=@series", new { ws = ctx.WorkspaceId, series }, tx)).ToHashSet();
-        var bookedBills = (await c.QueryAsync("select supplier_id, supplier_reference from purchase_bill where workspace_id=@ws", new { ws = ctx.WorkspaceId }, tx))
+        var bookedBills = (await c.QueryAsync("select supplier_id, supplier_reference from purchase_bill where workspace_id=@ws and reversal_entry_id is null", new { ws = ctx.WorkspaceId }, tx))
             .Select(b => ((Guid)b.supplier_id, (string)b.supplier_reference)).ToHashSet();
 
         var seenNumbers = new Dictionary<string, int>();

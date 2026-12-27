@@ -78,7 +78,7 @@ public static class Purchases
         {
             var supName = await c.QuerySingleOrDefaultAsync<string>("select name from party where workspace_id=@ws and id=@id and kind='supplier'", new { ws = ctx.WorkspaceId, id = b.SupplierId }, tx)
                 ?? throw AppError.NotFound("Leverancier niet gevonden");
-            var dup = await c.QuerySingleOrDefaultAsync<Guid?>("select id from purchase_bill where workspace_id=@ws and supplier_id=@s and supplier_reference=@r",
+            var dup = await c.QuerySingleOrDefaultAsync<Guid?>("select id from purchase_bill where workspace_id=@ws and supplier_id=@s and supplier_reference=@r and reversal_entry_id is null",
                 new { ws = ctx.WorkspaceId, s = b.SupplierId, r = reference }, tx);
             if (dup is not null) throw AppError.Conflict("DUPLICATE_BILL", "Deze leveranciersfactuur (zelfde leverancier en factuurnummer) is al geboekt.", new { billId = dup });
             if (b.DocumentId is Guid docId && !await c.ExecuteScalarAsync<bool>("select exists(select 1 from document where workspace_id=@ws and id=@docId and kind='receipt')", new { ws = ctx.WorkspaceId, docId }, tx))
@@ -108,6 +108,52 @@ public static class Purchases
                 """, new { ws = ctx.WorkspaceId, id, entry = posted.EntryId, d = b.BillDate, code = t.Code, rubric = t.PurchaseRubric, net, vat, rule = Domain.Vat.RuleVersion }, tx);
             await ctx.Audit(c, tx, "bill.posted", "purchase_bill", id, new { gross = Money.Str(gross), reference });
             return (201, (object)new { id, journalEntryId = posted.EntryId, net = Money.Str(net), vat = Money.Str(vat), gross = Money.Str(gross) });
+        });
+    }
+
+    /// <summary>
+    /// Takes back a wrongly booked bill with the exact mirror of its entry and VAT fact, on the bill's own date. So the
+    /// period and the VAT return of that date end at zero for this bill. A closed period is refused: a correction in a
+    /// later VAT period follows other rules, which a bookkeeper must confirm first.
+    /// </summary>
+    public static async Task<Recorded> ReverseBill(Ctx ctx, Guid billId, ReverseInput input, string? idemKey)
+    {
+        ctx.Require(Permission.Post);
+        var reason = (input.Reason ?? "").Trim();
+        if (reason.Length is < 3 or > 500) throw AppError.Invalid("Geef een reden voor het terugdraaien (3 tot 500 tekens).");
+        return await Idempotency.Run(ctx, idemKey, "purchase_bill.reverse", new { billId, reason }, async (c, tx) =>
+        {
+            // The same row lock as a payment takes, so a bill cannot be paid and reversed at the same time.
+            var b = await c.QuerySingleOrDefaultAsync("select * from purchase_bill where workspace_id=@ws and id=@billId for update", new { ws = ctx.WorkspaceId, billId }, tx)
+                ?? throw AppError.NotFound("Inkoopfactuur niet gevonden");
+            if ((string)b.kind != "bill") throw AppError.Conflict("NOT_REVERSIBLE", "Een openstaande post uit je vorige administratie kan hier niet worden teruggedraaid.");
+            if (b.reversal_entry_id is not null) throw AppError.Conflict("ALREADY_REVERSED", "Deze inkoopfactuur is al teruggedraaid.");
+            if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from bill_payment where workspace_id=@ws and bill_id=@billId and reversal_entry_id is null)", new { ws = ctx.WorkspaceId, billId }, tx))
+                throw AppError.Conflict("BILL_HAS_PAYMENTS", "Aan deze inkoopfactuur is een betaling gekoppeld. Draai eerst die betaling terug.");
+            string date = Rows.Date(b.bill_date), reference = b.supplier_reference;
+            Guid entry = b.journal_entry_id;
+            var mirror = (await c.QueryAsync("select account_id, debit, credit, party_id, description, cost_centre_id from journal_line where workspace_id=@ws and entry_id=@entry order by line_no", new { ws = ctx.WorkspaceId, entry }, tx))
+                .Select(l => new PostingLine((Guid)l.account_id, (decimal)l.credit, (decimal)l.debit, (Guid?)l.party_id, (string)l.description, (Guid?)l.cost_centre_id)).ToList();
+            Guid reversal;
+            try
+            {
+                reversal = (await Ledger.Post(c, tx, ctx, new PostingCommand(date, $"Inkoopfactuur teruggedraaid ({reference}): {reason}",
+                    "purchase_bill_reversal", billId, $"purchase_bill_reversal:{billId}", mirror, entry))).EntryId;
+            }
+            catch (AppError e) when (e.Code == "PERIOD_CLOSED")
+            {
+                throw AppError.Conflict("PERIOD_CLOSED", "De periode van deze inkoopfactuur is afgesloten, dus de btw kan al zijn aangegeven. Overleg met je boekhouder hoe je dit corrigeert.");
+            }
+            await c.ExecuteAsync(
+                """
+                insert into tax_fact (workspace_id, source_type, source_id, journal_entry_id, tax_date, vat_code, rubric, base, vat, rule_version)
+                select workspace_id, 'purchase_bill_reversal', source_id, @reversal, tax_date, vat_code, rubric, -base, -vat, rule_version
+                  from tax_fact where workspace_id=@ws and journal_entry_id=@entry
+                """, new { ws = ctx.WorkspaceId, reversal, entry }, tx);
+            await c.ExecuteAsync("update purchase_bill set reversal_entry_id=@reversal, reversed_at=now(), reversed_by=@actor, reversal_reason=@reason where workspace_id=@ws and id=@billId",
+                new { ws = ctx.WorkspaceId, billId, reversal, actor = ctx.UserId, reason }, tx);
+            await ctx.Audit(c, tx, "bill.reversed", "purchase_bill", billId, new { gross = Money.Str((decimal)b.gross), reference, reason, reversalEntryId = reversal });
+            return (200, (object)new { billId, reversalEntryId = reversal });
         });
     }
 }

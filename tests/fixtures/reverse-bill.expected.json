@@ -1,0 +1,14 @@
+{
+  "_comment": "Reversing a wrongly booked purchase bill. Derived by hand from the posting rules in docs/ARCHITECTURE-v2.0.md §4.1 before the code was written; do not regenerate from code output. EUR.",
+  "_derivation": [
+    "Bill A-1 of 2026-03-10: 100.00 + 21% = 121.00. The reversal is the exact mirror, on the same date, so the month, the VAT quarter and the year end at zero for this bill.",
+    "Booked again correctly under the same number with 10.00: 10.00 + 2.10 = 12.10. Only that remains."
+  ],
+  "journals": {
+    "booked":   [["1600", "0.00", "121.00"], ["1820", "21.00", "0.00"], ["4500", "100.00", "0.00"]],
+    "reversed": [["1600", "121.00", "0.00"], ["1820", "0.00", "21.00"], ["4500", "0.00", "100.00"]]
+  },
+  "postingDate": "2026-03-10",
+  "afterReversal": { "outstanding": "0.00", "status": "teruggedraaid", "1600": "0.00", "1820": "0.00", "4500": "0.00", "vatBase": "0.00", "vat": "0.00", "payables": "0.00" },
+  "afterRebooking": { "outstanding": "12.10", "1600": "-12.10", "1820": "2.10", "4500": "10.00", "payables": "12.10" }
+}
