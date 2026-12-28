@@ -8,7 +8,7 @@ const tab = ref('proefbalans');
 const from = ref(`${today().slice(0, 4)}-01-01`);
 const to = ref(today());
 const data = ref<any>(null);
-const tabs = [['proefbalans', 'Proefbalans'], ['wv', 'Winst en verlies'], ['kp', 'Per kostenplaats'], ['balans', 'Balans'], ['debiteuren', 'Debiteuren'], ['crediteuren', 'Crediteuren'], ['btw', 'Btw'], ['grootboek', 'Grootboek'], ['export', 'Export']];
+const tabs = [['proefbalans', 'Proefbalans'], ['wv', 'Winst en verlies'], ['kp', 'Per kostenplaats'], ['balans', 'Balans'], ['vermogen', 'Privé en vermogen'], ['debiteuren', 'Debiteuren'], ['crediteuren', 'Crediteuren'], ['btw', 'Btw'], ['grootboek', 'Grootboek'], ['export', 'Export']];
 
 // Without emptying the page first, so the message about what changed stays visible.
 async function refreshVat() { data.value = await api('GET', `/reports/vat?from=${from.value}&to=${to.value}`); }
@@ -19,7 +19,7 @@ async function load() {
   const loaders: Record<string, () => Promise<any>> = {
     proefbalans: () => api('GET', `/reports/trial-balance?${p}`), wv: () => api('GET', `/reports/profit-and-loss?${p}`),
     kp: () => api('GET', `/reports/profit-and-loss-by-cost-centre?${p}`),
-    balans: () => api('GET', `/reports/balance-sheet?asOf=${to.value}`), debiteuren: () => api('GET', `/reports/receivables-ageing?asOf=${to.value}`),
+    balans: () => api('GET', `/reports/balance-sheet?asOf=${to.value}`), vermogen: () => api('GET', `/reports/equity?${p}`), debiteuren: () => api('GET', `/reports/receivables-ageing?asOf=${to.value}`),
     crediteuren: () => api('GET', `/reports/payables-ageing?asOf=${to.value}`),
     btw: () => api('GET', `/reports/vat?${p}`), grootboek: () => api('GET', `/reports/general-ledger?${p}`), export: async () => ({}),
   };
@@ -72,6 +72,17 @@ const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
           <tr><td>Resultaat lopend jaar</td><td class="num">{{ euro(data.currentResult) }}</td></tr></tbody></table></div>
       </div>
       <p>Controle: {{ ok(data.balanced) }}</p>
+    </template>
+    <template v-else-if="tab === 'vermogen'">
+      <p class="muted">Voor de aangifte inkomstenbelasting van een eenmanszaak. Kies een heel kalenderjaar. Je neemt de bedragen zelf over in de aangifte.</p>
+      <table data-testid="equity"><tbody>
+        <tr><td>Eigen vermogen aan het einde</td><td class="num">{{ euro(data.end) }}</td></tr>
+        <tr><td>Privéopnamen: erbij</td><td class="num">{{ euro(data.withdrawals) }}</td></tr>
+        <tr><td>Eigen vermogen aan het begin: eraf</td><td class="num">{{ euro(data.start) }}</td></tr>
+        <tr><td>Privéstortingen: eraf</td><td class="num">{{ euro(data.deposits) }}</td></tr></tbody>
+        <tfoot><tr><td>Resultaat</td><td class="num">{{ euro(data.result) }}</td></tr></tfoot></table>
+      <p>Controle met winst en verlies: {{ ok(data.reconciled) }}</p>
+      <p v-if="!data.reconciled" class="alert warn">Er is ook geboekt op een andere vermogensrekening dan 0510. Bespreek met je boekhouder of dat een opname of een storting is.</p>
     </template>
     <template v-else-if="tab === 'debiteuren'">
       <table><thead><tr><th>Factuur</th><th>Klant</th><th>Vervaldatum</th><th class="num">Open</th><th>Ouderdom</th></tr></thead>
