@@ -21,6 +21,10 @@ test('own ledger account: add it, choose it for a purchase, switch it off', asyn
   await expect(page.getByRole('status')).toContainText('Rekening 4450 toegevoegd.');
   const row = card.getByRole('row', { name: /4450 Marketing/ });
   await expect(row).toContainText('kosten');
+  await row.getByLabel('RGS-code 4450').fill('WBedVkkRea');
+  await row.getByLabel('RGS-code 4450').press('Tab');
+  await expect(page.getByText('RGS-code van 4450 opgeslagen.')).toBeVisible();
+  await expect(row.getByLabel('RGS-code 4450')).toHaveValue('WBedVkkRea');
   await card.screenshot({ path: 'test-results/grootboekrekeningen.png' });
 
   const option = page.getByLabel('Kostenrekening').locator('option', { hasText: '4450 Marketing' });

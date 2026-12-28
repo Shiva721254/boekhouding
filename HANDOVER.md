@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `037_turnover_account.sql` (`main` has 036); the next one is 038 |
+| Latest migration | `038_account_rgs_code.sql` (`main` has 036); the next one is 039 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #93 (`d9dcf0f`, 27 December 2026), migration 036. New since PR #82: VAT return rounded per box in the entrepreneur's favour (D-VAT-3, answered from the published rule); a VAT return can be marked as filed, which clears 1810/1820 against 1830 (migration 030); VAT of a filed return can be corrected, with a suppletie above € 1,000 (migration 031); purchases from abroad and with reverse-charged VAT (boxes 2a, 4a, 4b; migration 032); reverse-charged sales and services to EU businesses, with the ICP list (boxes 1e, 3b); the KOR, with its dates and turnover limit (migration 033); rent on 4100 kept 10 years (migration 034); the result and private withdrawals of a closed year to equity, for a sole trader (migration 035); business assets with depreciation, page Bedrijfsmiddelen (migration 036) |
-| `develop` | Not released yet: own turnover accounts (8xxx) on invoices, quotes and products (migration 037); the Dutch VAT name instead of a code on invoices and quotes; private withdrawals and deposits per year for the income tax return, page Rapporten |
+| `develop` | Not released yet: own turnover accounts (8xxx) on invoices, quotes and products (migration 037); the Dutch VAT name instead of a code on invoices and quotes; private withdrawals and deposits per year for the income tax return, page Rapporten; optional RGS code per account in the export (migration 038) |
 | Test site `shivaboekhouding.nl` | Release PR #93, updated by the owner and checked in the browser on 27 December 2026 (migration 036). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps

@@ -33,7 +33,7 @@ public static class Reporting
         {
             var rows = Rows.Many(await c.QueryAsync(
                 """
-                select a.code, a.name, a.type,
+                select a.code, a.name, a.type, a.rgs_code,
                   coalesce(sum(l.debit - l.credit) filter (where e.posting_date < @from::date), 0)::numeric(19,2) as opening,
                   coalesce(sum(l.debit) filter (where e.posting_date between @from::date and @to::date), 0)::numeric(19,2) as debit,
                   coalesce(sum(l.credit) filter (where e.posting_date between @from::date and @to::date), 0)::numeric(19,2) as credit,
@@ -42,7 +42,7 @@ public static class Reporting
                 left join journal_line l on l.workspace_id=a.workspace_id and l.account_id=a.id
                 left join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
                 where a.workspace_id=@ws
-                group by a.code, a.name, a.type having count(l.id) > 0 order by a.code
+                group by a.code, a.name, a.type, a.rgs_code having count(l.id) > 0 order by a.code
                 """, new { ws = ctx.WorkspaceId, from, to }, tx));
             var d = rows.Sum(r => (decimal)r["debit"]!); var cr = rows.Sum(r => (decimal)r["credit"]!);
             return new()
@@ -317,7 +317,7 @@ public static class Reporting
             var lines = Rows.Many(await c.QueryAsync(
                 """
                 select e.entry_no, e.id as entry_id, e.posting_date, e.description as entry_description, e.source_type, e.source_id, e.reverses_entry_id,
-                       a.code, a.name, l.line_no, l.debit, l.credit, l.description,
+                       a.code, a.name, a.rgs_code, l.line_no, l.debit, l.credit, l.description,
                        cc.code as cost_centre, cc.name as cost_centre_name
                   from journal_line l join journal_entry e on e.workspace_id=l.workspace_id and e.id=l.entry_id
                   join account a on a.workspace_id=l.workspace_id and a.id=l.account_id
@@ -358,7 +358,7 @@ public static class Reporting
         return sb.ToString();
     }
 
-    public const string ExportSchemaVersion = "accountant-export-v3";
+    public const string ExportSchemaVersion = "accountant-export-v4";
 
     public static async Task<object> AccountantExport(Ctx ctx, string? from, string? to)
     {
@@ -377,13 +377,13 @@ public static class Reporting
         static IEnumerable<Dictionary<string, object?>> L(object? o) => (List<Dictionary<string, object?>>)o!;
         var files = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
-            // v3: openstaande_inkoop.csv added. v2: kostenplaats columns appended at the end, so v1 readers that go by position keep working.
-            ["grootboek.csv"] = ToCsv(["boekingsnr", "datum", "omschrijving", "bron", "rekening", "rekeningnaam", "debet", "credit", "regelomschrijving", "kostenplaats", "kostenplaatsnaam"],
-                L(gl["lines"]).Select(l => new[] { l["entry_no"], l["posting_date"], l["entry_description"], l["source_type"], l["code"], l["name"], l["debit"], l["credit"], l["description"], l["cost_centre"], l["cost_centre_name"] }), 0, 6, 7),
+            // v4: rgs appended to grootboek and proefbalans. v3: openstaande_inkoop.csv added. v2: kostenplaats columns appended at the end, so v1 readers that go by position keep working.
+            ["grootboek.csv"] = ToCsv(["boekingsnr", "datum", "omschrijving", "bron", "rekening", "rekeningnaam", "debet", "credit", "regelomschrijving", "kostenplaats", "kostenplaatsnaam", "rgs"],
+                L(gl["lines"]).Select(l => new[] { l["entry_no"], l["posting_date"], l["entry_description"], l["source_type"], l["code"], l["name"], l["debit"], l["credit"], l["description"], l["cost_centre"], l["cost_centre_name"], l["rgs_code"] }), 0, 6, 7),
             ["kostenplaatsen.csv"] = ToCsv(["kostenplaats", "naam", "opbrengsten", "kosten", "resultaat"],
                 L(kp["rows"]).Select(r => new[] { r["code"], r["name"], r["revenue"], r["expenses"], r["result"] }), 2, 3, 4),
-            ["proefbalans.csv"] = ToCsv(["rekening", "naam", "type", "begin", "debet", "credit", "eind"],
-                L(tb["rows"]).Select(r => new[] { r["code"], r["name"], r["type"], r["opening"], r["debit"], r["credit"], r["closing"] }), 3, 4, 5, 6),
+            ["proefbalans.csv"] = ToCsv(["rekening", "naam", "type", "begin", "debet", "credit", "eind", "rgs"],
+                L(tb["rows"]).Select(r => new[] { r["code"], r["name"], r["type"], r["opening"], r["debit"], r["credit"], r["closing"], r["rgs_code"] }), 3, 4, 5, 6),
             ["openstaande_posten.csv"] = ToCsv(["factuur", "klant", "factuurdatum", "vervaldatum", "bedrag", "openstaand", "ouderdom"],
                 L(ar["rows"]).Select(r => new[] { r["number"], r["customer_name"], r["invoice_date"], r["due_date"], r["gross_total"], r["outstanding"], r["bucket"] }), 4, 5),
             ["openstaande_inkoop.csv"] = ToCsv(["factuur", "leverancier", "factuurdatum", "vervaldatum", "bedrag", "openstaand", "ouderdom"],
