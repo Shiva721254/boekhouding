@@ -130,8 +130,8 @@ async function setStatus(p: any, status: string) {
   catch (e) { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; }
 }
 const account = ref({ code: '', name: '', type: 'expense' });
-const typeNl: Record<string, string> = { expense: 'kosten', revenue: 'overige opbrengst zonder btw', asset: 'bezitting', liability: 'schuld', equity: 'eigen vermogen' };
-const typeLabel = (a: any) => (a.system_role && a.type === 'revenue' ? 'omzet' : typeNl[a.type]);
+const typeNl: Record<string, string> = { expense: 'kosten', revenue: 'omzet of overige opbrengst', asset: 'bezitting', liability: 'schuld', equity: 'eigen vermogen' };
+const typeLabel = (a: any) => (a.type === 'revenue' ? (a.code.startsWith('8') ? 'omzet' : 'overige opbrengst') : typeNl[a.type]);
 async function addAccount() {
   try { await api('POST', '/accounts', account.value); msg.value = { kind: 'ok', text: `Rekening ${account.value.code} toegevoegd.` }; account.value = { code: '', name: '', type: 'expense' }; await load(); }
   catch (e) { fail(e); }
@@ -224,7 +224,7 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
   </div>
   <div class="card table-wrap" data-testid="grootboekrekeningen">
     <h2>Grootboekrekeningen</h2>
-    <p class="hint">Voeg een rekening toe als de standaardrekeningen niet genoeg zijn, bijvoorbeeld voor een lening of ontvangen rente. Nummer en soort liggen daarna vast.
+    <p class="hint">Voeg een rekening toe als de standaardrekeningen niet genoeg zijn, bijvoorbeeld voor een lening, ontvangen rente of een eigen omzetgroep. Een omzetrekening (8000 tot en met 8999) kies je op een factuur- of offerteregel. Nummer en soort liggen daarna vast.
       Een rekening die je niet meer nodig hebt zet je uit; wat erop geboekt is, blijft staan. Vaste rekeningen gebruikt het systeem zelf.</p>
     <table><thead><tr><th>Rekening</th><th>Soort</th><th>Status</th><th></th></tr></thead>
       <tbody><tr v-for="a in accounts" :key="a.id"><td>{{ a.code }} {{ a.name }}</td><td>{{ typeLabel(a) }}</td><td>{{ a.system_role ? 'vast' : a.is_active ? 'actief' : 'uit' }}</td>

@@ -29,6 +29,6 @@
     { "code": "4911",  "name": "Onbekend type", "type": "other" },
     { "code": "4911",  "name": "Bezitting in de kostenreeks", "type": "asset" },
     { "code": "1100",  "name": "Kosten in de balansreeks", "type": "expense" },
-    { "code": "8100",  "name": "Omzet buiten facturen om", "type": "revenue" }
+    { "code": "7100",  "name": "Omzet in de kostenreeks", "type": "revenue" }
   ]
 }

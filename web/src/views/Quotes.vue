@@ -8,6 +8,7 @@ import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import { mailStatus, pending } from '../mail';
 import ListFilter from '../components/ListFilter.vue';
 import ProductPicker from '../components/ProductPicker.vue';
+import TurnoverAccount from '../components/TurnoverAccount.vue';
 import { loadTreatments, standardVat } from '../vat';
 import ReverseChargeHint from '../components/ReverseChargeHint.vue';
 import { useListFilter } from '../listFilter';
@@ -19,6 +20,7 @@ const customers = ref<any[]>([]);
 const treatments = ref<any[]>([]);
 const costCentres = ref<any[]>([]);
 const products = ref<any[]>([]);
+const accounts = ref<any[]>([]);
 const detail = ref<any>(null);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const busy = ref(false);
@@ -27,7 +29,7 @@ const canDecide = computed(() => detail.value && detail.value.status !== 'draft'
 const canMail = computed(() => detail.value?.display_status === 'definitief' && canPost.value);
 const isDraft = computed(() => detail.value?.status === 'draft' && canPost.value);
 
-const emptyLine = () => ({ description: '', quantity: '1', unitPrice: '', vatCode: standardVat.value, costCentre: '' });
+const emptyLine = () => ({ description: '', quantity: '1', unitPrice: '', vatCode: standardVat.value, costCentre: '', revenueAccount: '' });
 const formOpen = ref(false);
 const form = reactive({ customerId: '', quoteDate: today(), validUntil: '', lines: [emptyLine()] });
 const confirming = ref<'' | 'delete' | 'final' | 'mail'>('');
@@ -44,7 +46,7 @@ async function act(work: () => Promise<void>) {
 
 async function load() {
   const id = props.route.split('/')[1];
-  [list.value, customers.value, costCentres.value, products.value, treatments.value] = await Promise.all([api('GET', '/quotes'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/products'), loadTreatments('forSales')]);
+  [list.value, customers.value, costCentres.value, products.value, accounts.value, treatments.value] = await Promise.all([api('GET', '/quotes'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/products'), api('GET', '/accounts'), loadTreatments('forSales')]);
   detail.value = id ? await api('GET', `/quotes/${id}`) : null;
 }
 onMounted(() => {
@@ -65,14 +67,14 @@ function startEdit() {
   const d = detail.value;
   Object.assign(form, {
     customerId: d.customer_id, quoteDate: d.quote_date, validUntil: d.valid_until,
-    lines: d.lines.map((l: any) => ({ description: l.description, quantity: tidy(l.quantity, 0), unitPrice: tidy(l.unit_price, 2), vatCode: l.vat_code, costCentre: l.cost_centre ?? '' })),
+    lines: d.lines.map((l: any) => ({ description: l.description, quantity: tidy(l.quantity, 0), unitPrice: tidy(l.unit_price, 2), vatCode: l.vat_code, costCentre: l.cost_centre ?? '', revenueAccount: l.revenue_account === '8000' ? '' : l.revenue_account ?? '' })),
   });
   confirming.value = '';
   formOpen.value = true;
 }
 const version = () => ({ 'if-match': `"${detail.value.version}"` });
 const save = () => act(async () => {
-  const body = { ...form, validUntil: form.validUntil || undefined, lines: form.lines.map((l) => ({ ...l, quantity: toDecimal(l.quantity), unitPrice: toDecimal(l.unitPrice), costCentre: l.costCentre || undefined })) };
+  const body = { ...form, validUntil: form.validUntil || undefined, lines: form.lines.map((l) => ({ ...l, quantity: toDecimal(l.quantity), unitPrice: toDecimal(l.unitPrice), costCentre: l.costCentre || undefined, revenueAccount: l.revenueAccount || undefined })) };
   if (detail.value) {
     await api('PUT', `/quotes/${detail.value.id}`, body, { headers: version() });
     formOpen.value = false;
@@ -201,6 +203,7 @@ const toInvoice = () => act(async () => {
           <option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}{{ t.enabled ? '' : ' – nog niet beschikbaar' }}</option></select></div>
         <div><label :for="`q-cc${i}`">Kostenplaats</label><select :id="`q-cc${i}`" v-model="l.costCentre"><option value="">Standaard</option>
           <option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.code" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div>
+        <TurnoverAccount :id="`q-rev${i}`" :accounts="accounts" :line="l" />
         <button v-if="form.lines.length > 1" type="button" class="secondary shrink" @click="form.lines.splice(i, 1)">Verwijderen</button>
       </div>
     </fieldset>

@@ -9,7 +9,9 @@ using Npgsql;
 namespace Boekhouding.Api.Modules;
 
 public sealed record PartyInput(string? Name, string? AddressLine, string? PostalCode, string? City, string? Country, string? KvkNumber, string? VatNumber, string? Email, int? PaymentTermsDays);
-public sealed record DraftLineInput(string? Description, string? Quantity, string? UnitPrice, string? VatCode, string? CostCentre = null);
+public sealed record DraftLineInput(string? Description, string? Quantity, string? UnitPrice, string? VatCode, string? CostCentre = null, string? RevenueAccount = null);
+/// <summary>Where the turnover of a line goes: its kostenplaats and its turnover account (null is the default, 8000).</summary>
+internal sealed record LineBooking(Guid? CostCentreId, Guid? RevenueAccountId);
 public sealed record DraftInput(Guid CustomerId, string? InvoiceDate, string? SupplyDate, string? DueDate, List<DraftLineInput>? Lines);
 public sealed record CopyDraftInput(string? InvoiceDate = null, string? SupplyDate = null, string? DueDate = null);
 public sealed record CreditLineInput(int LineNo, string? Quantity);
@@ -121,29 +123,37 @@ public static class Sales
         catch (Exception e) when (e is ArgumentException or MoneyException) { throw AppError.Invalid(e.Message); }
     }
 
-    /// <summary>Kostenplaats per draft line: the chosen active one, or the workspace default.</summary>
-    internal static async Task<List<Guid?>> ResolveCostCentres(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, List<DraftLineInput> lines)
+    // Read by InsertDraft from the line "l" of an existing invoice or quote.
+    internal const string BookingColumns = "l.cost_centre_id, cc.is_active as cost_centre_active, l.revenue_account_id, ra.is_active as revenue_account_active";
+    internal const string BookingJoins = """
+        left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
+        left join account ra on ra.workspace_id=l.workspace_id and ra.id=l.revenue_account_id
+        """;
+
+    /// <summary>Per draft line the chosen kostenplaats and turnover account, both active, or the workspace defaults.</summary>
+    internal static async Task<List<LineBooking>> ResolveBookings(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, List<DraftLineInput> lines)
     {
         var def = await CostCentres.Default(c, tx, ctx.WorkspaceId);
-        var result = new List<Guid?>();
-        foreach (var l in lines) result.Add(await CostCentres.ResolveForNewLine(c, tx, ctx.WorkspaceId, l.CostCentre) ?? def);
+        var result = new List<LineBooking>();
+        foreach (var l in lines)
+            result.Add(new(await CostCentres.ResolveForNewLine(c, tx, ctx.WorkspaceId, l.CostCentre) ?? def, await Accounts.ResolveTurnover(c, tx, ctx.WorkspaceId, l.RevenueAccount)));
         return result;
     }
 
-    static async Task WriteLines(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid invoiceId, InvoiceCalc k, IReadOnlyList<Guid?> costCentres, IReadOnlyList<int>? creditsLineNos = null)
+    static async Task WriteLines(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid invoiceId, InvoiceCalc k, IReadOnlyList<LineBooking> bookings, IReadOnlyList<int>? creditsLineNos = null)
     {
         await c.ExecuteAsync("delete from sales_invoice_line where workspace_id=@ws and invoice_id=@invoiceId", new { ws = ctx.WorkspaceId, invoiceId }, tx);
         var n = 1;
-        foreach (var (l, cc) in k.Lines.Zip(costCentres))
+        foreach (var (l, b) in k.Lines.Zip(bookings))
         {
             var lineNo = n++;
             await c.ExecuteAsync(
                 """
-                insert into sales_invoice_line (workspace_id, invoice_id, line_no, description, quantity, unit_price, vat_code, net, vat, credits_line_no, cost_centre_id)
-                values (@ws,@invoiceId,@n,@d,@q,@p,@v,@net,@vat,@cl,@cc)
+                insert into sales_invoice_line (workspace_id, invoice_id, line_no, description, quantity, unit_price, vat_code, net, vat, credits_line_no, cost_centre_id, revenue_account_id)
+                values (@ws,@invoiceId,@n,@d,@q,@p,@v,@net,@vat,@cl,@cc,@ra)
                 """,
                 new { ws = ctx.WorkspaceId, invoiceId, n = lineNo, d = l.Description, q = l.Quantity, p = l.UnitPrice, v = l.VatCode, net = l.Net, vat = l.Vat,
-                    cl = creditsLineNos?[lineNo - 1], cc }, tx);
+                    cl = creditsLineNos?[lineNo - 1], cc = b.CostCentreId, ra = b.RevenueAccountId }, tx);
         }
     }
 
@@ -172,7 +182,7 @@ public static class Sales
                 """,
                 new { ws = ctx.WorkspaceId, cust = input.CustomerId, series, inv = input.InvoiceDate, sup = input.SupplyDate, due, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
             Guid id = row.id;
-            await WriteLines(c, tx, ctx, id, k, await ResolveCostCentres(c, tx, ctx, input.Lines!));
+            await WriteLines(c, tx, ctx, id, k, await ResolveBookings(c, tx, ctx, input.Lines!));
             await ctx.Audit(c, tx, "invoice.draft_created", "sales_invoice", id, new { gross = Money.Str(k.Gross) });
             return (object)new { id, version = (int)row.version, totals = new { net = k.Net, vat = k.Vat, gross = k.Gross } };
         });
@@ -215,7 +225,7 @@ public static class Sales
                   net_total=@net, vat_total=@vat, gross_total=@gross, version=version+1 where workspace_id=@ws and id=@id
                 """,
                 new { ws = ctx.WorkspaceId, id, cust = input.CustomerId, inv = input.InvoiceDate, sup = input.SupplyDate, due = input.DueDate, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
-            await WriteLines(c, tx, ctx, id, k, await ResolveCostCentres(c, tx, ctx, input.Lines!));
+            await WriteLines(c, tx, ctx, id, k, await ResolveBookings(c, tx, ctx, input.Lines!));
             await ctx.Audit(c, tx, "invoice.draft_updated", "sales_invoice", id, new { version = expectedVersion + 1 });
             return (object)new { id, version = expectedVersion + 1 };
         });
@@ -225,14 +235,14 @@ public static class Sales
 
     /// <summary>
     /// A new draft from lines that already exist, of an invoice or a quote (description, quantity, unit_price, vat_code,
-    /// cost_centre_id, cost_centre_active). A cost centre that is no longer active becomes the default one.
+    /// and <see cref="BookingColumns"/>). A cost centre or turnover account that is no longer active becomes the default one.
     /// </summary>
     internal static async Task<(Guid Id, int Version, InvoiceCalc Calc)> InsertDraft(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid customerId, Guid seriesId,
         (string Invoice, string Supply, string Due) dates, List<dynamic> source)
     {
         var lines = source.Select(l => new LineInput((string)l.description, (decimal)l.quantity, (decimal)l.unit_price, (string)l.vat_code)).ToList();
         var defCc = await CostCentres.Default(c, tx, ctx.WorkspaceId);
-        var costCentres = source.Select(l => l.cost_centre_id is Guid ccId && l.cost_centre_active is true ? (Guid?)ccId : defCc).ToList();
+        var bookings = source.Select(l => new LineBooking(l.cost_centre_id is Guid cc && l.cost_centre_active is true ? cc : defCc, l.revenue_account_id is Guid ra && l.revenue_account_active is true ? ra : null)).ToList();
         var k = Calc(lines, Vat.ParseMethod(await c.QuerySingleAsync<string>("select vat_rounding from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx)));
         var row = await c.QuerySingleAsync(
             """
@@ -240,7 +250,7 @@ public static class Sales
             values (@ws,@customerId,@seriesId,@inv::date,@sup::date,@due::date,@net,@vat,@gross) returning id, version
             """,
             new { ws = ctx.WorkspaceId, customerId, seriesId, inv = dates.Invoice, sup = dates.Supply, due = dates.Due, net = k.Net, vat = k.Vat, gross = k.Gross }, tx);
-        await WriteLines(c, tx, ctx, (Guid)row.id, k, costCentres);
+        await WriteLines(c, tx, ctx, (Guid)row.id, k, bookings);
         return ((Guid)row.id, (int)row.version, k);
     }
 
@@ -276,10 +286,9 @@ public static class Sales
                 throw AppError.Conflict("PARTY_ERASED", "De gegevens van deze klant zijn na de bewaartermijn verwijderd en kunnen niet meer voor een nieuwe factuur worden gebruikt.");
 
             var srcLines = (await c.QueryAsync(
-                """
-                select l.description, l.quantity, l.unit_price, l.vat_code, l.cost_centre_id, cc.is_active as cost_centre_active
-                  from sales_invoice_line l
-                  left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
+                $"""
+                select l.description, l.quantity, l.unit_price, l.vat_code, {BookingColumns}
+                  from sales_invoice_line l {BookingJoins}
                  where l.workspace_id=@ws and l.invoice_id=@id
                  order by l.line_no
                 """, new { ws = ctx.WorkspaceId, id }, tx)).ToList();
@@ -380,13 +389,13 @@ public static class Sales
         var label = isCredit ? "Creditnota" : "Factuur";
         Guid custId = cust.id;
         var postLines = new List<PostingLine> { Side(receivables, k.Gross, true, custId, $"{label} {number}") };
-        // Revenue per VAT group, split by kostenplaats. A group's base is the sum of its line nets, so the split adds up exactly.
-        var lineCc = lineRows.Select(l => (Guid?)l.cost_centre_id).ToList();
+        // Revenue per VAT group, split by turnover account and kostenplaats. A group's base is the sum of its line nets, so the split adds up exactly.
+        var bookings = lineRows.Select(l => (Account: (Guid?)l.revenue_account_id ?? revenue, CostCentre: (Guid?)l.cost_centre_id)).ToList();
         foreach (var g in k.Groups)
-            foreach (var part in k.Lines.Zip(lineCc).Where(x => x.First.VatCode == g.VatCode).GroupBy(x => x.Second).OrderBy(x => x.Key?.ToString(), StringComparer.Ordinal))
+            foreach (var part in k.Lines.Zip(bookings).Where(x => x.First.VatCode == g.VatCode).GroupBy(x => x.Second).OrderBy(x => x.Key.ToString(), StringComparer.Ordinal))
             {
                 var amount = part.Sum(x => x.First.Net);
-                if (amount != 0) postLines.Add(Side(revenue, amount, false, custId, $"Omzet {Vat.Treatments[g.VatCode].Label}") with { CostCentreId = part.Key });
+                if (amount != 0) postLines.Add(Side(part.Key.Account, amount, false, custId, $"Omzet {Vat.Treatments[g.VatCode].Label}") with { CostCentreId = part.Key.CostCentre });
             }
         postLines.AddRange(k.Groups.Where(g => g.Vat != 0).Select(g => Side(vatOut, g.Vat, false, null, $"Btw {Vat.Treatments[g.VatCode].Label}")));
         var invoiceDate = Rows.Date(inv.invoice_date);
@@ -447,7 +456,7 @@ public static class Sales
 
     /// <summary>Remaining creditable quantity per line of an issued invoice (original minus issued credit notes).</summary>
     const string RemainingSql = """
-        select l.line_no, l.description, l.quantity, l.unit_price, l.vat_code, l.cost_centre_id,
+        select l.line_no, l.description, l.quantity, l.unit_price, l.vat_code, l.cost_centre_id, l.revenue_account_id,
                l.quantity + coalesce((select sum(cl.quantity) from sales_invoice_line cl
                    join sales_invoice cn on cn.workspace_id=cl.workspace_id and cn.id=cl.invoice_id
                   where cl.workspace_id=l.workspace_id and cn.credits_invoice_id=l.invoice_id and cn.status='issued' and cl.credits_line_no=l.line_no),0) as remaining
@@ -517,9 +526,9 @@ public static class Sales
                 new { ws = ctx.WorkspaceId, cust = (Guid)o.customer_id, series = (Guid)o.series_id, date = input.Date, supply = (string)Rows.Date(o.supply_date), id, method = (string)o.rounding_method }, tx);
             var ordered = pick.OrderBy(p => p.Item1).ToList();
             var lines = ordered.Select(p => new LineInput((string)remaining[p.Item1].description, -p.Item2, (decimal)remaining[p.Item1].unit_price, (string)remaining[p.Item1].vat_code)).ToList();
-            // Each credit line keeps the kostenplaats of the line it credits, so the result per kostenplaats is corrected where it was earned.
-            var costCentres = ordered.Select(p => (Guid?)remaining[p.Item1].cost_centre_id).ToList();
-            await WriteLines(c, tx, ctx, cnId, Calc(lines, Vat.ParseMethod((string)o.rounding_method)), costCentres, ordered.Select(p => p.Item1).ToList());
+            // Each credit line keeps the kostenplaats and turnover account of the line it credits, so turnover is corrected where it was earned.
+            var bookings = ordered.Select(p => new LineBooking((Guid?)remaining[p.Item1].cost_centre_id, (Guid?)remaining[p.Item1].revenue_account_id)).ToList();
+            await WriteLines(c, tx, ctx, cnId, Calc(lines, Vat.ParseMethod((string)o.rounding_method)), bookings, ordered.Select(p => p.Item1).ToList());
             var issued = await IssueInTx(c, tx, ctx, cnId);
             // A credit above what is still owed means money must go back to the customer: only when explicitly confirmed.
             var after = await c.QuerySingleAsync<decimal>($"select outstanding from ({OutstandingSql}) o where o.id=@id", new { ws = ctx.WorkspaceId, id }, tx);
@@ -704,9 +713,9 @@ public static class Sales
         d["display_status"] = DisplayStatus(d, asOf ?? Today());
         d["deadline"] = Deadline(d, asOf);
         d["lines"] = Rows.Many(await c.QueryAsync(
-            """
-            select l.line_no, l.description, l.quantity, l.unit_price, l.vat_code, l.net, l.vat, l.credits_line_no, cc.code as cost_centre
-              from sales_invoice_line l left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
+            $"""
+            select l.line_no, l.description, l.quantity, l.unit_price, l.vat_code, l.net, l.vat, l.credits_line_no, cc.code as cost_centre, ra.code as revenue_account
+              from sales_invoice_line l {BookingJoins}
              where l.workspace_id=@ws and l.invoice_id=@id order by l.line_no
             """, new { ws = ctx.WorkspaceId, id }));
         if ((string)d["kind"]! == "invoice" && (string)d["status"]! == "issued")
