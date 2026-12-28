@@ -14,7 +14,7 @@ Check the live state before you rely on this page: `git fetch`, `git log origin/
 
 ## Status
 
-Milestones A to E are built. Milestone F (first real users) waits for the owner and a bookkeeper.
+Milestones A to E are built. Milestone F (first real users) waits for the owner and a bookkeeper's sign-off.
 
 | Where | Version |
 |---|---|
@@ -33,24 +33,34 @@ Release PR #93 is merged and the test site runs it. Checked there with made-up d
 | Action | Why |
 |---|---|
 | Turn on Dependabot alerts: GitHub → Settings → Advanced Security → Dependabot alerts → Enable | The monthly update proposals are in the repository and start after the next release; alerts about known vulnerabilities are a setting only the owner can change |
-| Get the bookkeeper's answers | See the next table |
+| Answer the two open points of section 3 | Cash or invoice basis, and rent at 7 or 10 years |
 | Import one real bank export per bank, in a test workspace, **after** deciding that this is allowed | camt.053 and MT940 were tested with synthetic files only |
 | Protect `main` and `develop` on GitHub, requiring the `verify` and `image` checks | Neither branch is protected now |
 | Delete merged branches on GitHub | Many old `feature/*` and `claude/*` branches remain; everything in them is merged |
 
-**3. Questions for the bookkeeper**
+**3. Answers to the bookkeeper questions**
 
-The review pack with worked examples is [docs/BOOKKEEPER-REVIEW.md](docs/BOOKKEEPER-REVIEW.md) (Dutch, sent by the owner on 12 December 2026). No answers have been recorded yet.
+On 28 December 2026 the owner supplied two documents with answers to all ten open questions and accepted them as the answers. They are research checked against official sources, **not a review signed by a bookkeeper**: the sign-off under *Reviews* stays open. The worked examples are in [docs/BOOKKEEPER-REVIEW.md](docs/BOOKKEEPER-REVIEW.md).
 
-| # | Question | What waits for it |
-|---|---|---|
-| V1 | The result of a closed year goes to 0900 and the owner moves it to 0500 (built for a sole trader) | Confirmation |
-| V3, V4 | Retention of 7 and 10 years, and what counts as real estate | Confirmation of the built rules |
-| V5 | The last credit note takes the VAT rounding difference | Confirmation |
-| V6 | Opening items without VAT through 0990 | Confirmation |
-| New | Use of account 1830 Btw-afdracht, and 4990 for the rounding advantage on the return (added after the pack was sent) | Confirmation |
-| New | Number ranges for own ledger accounts: balance sheet 0 to 3, expenses 4 to 7 and 9, other income 9 | Confirmation |
-| D-COA-1 | Map the chart of accounts to RGS? | RGS mapping |
+| # | Question | Answer | In the app |
+|---|---|---|---|
+| V1 | Result from 0900 to 0500 | Right for a sole trader; the income tax return also needs private withdrawals and deposits | Built; report *Privé en vermogen* added |
+| V2 | Whole euros on the VAT return | Round per box, in the entrepreneur's favour | Built |
+| V3 | Retention of 7 and 10 years | Right; the term starts when a record is no longer current, and anonymising must be final | Built |
+| V4 | What counts as real estate (10 years) | Purchase, new build and renovation, rights on property, VAT-taxed letting, revision calculations, and since 2026 services of € 30,000 or more on a property | Chosen per account, not per bill (gap below) |
+| V5 | The last credit note takes the VAT rounding difference | Right, with a reference to the original invoice | Built |
+| V6 | Opening items through 0990 without VAT | Right under the invoice basis (factuurstelsel) only | Built for the invoice basis |
+| New | Account 1830, and 4990 for the rounding advantage | Right | Built |
+| New | Number ranges for own accounts | Right; also allow own turnover accounts | Added (8000 to 8999) |
+| D-COA-1 | RGS | Not mandatory; an optional code per account helps | Added; no mapping is proposed |
+| New | VAT boxes, KOR and depreciation | Right | Built |
+
+Still open for the owner:
+
+- **Cash basis (kasstelsel).** The app supports only the invoice basis. Which one applies to Shiva Computers has to be confirmed with the Belastingdienst or a bookkeeper before real use: under the cash basis VAT is due on payment, so the VAT overview would be wrong.
+- **Rent (4100) at 10 years.** The two documents disagree: one allows it when the privacy statement gives the reason, the other says a private landlord's data may not be kept three years longer as a precaution. The decision of 27 December (10 years) stands until the owner changes it.
+
+Known gaps, not built: a 10-year mark per single bill (for property services of € 30,000 or more), the small-scale investment allowance (KIA) and the EU small business scheme (EU-KOR).
 
 **4. Before real customer data (milestone F)**
 
@@ -76,6 +86,7 @@ The review pack with worked examples is [docs/BOOKKEEPER-REVIEW.md](docs/BOOKKEE
 | 21 Dec 2026 | E-mail from `noreply@shivaboekhouding.nl` through the STRATO mailbox, with a reply address. |
 | 27 Dec 2026 | One pull request per functionality, merged with a merge commit instead of a squash. |
 | 27 Dec 2026 | The business is a sole trader (eenmanszaak). Rent (4100) is kept 10 years, which replaces the default of 11 December. The open rule questions are answered from official Dutch sources instead of waiting for the bookkeeper. |
+| 28 Dec 2026 | The answers to the ten bookkeeper questions are accepted from two source-checked documents. A bookkeeper's sign-off is still required before milestone F. |
 | 22 Dec 2026 | The old PHP bookkeeping app is removed from the `shivacomputers` repository. This repository is the only active one. |
 
 The plan is to keep all Shiva Computers bookkeeping in this app from 1 April 2027.

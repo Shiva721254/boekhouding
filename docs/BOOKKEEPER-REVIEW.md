@@ -1,6 +1,6 @@
 # Reviewpakket voor de boekhouder – Boekhouding
 
-Pakket van 12 december 2026, door de eigenaar aan de boekhouder gestuurd. Vragen die er later bij kwamen (rekening 1830 en de nummerreeksen voor eigen rekeningen) staan in [HANDOVER.md](../HANDOVER.md).
+Pakket van 12 december 2026, door de eigenaar aan de boekhouder gestuurd. Vragen die er later bij kwamen (rekening 1830 en de nummerreeksen voor eigen rekeningen) staan in [HANDOVER.md](../HANDOVER.md), net als de antwoorden die de eigenaar op 28 december 2026 heeft aangeleverd. De tekst hieronder is die van 12 december en is daarna niet bijgewerkt; de afronding van de btw-aangifte (V2) is inmiddels gebouwd.
 
 ## Doel en gebruik
 
