@@ -2,7 +2,7 @@
 import { nextTick, onMounted, reactive, ref } from 'vue';
 import { api, ApiError, euro, session, toDecimal } from '../api';
 import TurnoverAccount from '../components/TurnoverAccount.vue';
-import { loadTreatments, standardVat } from '../vat';
+import { loadTreatments, standardVat, vatLabel } from '../vat';
 
 const list = ref<any[]>([]);
 const treatments = ref<any[]>([]);
@@ -12,7 +12,6 @@ const editing = ref<string | null>(null); // '' is a new one
 const deleting = ref<any>(null);
 const form = reactive({ name: '', unitPrice: '', vatCode: 'NL_HIGH_21', revenueAccount: '' });
 const nameInput = ref<HTMLInputElement | null>(null);
-const vatLabel = (code: string) => treatments.value.find((t) => t.code === code)?.label ?? code;
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
 async function load() {

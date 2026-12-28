@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
 import { api, datum, euro, today } from '../api';
+import { loadTreatments, vatLabel } from '../vat';
 import VatReturns from './VatReturns.vue';
 
 const tab = ref('proefbalans');
@@ -24,7 +25,7 @@ async function load() {
   };
   data.value = (await loaders[tab.value]?.()) ?? null;
 }
-onMounted(load);
+onMounted(() => { load(); loadTreatments('forSales'); });
 watch([tab, from, to], load);
 
 async function download() {
@@ -107,7 +108,7 @@ const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
       </template>
       <h2>Opbouw per btw-code</h2>
       <table><thead><tr><th>Rubriek</th><th>Btw-code</th><th class="num">Grondslag</th><th class="num">Btw</th></tr></thead>
-        <tbody><tr v-for="r in data.rubrics" :key="r.rubric + r.vat_code"><td>{{ r.rubric }}</td><td>{{ r.vat_code }}</td><td class="num">{{ euro(r.base) }}</td><td class="num">{{ euro(r.vat) }}</td></tr></tbody>
+        <tbody><tr v-for="r in data.rubrics" :key="r.rubric + r.vat_code"><td>{{ r.rubric }}</td><td>{{ vatLabel(r.vat_code) }}</td><td class="num">{{ euro(r.base) }}</td><td class="num">{{ euro(r.vat) }}</td></tr></tbody>
         <tfoot><tr><td colspan="3">Verschuldigd − voorbelasting</td><td class="num">{{ euro(data.netPayable) }}</td></tr></tfoot></table>
       <p>Controle met het grootboek: {{ ok(data.reconciled) }}</p>
       <VatReturns :from="from" :to="to" @changed="refreshVat" />
