@@ -13,7 +13,7 @@ namespace Boekhouding.Api.Modules;
 public static class YearResult
 {
     public const string SourceType = "year_end_equity";
-    const string Private = "0510";
+    internal const string Private = "0510";
 
     sealed record Balances(Guid Result, decimal ResultCredit, Guid Private, decimal PrivateCredit, Guid Equity)
     {

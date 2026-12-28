@@ -366,6 +366,7 @@ public static class Api
         ws.MapGet("/reports/profit-and-loss", H(async (HttpContext h) => J(await Reporting.ProfitAndLoss(C(h), Q(h, "from") ?? "", Q(h, "to") ?? "", Q(h, "costCentre")))));
         ws.MapGet("/reports/profit-and-loss-by-cost-centre", H(async (HttpContext h) => J(await Reporting.ProfitAndLossByCostCentre(C(h), Q(h, "from") ?? "", Q(h, "to") ?? ""))));
         ws.MapGet("/reports/balance-sheet", H(async (HttpContext h) => J(await Reporting.BalanceSheet(C(h), Q(h, "asOf") ?? ""))));
+        ws.MapGet("/reports/equity", H(async (HttpContext h) => J(await EquityOverview.Get(C(h), Q(h, "from") ?? "", Q(h, "to") ?? ""))));
         ws.MapGet("/reports/receivables-ageing", H(async (HttpContext h) => J(await Reporting.ReceivablesAgeing(C(h), Q(h, "asOf") ?? ""))));
         ws.MapGet("/reports/payables-ageing", H(async (HttpContext h) => J(await Reporting.PayablesAgeing(C(h), Q(h, "asOf") ?? ""))));
         ws.MapGet("/reports/vat", H(async (HttpContext h) => J(await Reporting.VatOverview(C(h), Q(h, "from") ?? "", Q(h, "to") ?? ""))));
