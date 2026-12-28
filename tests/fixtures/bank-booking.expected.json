@@ -35,7 +35,7 @@
   "refusedAccounts": ["1000", "1090", "1300", "1600", "1810", "1820", "8000", "0500", "0900", "0990"],
   "yearEnd2025": { "row": "30-12-2025;-12,50;NL00TEST0555555555;Bank Test;Kosten zakelijke rekening;REF-B-YE", "blocker": "BANK_ITEMS_OPEN", "result": "-12.50" },
   "retention": {
-    "_derivation": "both lines are of 2025. 4900 keeps 7 years: erased from 2025+7+1 = 1 Jan 2033. 4100 is marked as real estate, 10 years: from 1 Jan 2036.",
+    "_derivation": "both lines are of 2025. 4900 keeps 7 years: erased from 2025+7+1 = 1 Jan 2033. 4100 is marked by the owner as real estate, 10 years: from 1 Jan 2036.",
     "standardRow":   "10-04-2025;-12,50;NL00TEST0555555555;Bank Test;Kosten zakelijke rekening;REF-B-R7",
     "realEstateRow": "11-04-2025;-200,00;NL00TEST0999999999;Verhuurder Test;Servicekosten pand;REF-B-R10",
     "runs": [

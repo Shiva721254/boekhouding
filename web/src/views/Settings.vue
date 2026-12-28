@@ -218,7 +218,7 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
       <button v-else class="secondary" @click="setHold(false)">Bewaarstop opheffen</button>
       <details style="margin-top: 12px">
         <summary>Rekeningen met gegevens over onroerende zaken (10 jaar)</summary>
-        <p class="hint">Huisvestingskosten (4100) staat standaard op 10 jaar. Vink een andere rekening aan als de boekingen erop over onroerende zaken gaan. Twijfel je, vraag het je boekhouder. Persoonsgegevens langer bewaren dan nodig mag niet: leg in je privacyverklaring uit waarom je 10 jaar kiest.</p>
+        <p class="hint">Alle rekeningen staan standaard op 7 jaar, ook huur (4100). Vink een rekening aan als de boekingen erop over onroerende zaken gaan, bijvoorbeeld de aankoop of verbouwing van een pand. Twijfel je, vraag het je boekhouder. Persoonsgegevens langer bewaren dan nodig mag niet: leg in je privacyverklaring uit waarom je 10 jaar kiest.</p>
         <table><caption class="sr-only">Bewaartermijn per rekening</caption><tbody>
           <tr v-for="a in accounts" :key="a.id"><td><label :for="`re-${a.code}`">{{ a.code }} {{ a.name }}</label></td>
             <td><input :id="`re-${a.code}`" type="checkbox" :checked="a.retention_years === 10" @change="setYears(a, ($event.target as HTMLInputElement).checked)" /></td></tr>

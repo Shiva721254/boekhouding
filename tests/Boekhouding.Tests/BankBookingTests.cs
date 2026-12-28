@@ -149,6 +149,7 @@ public class BankBookingTests : IAsyncLifetime
         var c = await Client.NewOwner(f, "bret", new() { ["fiscalYear"] = 2025 });
         var fee = await ImportRow(c, F("retention|standardRow"));
         var rent = await ImportRow(c, F("retention|realEstateRow"));
+        Assert.Equal(200, (await c.Post("/accounts/4100/retention", new { years = 10 }, false)).Code);
         Assert.Equal(201, (await c.Post("/bank-bookings", new { bankItemId = fee, accountCode = "4900", amount = "12.50" })).Code);
         Assert.Equal(201, (await c.Post("/bank-bookings", new { bankItemId = rent, accountCode = "4100", amount = "200.00" })).Code);
         Assert.Equal(201, (await c.Post("/fiscal-years/2025/close")).Code);
