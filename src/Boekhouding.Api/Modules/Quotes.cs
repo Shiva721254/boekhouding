@@ -39,13 +39,13 @@ public static class Quotes
     static async Task WriteLines(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid quoteId, InvoiceCalc k, List<DraftLineInput> input)
     {
         await c.ExecuteAsync("delete from quote_line where workspace_id=@ws and quote_id=@quoteId", new { ws = ctx.WorkspaceId, quoteId }, tx);
-        var costCentres = await Sales.ResolveCostCentres(c, tx, ctx, input);
+        var bookings = await Sales.ResolveBookings(c, tx, ctx, input);
         await c.ExecuteAsync(
             """
-            insert into quote_line (workspace_id, quote_id, line_no, description, quantity, unit_price, vat_code, net, vat, cost_centre_id)
-            values (@ws,@quoteId,@no,@Description,@Quantity,@UnitPrice,@VatCode,@Net,@Vat,@cc)
+            insert into quote_line (workspace_id, quote_id, line_no, description, quantity, unit_price, vat_code, net, vat, cost_centre_id, revenue_account_id)
+            values (@ws,@quoteId,@no,@Description,@Quantity,@UnitPrice,@VatCode,@Net,@Vat,@CostCentreId,@RevenueAccountId)
             """,
-            k.Lines.Select((l, i) => new { ws = ctx.WorkspaceId, quoteId, no = i + 1, l.Description, l.Quantity, l.UnitPrice, l.VatCode, l.Net, l.Vat, cc = costCentres[i] }), tx);
+            k.Lines.Select((l, i) => new { ws = ctx.WorkspaceId, quoteId, no = i + 1, l.Description, l.Quantity, l.UnitPrice, l.VatCode, l.Net, l.Vat, bookings[i].CostCentreId, bookings[i].RevenueAccountId }), tx);
     }
 
     public static async Task<object> Create(Ctx ctx, QuoteInput input)
@@ -197,9 +197,9 @@ public static class Quotes
             var terms = await c.QuerySingleAsync<int>("select payment_terms_days from party where workspace_id=@ws and id=@customer", new { ws = ctx.WorkspaceId, customer }, tx);
             var series = await c.QuerySingleAsync<Guid>("select id from number_series where workspace_id=@ws and kind='sales' order by prefix limit 1", new { ws = ctx.WorkspaceId }, tx);
             var lines = (await c.QueryAsync(
-                """
-                select l.description, l.quantity, l.unit_price, l.vat_code, l.cost_centre_id, cc.is_active as cost_centre_active
-                  from quote_line l left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
+                $"""
+                select l.description, l.quantity, l.unit_price, l.vat_code, {Sales.BookingColumns}
+                  from quote_line l {Sales.BookingJoins}
                  where l.workspace_id=@ws and l.quote_id=@id order by l.line_no
                 """, new { ws = ctx.WorkspaceId, id }, tx)).ToList();
             var today = Sales.Today();
@@ -264,9 +264,9 @@ public static class Quotes
         var d = Rows.One(row);
         d["display_status"] = DisplayStatus(d);
         d["lines"] = Rows.Many(await c.QueryAsync(
-            """
-            select l.line_no, l.description, l.quantity, l.unit_price, l.vat_code, l.net, l.vat, cc.code as cost_centre
-              from quote_line l left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
+            $"""
+            select l.line_no, l.description, l.quantity, l.unit_price, l.vat_code, l.net, l.vat, cc.code as cost_centre, ra.code as revenue_account
+              from quote_line l {Sales.BookingJoins}
              where l.workspace_id=@ws and l.quote_id=@id order by l.line_no
             """, new { ws = ctx.WorkspaceId, id }));
         d["emails"] = Rows.Many(await c.QueryAsync(

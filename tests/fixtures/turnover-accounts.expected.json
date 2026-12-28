@@ -1,0 +1,23 @@
+{
+  "_comment": "Own turnover accounts (8xxx) on invoice lines. Derived by hand BEFORE implementation. Do not regenerate from code output.",
+  "account": { "code": "8100", "name": "Verkoop hardware", "type": "revenue" },
+  "invoice": {
+    "date": "2026-03-10",
+    "lines": [
+      { "description": "Reparatie", "quantity": "1", "unitPrice": "100.00", "vatCode": "NL_HIGH_21" },
+      { "description": "Laptop", "quantity": "2", "unitPrice": "250.00", "vatCode": "NL_HIGH_21", "revenueAccount": "8100" },
+      { "description": "Boek", "quantity": "1", "unitPrice": "20.00", "vatCode": "NL_LOW_9", "revenueAccount": "8100" }
+    ]
+  },
+  "credit": { "date": "2026-03-12", "line": 2, "quantity": "1" },
+  "journals": {
+    "_derivation": "21%: 100 + 500 = 600, VAT 126.00. 9%: 20, VAT 1.80. Gross 620 + 127.80 = 747.80. A line without a choice goes to 8000. Turnover is split per VAT rate and account. The credit note takes one laptop back: 250 + 52.50 = 302.50, from the account it was booked on.",
+    "invoice": [["1300", "747.80", "0.00"], ["1810", "0.00", "126.00"], ["1810", "0.00", "1.80"], ["8000", "0.00", "100.00"], ["8100", "0.00", "20.00"], ["8100", "0.00", "500.00"]],
+    "credit": [["1300", "0.00", "302.50"], ["1810", "52.50", "0.00"], ["8100", "250.00", "0.00"]]
+  },
+  "after": {
+    "_derivation": "8000: 100. 8100: 500 + 20 - 250 = 270. Box 1a: 600 - 250 = 350, VAT 126 - 52.50 = 73.50. Box 1b: 20, VAT 1.80. The choice of account changes nothing in the VAT.",
+    "revenue": { "8000": "100.00", "8100": "270.00" },
+    "vat": { "1a": ["350.00", "73.50"], "1b": ["20.00", "1.80"] }
+  }
+}
