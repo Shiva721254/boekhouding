@@ -98,7 +98,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 
 | Event | Debit | Credit |
 |---|---|---|
-| Issue invoice | 1300 Debiteuren (gross) | 8000 Omzet (net), 1810 Te betalen btw (VAT) |
+| Issue invoice | 1300 Debiteuren (gross) | 8000 Omzet or the own 8xxx account of the line (net), 1810 Te betalen btw (VAT) |
 | Import bank row (receipt) | 1000 Bank | 1090 Kruisposten |
 | Import bank row (payment) | 1090 Kruisposten | 1000 Bank |
 | Allocate receipt to invoice | 1090 Kruisposten | 1300 Debiteuren |
@@ -128,11 +128,17 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Reopen a closed year (owner, with reason) | mirror of the closing entry (`reverses_entry_id`) | |
 | Credit note (whole or partial) | mirror of the credited lines (negative quantities, original price, VAT code and rounding) | |
 
-**Bank lines without an invoice (migration 019).** `POST /bank-bookings` moves (part of) a bank line from 1090 to an account. Allowed: expense accounts, 0510, 1830 and the user's own accounts. Refused (409 `ACCOUNT_NOT_ALLOWED`): control accounts, which have their own posting paths, and turnover (8000), which needs an invoice with VAT facts. No VAT is posted; a cost with VAT is entered as a purchase bill. VAT paid to the Belastingdienst goes to 1830 and not to 1810/1820, because those two are reconciled with the VAT overview per period; on the balance sheet the three accounts together show what is still owed.
+**Bank lines without an invoice (migration 019).** `POST /bank-bookings` moves (part of) a bank line from 1090 to an account. Allowed: expense accounts, 0510, 1830 and the user's own accounts. Refused (409 `ACCOUNT_NOT_ALLOWED`): control accounts, which have their own posting paths, and turnover (8xxx), which needs an invoice with VAT facts. No VAT is posted; a cost with VAT is entered as a purchase bill. VAT paid to the Belastingdienst goes to 1830 and not to 1810/1820, because those two are reconciled with the VAT overview per period; on the balance sheet the three accounts together show what is still owed.
 
 **Filed VAT returns (migration 030).** `POST /vat-returns` keeps the filed boxes and posts the clearing entry above; `POST /vat-returns/{id}/undo` takes back a mark made by mistake, latest return first. A return covers a calendar month, quarter or year that has ended, may not overlap another active one, and needs a VAT overview that agrees with the ledger. From then on the trigger `tax_fact_not_in_filed_return` refuses new VAT in that period (409 `VAT_RETURN_FILED`). The months themselves stay open, so entries without VAT (the year-end close, bank costs) still work. The agreement check leaves out the clearing entries and the opening balance. VAT still owed from an old system therefore belongs on 1830 in the opening balance, not on 1810.
 
-**Own ledger accounts (migration 020).** `POST /accounts` and `PATCH /accounts/{id}`. The first digit has to fit the type: balance sheet 0–3, expenses 4–7 or 9, other income without VAT 9. Own accounts in the 8000 series are refused, because turnover is invoiced and must reach the VAT overview. Code and type are fixed, accounts are switched off instead of deleted (trigger `account_guard`), and system accounts always stay on (`account_system_active`).
+**Own ledger accounts (migration 020).** `POST /accounts` and `PATCH /accounts/{id}`. The first digit has to fit the type: balance sheet 0–3, expenses 4–7 or 9, turnover 8, other income without VAT 9. Code and type are fixed, accounts are switched off instead of deleted (trigger `account_guard`), and system accounts always stay on (`account_system_active`).
+
+**Equity overview.** `GET /reports/equity?from&to` (tab *Privé en vermogen*) gives what a sole trader needs for the income tax return: equity at the end + withdrawals − equity at the start − deposits = result. Withdrawals and deposits are the movements on 0510; a booking and its reversal in the period count as one movement. The opening balance counts as the start, and the transfer to 0500 on 1 January is not a movement. No split of 0510 into two accounts was needed. Fixture `equity-overview.expected.json`.
+
+**RGS code (migration 038).** Every account, system accounts included, can carry an optional RGS reference code (`POST /accounts/{code}/rgs`). It is a label: no posting or report depends on it. Only the format is checked; the app holds no RGS list and proposes no mapping, that is the bookkeeper's choice. The export has it as the last column of `grootboek.csv` and `proefbalans.csv` (schema v4). Fixture `rgs-code.expected.json`.
+
+**Own turnover accounts (migration 037).** An own revenue account in the 8000 series can be chosen on an invoice line, a quote line and a product (`revenueAccount`); a line without one goes to 8000. Only an invoice books on these accounts: a bank line on them is refused, so all turnover has VAT facts. Issuing splits the turnover per VAT rate, account and kostenplaats; the VAT itself does not depend on the account. The choice travels from product to quote, invoice, copy and recurring draft, where an account that was switched off falls back to 8000. A credit note always uses the account of the original line. Fixture `turnover-accounts.expected.json`.
 
 **Products and services (migration 029).** `GET`/`POST`/`PUT`/`DELETE /products` keep a name, price and VAT code. Choosing one fills in an invoice or quote line in the browser; the line keeps its own copy, so there is no link and a changed or deleted product never changes a document. A product passes the same checks as an invoice line, including the blocked VAT types. No stock and no postings.
 
@@ -235,7 +241,7 @@ The table below is the state of 2026-12-10. Later totals are in [HANDOVER.md](..
 |---|---|---|---|
 | D-COA-1 | Map the chart of accounts to RGS (Referentie Grootboekschema) now, or at milestone E? | Owner + bookkeeper | Map at E. Keep the current codes stable. |
 | D-VAT-3 | Whole-euro rounding on the return | **Decided 2026-12-27** from the published rule (R-VAT-3) | In the entrepreneur's favour: due down, deductible up, per box |
-| D-REC-1 | Retention and erasure policy (7 and 10 years, GDPR) | Owner | **Decided 2026-12-11:** 7 years, 10 for real estate, then automatic erasure of personal data and content; amounts stay. **Changed 2026-12-27:** rent (4100) is also kept 10 years. |
+| D-REC-1 | Retention and erasure policy (7 and 10 years, GDPR) | Owner | **Decided 2026-12-11:** 7 years, 10 for real estate, then automatic erasure of personal data and content; amounts stay. **Changed 2026-12-27:** rent (4100) is also kept 10 years. **Changed 2026-12-29:** rent is kept 7 years again (migration 039). |
 | D-SEC-1 | Make two-step login mandatory (for owners, or for every member of a workspace) before any real users | Owner | **Decided 2026-12-12:** required for everyone, set up at first login. |
 | D-HOST-1 | Hosting region and subprocessors | Owner | **Decided 2026-12-13 and 2026-12-21:** the owner's STRATO VPS in the EU, shared with other sites for synthetic data only; a dedicated VPS and processing agreements before real data. |
 | D-BIZ-1 | Pricing and whether prices are shown including VAT | Owner | Show prices including VAT to sole traders |

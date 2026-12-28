@@ -8,7 +8,8 @@ import { api, ApiError, datum, euro, session, toDecimal, today } from '../api';
 import { mailStatus, pending } from '../mail';
 import ListFilter from '../components/ListFilter.vue';
 import ProductPicker from '../components/ProductPicker.vue';
-import { loadTreatments, standardVat } from '../vat';
+import TurnoverAccount from '../components/TurnoverAccount.vue';
+import { loadTreatments, standardVat, vatLabel } from '../vat';
 import ReverseChargeHint from '../components/ReverseChargeHint.vue';
 import RecurringForm from '../components/RecurringForm.vue';
 import RecurringList from '../components/RecurringList.vue';
@@ -21,17 +22,18 @@ const customers = ref<any[]>([]);
 const treatments = ref<any[]>([]);
 const costCentres = ref<any[]>([]);
 const products = ref<any[]>([]);
+const accounts = ref<any[]>([]);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const detail = ref<any>(null);
 const showNew = ref(false);
 const newCustomer = reactive({ name: '', addressLine: '', postalCode: '', city: '', vatNumber: '' });
-const draft = reactive({ customerId: '', invoiceDate: today(), supplyDate: today(), lines: [{ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21', costCentre: '' }] });
+const draft = reactive({ customerId: '', invoiceDate: today(), supplyDate: today(), lines: [{ description: '', quantity: '1', unitPrice: '', vatCode: 'NL_HIGH_21', costCentre: '', revenueAccount: '' }] });
 
 const statusClass = (s: string) => ({ betaald: 'ok', vervallen: 'bad', 'deels betaald': 'warn', openstaand: 'warn', 'te restitueren': 'bad' } as any)[s] ?? '';
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message + (e.detail?.problems ? ' ' + e.detail.problems.join(' ') : '') : 'Er ging iets mis.' }; };
 
 async function load() {
-  [list.value, customers.value, costCentres.value, products.value] = await Promise.all([api('GET', '/sales-invoices'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/products')]);
+  [list.value, customers.value, costCentres.value, products.value, accounts.value] = await Promise.all([api('GET', '/sales-invoices'), api('GET', '/customers'), api('GET', '/cost-centres'), api('GET', '/products'), api('GET', '/accounts')]);
   treatments.value = await loadTreatments('forSales');
   for (const l of draft.lines) if (l.vatCode === 'NL_HIGH_21') l.vatCode = standardVat.value;
   const id = props.route.split('/')[1];
@@ -50,7 +52,7 @@ const confirmDelete = ref(false);
 const repeating = ref(false);
 const canRepeat = computed(() => detail.value?.status === 'issued' && detail.value.kind === 'invoice' && !detail.value.erased_at && session.role !== 'viewer');
 function repeated(text: string) { repeating.value = false; msg.value = { kind: 'ok', text }; }
-const editDraft = reactive({ customerId: '', invoiceDate: '', supplyDate: '', dueDate: '', lines: [] as { description: string; quantity: string; unitPrice: string; vatCode: string; costCentre: string }[] });
+const editDraft = reactive({ customerId: '', invoiceDate: '', supplyDate: '', dueDate: '', lines: [] as { description: string; quantity: string; unitPrice: string; vatCode: string; costCentre: string; revenueAccount: string }[] });
 
 const trimQty = (v: string) => v.replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
 const trimPrice = (v: string) => v.replace(/(\.\d{2}\d*?)0+$/, '$1');
@@ -79,6 +81,7 @@ function startEdit() {
     unitPrice: trimPrice(String(l.unit_price)),
     vatCode: l.vat_code,
     costCentre: l.cost_centre ?? '',
+    revenueAccount: l.revenue_account === '8000' ? '' : l.revenue_account ?? '',
   }));
   editing.value = true;
 }
@@ -100,7 +103,7 @@ async function saveEdit() {
       invoiceDate: editDraft.invoiceDate,
       supplyDate: editDraft.supplyDate,
       dueDate: editDraft.dueDate || undefined,
-      lines: editDraft.lines.map((l) => ({ ...l, quantity: toDecimal(l.quantity), unitPrice: toDecimal(l.unitPrice), costCentre: l.costCentre || undefined })),
+      lines: editDraft.lines.map((l) => ({ ...l, quantity: toDecimal(l.quantity), unitPrice: toDecimal(l.unitPrice), costCentre: l.costCentre || undefined, revenueAccount: l.revenueAccount || undefined })),
     }, { headers: { 'if-match': `"${detail.value.version}"` } });
     editing.value = false;
     msg.value = { kind: 'ok', text: 'Concept is opgeslagen.' };
@@ -128,7 +131,7 @@ async function addCustomer() {
 async function saveDraft() {
   msg.value = null;
   try {
-    const r = await api('POST', '/sales-invoices', { ...draft, lines: draft.lines.map((l) => ({ ...l, quantity: toDecimal(l.quantity), unitPrice: toDecimal(l.unitPrice), costCentre: l.costCentre || undefined })) });
+    const r = await api('POST', '/sales-invoices', { ...draft, lines: draft.lines.map((l) => ({ ...l, quantity: toDecimal(l.quantity), unitPrice: toDecimal(l.unitPrice), costCentre: l.costCentre || undefined, revenueAccount: l.revenueAccount || undefined })) });
     showNew.value = false; location.hash = `facturen/${r.id}`;
   } catch (e) { fail(e); }
 }
@@ -214,7 +217,7 @@ async function credit(all: boolean) {
     </div>
     <div class="table-wrap"><table>
       <thead><tr><th>Omschrijving</th><th class="num">Aantal</th><th class="num">Prijs</th><th>Btw</th><th>Kostenplaats</th><th class="num">Bedrag</th></tr></thead>
-      <tbody><tr v-for="l in detail.lines" :key="l.line_no"><td>{{ l.description }}</td><td class="num">{{ Number(l.quantity) }}</td><td class="num">{{ euro(l.unit_price) }}</td><td>{{ l.vat_code }}</td><td>{{ l.cost_centre }}</td><td class="num">{{ euro(l.net) }}</td></tr></tbody>
+      <tbody><tr v-for="l in detail.lines" :key="l.line_no"><td>{{ l.description }}</td><td class="num">{{ Number(l.quantity) }}</td><td class="num">{{ euro(l.unit_price) }}</td><td>{{ vatLabel(l.vat_code) }}</td><td>{{ l.cost_centre }}</td><td class="num">{{ euro(l.net) }}</td></tr></tbody>
       <tfoot>
         <tr><td colspan="5">Subtotaal</td><td class="num">{{ euro(detail.net_total) }}</td></tr>
         <tr><td colspan="5">Btw</td><td class="num">{{ euro(detail.vat_total) }}</td></tr>
@@ -259,12 +262,13 @@ async function credit(all: boolean) {
             <option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}{{ t.enabled ? '' : ' – nog niet beschikbaar' }}</option></select></div>
           <div><label :for="`edit-cc${i}`">Kostenplaats</label><select :id="`edit-cc${i}`" v-model="l.costCentre"><option value="">Standaard</option>
             <option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.code" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div>
+          <TurnoverAccount :id="`edit-rev${i}`" :accounts="accounts" :line="l" />
           <button v-if="editDraft.lines.length > 1" type="button" class="secondary shrink" @click="editDraft.lines.splice(i, 1)">Verwijderen</button>
         </div>
       </fieldset>
       <div class="row">
         <ReverseChargeHint :lines="editDraft.lines" :treatments="treatments" />
-        <button type="button" class="secondary shrink" @click="editDraft.lines.push({ description: '', quantity: '1', unitPrice: '', vatCode: standardVat, costCentre: '' })">Regel toevoegen</button>
+        <button type="button" class="secondary shrink" @click="editDraft.lines.push({ description: '', quantity: '1', unitPrice: '', vatCode: standardVat, costCentre: '', revenueAccount: '' })">Regel toevoegen</button>
         <button type="submit" class="shrink">Wijzigingen opslaan</button>
         <button type="button" class="secondary shrink" @click="editing = false">Annuleren</button>
       </div>
@@ -346,9 +350,10 @@ async function credit(all: boolean) {
           <div><label :for="`vat${i}`">Btw</label><select :id="`vat${i}`" v-model="l.vatCode">
             <option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}{{ t.enabled ? '' : ' – nog niet beschikbaar' }}</option></select></div>
           <div><label :for="`cc${i}`">Kostenplaats</label><select :id="`cc${i}`" v-model="l.costCentre"><option value="">Standaard</option>
-            <option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.code" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div></div>
+            <option v-for="k in costCentres.filter((x) => x.is_active)" :key="k.code" :value="k.code">{{ k.code }} {{ k.name }}</option></select></div>
+          <TurnoverAccount :id="`rev${i}`" :accounts="accounts" :line="l" /></div>
       </fieldset>
-      <div class="row"><button type="button" class="secondary shrink" @click="draft.lines.push({ description: '', quantity: '1', unitPrice: '', vatCode: standardVat, costCentre: '' })">Regel toevoegen</button></div>
+      <div class="row"><button type="button" class="secondary shrink" @click="draft.lines.push({ description: '', quantity: '1', unitPrice: '', vatCode: standardVat, costCentre: '', revenueAccount: '' })">Regel toevoegen</button></div>
       <ReverseChargeHint :lines="draft.lines" :treatments="treatments" />
       <p class="muted">Schatting: {{ euro(preview.net) }} + {{ euro(preview.vat) }} btw. Het definitieve bedrag wordt bij opslaan exact berekend.</p>
       <button type="submit">Concept opslaan</button>

@@ -15,10 +15,10 @@ public static class BankBookings
 {
     /// <summary>
     /// SQL condition on account "a". Control accounts (debtors, creditors, VAT, bank, equity) keep their own posting paths,
-    /// and turnover (8000, a system account) needs an invoice with VAT facts. What remains: expenses, private equity, VAT
-    /// settlement and the user's own accounts, whose revenue type is only for income without VAT (<see cref="Accounts"/>).
+    /// and turnover (the 8000 series) needs an invoice with VAT facts. What remains: expenses, private equity, VAT
+    /// settlement and the user's own other accounts, whose revenue type is only for income without VAT (<see cref="Accounts"/>).
     /// </summary>
-    public const string AllowedAccountSql = "(a.is_active and (a.system_role is null or a.system_role = 'vat_settlement'))";
+    public const string AllowedAccountSql = "(a.is_active and (a.system_role is null or a.system_role = 'vat_settlement') and not (a.type = 'revenue' and a.code like '8%'))";
 
     public static async Task<Recorded> Book(Ctx ctx, BankBookingInput input, string? idemKey)
     {

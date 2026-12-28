@@ -1,31 +1,32 @@
 <script setup lang="ts">
 import { nextTick, onMounted, reactive, ref } from 'vue';
 import { api, ApiError, euro, session, toDecimal } from '../api';
-import { loadTreatments, standardVat } from '../vat';
+import TurnoverAccount from '../components/TurnoverAccount.vue';
+import { loadTreatments, standardVat, vatLabel } from '../vat';
 
 const list = ref<any[]>([]);
 const treatments = ref<any[]>([]);
+const accounts = ref<any[]>([]);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const editing = ref<string | null>(null); // '' is a new one
 const deleting = ref<any>(null);
-const form = reactive({ name: '', unitPrice: '', vatCode: 'NL_HIGH_21' });
+const form = reactive({ name: '', unitPrice: '', vatCode: 'NL_HIGH_21', revenueAccount: '' });
 const nameInput = ref<HTMLInputElement | null>(null);
-const vatLabel = (code: string) => treatments.value.find((t) => t.code === code)?.label ?? code;
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
 
 async function load() {
-  [list.value, treatments.value] = await Promise.all([api('GET', '/products'), loadTreatments('forSales')]);
+  [list.value, treatments.value, accounts.value] = await Promise.all([api('GET', '/products'), loadTreatments('forSales'), api('GET', '/accounts')]);
 }
 onMounted(() => load().catch(fail));
 
 async function edit(p?: any) {
   msg.value = null; deleting.value = null; editing.value = p?.id ?? '';
-  Object.assign(form, p ? { name: p.name, unitPrice: p.unit_price.replace(/(\.\d{2}\d*?)0+$/, '$1').replace('.', ','), vatCode: p.vat_code } : { name: '', unitPrice: '', vatCode: standardVat.value });
+  Object.assign(form, p ? { name: p.name, unitPrice: p.unit_price.replace(/(\.\d{2}\d*?)0+$/, '$1').replace('.', ','), vatCode: p.vat_code, revenueAccount: p.revenue_account === '8000' ? '' : p.revenue_account ?? '' } : { name: '', unitPrice: '', vatCode: standardVat.value, revenueAccount: '' });
   await nextTick(); nameInput.value?.focus();
 }
 async function save() {
   try {
-    const body = { ...form, unitPrice: toDecimal(form.unitPrice) };
+    const body = { ...form, unitPrice: toDecimal(form.unitPrice), revenueAccount: form.revenueAccount || undefined };
     const r = editing.value ? await api('PUT', `/products/${editing.value}`, body) : await api('POST', '/products', body);
     msg.value = { kind: 'ok', text: `${r.name} is opgeslagen.` }; editing.value = null; await load();
   } catch (e) { fail(e); }
@@ -45,7 +46,8 @@ async function remove() {
     <h2>{{ editing ? 'Product of dienst wijzigen' : 'Nieuw product of nieuwe dienst' }}</h2>
     <div class="row"><div class="field"><label for="pr-name">Naam</label><input id="pr-name" ref="nameInput" v-model="form.name" maxlength="500" required /><div class="hint">Komt als omschrijving op de factuur.</div></div>
       <div class="field"><label for="pr-price">Prijs per stuk (excl. btw)</label><input id="pr-price" v-model="form.unitPrice" inputmode="decimal" required /></div>
-      <div class="field"><label for="pr-vat">Btw</label><select id="pr-vat" v-model="form.vatCode"><option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}{{ t.enabled ? '' : ' – nog niet beschikbaar' }}</option></select></div></div>
+      <div class="field"><label for="pr-vat">Btw</label><select id="pr-vat" v-model="form.vatCode"><option v-for="t in treatments" :key="t.code" :value="t.code" :disabled="!t.enabled">{{ t.label }}{{ t.enabled ? '' : ' – nog niet beschikbaar' }}</option></select></div>
+      <TurnoverAccount id="pr-rev" class="field" :accounts="accounts" :line="form" /></div>
     <div class="row"><button type="submit" class="shrink">Opslaan</button><button type="button" class="secondary shrink" @click="editing = null">Annuleren</button></div>
   </form>
   <div v-if="deleting" class="card" data-testid="product-delete">

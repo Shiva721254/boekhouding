@@ -1,6 +1,6 @@
 # Reviewpakket voor de boekhouder – Boekhouding
 
-Pakket van 12 december 2026, door de eigenaar aan de boekhouder gestuurd. Vragen die er later bij kwamen (rekening 1830 en de nummerreeksen voor eigen rekeningen) staan in [HANDOVER.md](../HANDOVER.md).
+Pakket van 12 december 2026, door de eigenaar aan de boekhouder gestuurd. Vragen die er later bij kwamen (rekening 1830 en de nummerreeksen voor eigen rekeningen) staan in [HANDOVER.md](../HANDOVER.md), net als de antwoorden die de eigenaar op 28 december 2026 heeft aangeleverd. De tekst hieronder is die van 12 december en is daarna niet bijgewerkt; de afronding van de btw-aangifte (V2) is inmiddels gebouwd.
 
 ## Doel en gebruik
 
@@ -202,7 +202,7 @@ Daarna verwijdert de software automatisch de persoonsgegevens en omschrijvingen 
 
 Een bewaarstop (bijv. bij een controle of geschil) houdt het wissen tegen.
 
-Standaard is alleen 4100 Huisvestingskosten gemarkeerd (10 jaar); de eigenaar kan dit per rekening wijzigen.
+Standaard staat elke rekening op 7 jaar; de eigenaar kan een rekening op 10 jaar zetten.
 
 ## Open vragen voor de reviewer
 
@@ -212,7 +212,7 @@ Standaard is alleen 4100 Huisvestingskosten gemarkeerd (10 jaar); de eigenaar ka
 
 **V3 – Bewaartermijn 7/10 jaar en automatisch anonimiseren.** Is 7 jaar (10 jaar voor onroerende zaken) vanaf het einde van het jaar van laatste boeking juist? Is anonimiseren met behoud van bedragen voldoende, of moeten er stukken (pdf's van facturen) langer of korter bewaard blijven?
 
-**V4 – Wat valt onder “onroerende zaken”?** De eigenaar heeft op 27 december 2026 besloten huur (4100) uit voorzichtigheid 10 jaar te bewaren. Welke andere rekeningen of dossiers zou u wel zo markeren (bijv. aankoop of verbouwing van een pand)?
+**V4 – Wat valt onder “onroerende zaken”?** Huur (4100) wordt sinds 29 december 2026 weer 7 jaar bewaard. Welke rekeningen of dossiers zou u wel zo markeren (bijv. aankoop of verbouwing van een pand)?
 
 **V5 – Afronding per factuur of per regel.** De standaard is per factuur. Is de regel “laatste creditnota neemt het afrondingsverschil” (voorbeeld 5) voor u acceptabel?
 

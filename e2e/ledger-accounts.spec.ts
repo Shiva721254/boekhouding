@@ -9,19 +9,22 @@ test('own ledger account: add it, choose it for a purchase, switch it off', asyn
   const card = page.getByTestId('grootboekrekeningen');
   await expect(card.getByRole('row', { name: /1090 Kruisposten/ })).toContainText('vast');
 
-  // Turnover does not belong on an own account; the message says where it does belong.
-  await card.getByLabel('Rekeningnummer').fill('8100');
+  // The number has to fit the type; the message says which numbers do.
+  await card.getByLabel('Rekeningnummer').fill('4450');
   await card.getByLabel('Naam rekening').fill('Marketing');
   await card.getByLabel('Soort rekening').selectOption('revenue');
   await card.getByRole('button', { name: 'Rekening toevoegen' }).click();
-  await expect(page.getByRole('status')).toContainText('Omzet met btw boek je via een factuur');
+  await expect(page.getByRole('status')).toContainText('Een omzetrekening heeft een nummer van 8000 tot en met 8999');
 
-  await card.getByLabel('Rekeningnummer').fill('4450');
   await card.getByLabel('Soort rekening').selectOption('expense');
   await card.getByRole('button', { name: 'Rekening toevoegen' }).click();
   await expect(page.getByRole('status')).toContainText('Rekening 4450 toegevoegd.');
   const row = card.getByRole('row', { name: /4450 Marketing/ });
   await expect(row).toContainText('kosten');
+  await row.getByLabel('RGS-code 4450').fill('WBedVkkRea');
+  await row.getByLabel('RGS-code 4450').press('Tab');
+  await expect(page.getByText('RGS-code van 4450 opgeslagen.')).toBeVisible();
+  await expect(row.getByLabel('RGS-code 4450')).toHaveValue('WBedVkkRea');
   await card.screenshot({ path: 'test-results/grootboekrekeningen.png' });
 
   const option = page.getByLabel('Kostenrekening').locator('option', { hasText: '4450 Marketing' });

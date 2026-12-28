@@ -130,8 +130,12 @@ async function setStatus(p: any, status: string) {
   catch (e) { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; }
 }
 const account = ref({ code: '', name: '', type: 'expense' });
-const typeNl: Record<string, string> = { expense: 'kosten', revenue: 'overige opbrengst zonder btw', asset: 'bezitting', liability: 'schuld', equity: 'eigen vermogen' };
-const typeLabel = (a: any) => (a.system_role && a.type === 'revenue' ? 'omzet' : typeNl[a.type]);
+const typeNl: Record<string, string> = { expense: 'kosten', revenue: 'omzet of overige opbrengst', asset: 'bezitting', liability: 'schuld', equity: 'eigen vermogen' };
+const typeLabel = (a: any) => (a.type === 'revenue' ? (a.code.startsWith('8') ? 'omzet' : 'overige opbrengst') : typeNl[a.type]);
+async function setRgs(a: any, event: Event) {
+  const rgsCode = (event.target as HTMLInputElement).value.trim();
+  try { await api('POST', `/accounts/${a.code}/rgs`, { rgsCode }); msg.value = { kind: 'ok', text: rgsCode ? `RGS-code van ${a.code} opgeslagen.` : `RGS-code van ${a.code} verwijderd.` }; await load(); } catch (e) { fail(e); }
+}
 async function addAccount() {
   try { await api('POST', '/accounts', account.value); msg.value = { kind: 'ok', text: `Rekening ${account.value.code} toegevoegd.` }; account.value = { code: '', name: '', type: 'expense' }; await load(); }
   catch (e) { fail(e); }
@@ -214,7 +218,7 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
       <button v-else class="secondary" @click="setHold(false)">Bewaarstop opheffen</button>
       <details style="margin-top: 12px">
         <summary>Rekeningen met gegevens over onroerende zaken (10 jaar)</summary>
-        <p class="hint">Huisvestingskosten (4100) staat standaard op 10 jaar. Vink een andere rekening aan als de boekingen erop over onroerende zaken gaan. Twijfel je, vraag het je boekhouder: langer bewaren mag altijd.</p>
+        <p class="hint">Alle rekeningen staan standaard op 7 jaar, ook huur (4100). Vink een rekening aan als de boekingen erop over onroerende zaken gaan, bijvoorbeeld de aankoop of verbouwing van een pand. Twijfel je, vraag het je boekhouder. Persoonsgegevens langer bewaren dan nodig mag niet: leg in je privacyverklaring uit waarom je 10 jaar kiest.</p>
         <table><caption class="sr-only">Bewaartermijn per rekening</caption><tbody>
           <tr v-for="a in accounts" :key="a.id"><td><label :for="`re-${a.code}`">{{ a.code }} {{ a.name }}</label></td>
             <td><input :id="`re-${a.code}`" type="checkbox" :checked="a.retention_years === 10" @change="setYears(a, ($event.target as HTMLInputElement).checked)" /></td></tr>
@@ -224,10 +228,12 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
   </div>
   <div class="card table-wrap" data-testid="grootboekrekeningen">
     <h2>Grootboekrekeningen</h2>
-    <p class="hint">Voeg een rekening toe als de standaardrekeningen niet genoeg zijn, bijvoorbeeld voor een lening of ontvangen rente. Nummer en soort liggen daarna vast.
+    <p class="hint">Voeg een rekening toe als de standaardrekeningen niet genoeg zijn, bijvoorbeeld voor een lening, ontvangen rente of een eigen omzetgroep. Een omzetrekening (8000 tot en met 8999) kies je op een factuur- of offerteregel. Nummer en soort liggen daarna vast.
       Een rekening die je niet meer nodig hebt zet je uit; wat erop geboekt is, blijft staan. Vaste rekeningen gebruikt het systeem zelf.</p>
-    <table><thead><tr><th>Rekening</th><th>Soort</th><th>Status</th><th></th></tr></thead>
-      <tbody><tr v-for="a in accounts" :key="a.id"><td>{{ a.code }} {{ a.name }}</td><td>{{ typeLabel(a) }}</td><td>{{ a.system_role ? 'vast' : a.is_active ? 'actief' : 'uit' }}</td>
+    <p class="hint">Een RGS-code (Referentie Grootboekschema) is niet verplicht. Vul hem alleen in als je boekhouder erom vraagt; hij gaat dan mee in de export.</p>
+    <table><thead><tr><th>Rekening</th><th>Soort</th><th>RGS-code</th><th>Status</th><th></th></tr></thead>
+      <tbody><tr v-for="a in accounts" :key="a.id"><td>{{ a.code }} {{ a.name }}</td><td>{{ typeLabel(a) }}</td>
+        <td><input v-if="session.role !== 'viewer'" :value="a.rgs_code ?? ''" :aria-label="`RGS-code ${a.code}`" maxlength="21" @change="setRgs(a, $event)" /><template v-else>{{ a.rgs_code }}</template></td><td>{{ a.system_role ? 'vast' : a.is_active ? 'actief' : 'uit' }}</td>
         <td><button v-if="!a.system_role && session.role !== 'viewer'" class="secondary" @click="patchAccount(a, { isActive: !a.is_active })">{{ a.is_active ? 'Uitzetten' : 'Aanzetten' }}</button></td></tr></tbody></table>
     <form v-if="session.role !== 'viewer'" class="row" @submit.prevent="addAccount">
       <div class="field"><label for="acc-code">Rekeningnummer</label><input id="acc-code" v-model="account.code" inputmode="numeric" maxlength="4" required /></div>

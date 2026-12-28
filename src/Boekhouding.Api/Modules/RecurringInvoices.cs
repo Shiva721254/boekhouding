@@ -115,9 +115,9 @@ public static class RecurringInvoices
             """, new { ws = ctx.WorkspaceId, id = (Guid)r.source_invoice_id }, tx);
         if (src.erased_at is not null) throw AppError.Conflict("INVOICE_ERASED", "De inhoud van de voorbeeldfactuur is na de bewaartermijn verwijderd.");
         var lines = (await c.QueryAsync(
-            """
-            select l.description, l.quantity, l.unit_price, l.vat_code, l.cost_centre_id, cc.is_active as cost_centre_active
-              from sales_invoice_line l left join cost_centre cc on cc.workspace_id=l.workspace_id and cc.id=l.cost_centre_id
+            $"""
+            select l.description, l.quantity, l.unit_price, l.vat_code, {Sales.BookingColumns}
+              from sales_invoice_line l {Sales.BookingJoins}
              where l.workspace_id=@ws and l.invoice_id=@id order by l.line_no
             """, new { ws = ctx.WorkspaceId, id = (Guid)src.id }, tx)).ToList();
         int no = r.next_no;

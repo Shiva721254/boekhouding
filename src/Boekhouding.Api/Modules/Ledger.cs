@@ -38,14 +38,11 @@ public static class Ledger
         ("8000", "Omzet dienstverlening", "revenue", "revenue_services"),
     ];
 
-    /// <summary>Rent is kept 10 years, as records on real estate are; the owner can change it per account (migration 034).</summary>
-    const string HousingCosts = "4100";
-
     public static async Task SeedChart(NpgsqlConnection c, NpgsqlTransaction tx, Guid ws)
     {
         foreach (var a in DefaultChart)
-            await c.ExecuteAsync("insert into account (workspace_id, code, name, type, system_role, retention_years) values (@ws,@Code,@Name,@Type,@Role,@years)",
-                new { ws, a.Code, a.Name, a.Type, a.Role, years = a.Code == HousingCosts ? Retention.RealEstateYears : Retention.DefaultYears }, tx);
+            await c.ExecuteAsync("insert into account (workspace_id, code, name, type, system_role) values (@ws,@Code,@Name,@Type,@Role)",
+                new { ws, a.Code, a.Name, a.Type, a.Role }, tx);
         var alg = await c.QuerySingleAsync<Guid>("insert into cost_centre (workspace_id, code, name) values (@ws,'ALG','Algemeen') returning id", new { ws }, tx);
         await c.ExecuteAsync("update workspace set default_cost_centre_id=@alg where id=@ws", new { ws, alg }, tx);
     }
@@ -145,7 +142,7 @@ public static class Ledger
     {
         ctx.Require(Permission.Read);
         await using var c = await ctx.Db.OpenAsync();
-        return Rows.Many(await c.QueryAsync($"select a.id, a.code, a.name, a.type, a.system_role, a.is_active, a.retention_years, {BankBookings.AllowedAccountSql} as bank_bookable from account a where a.workspace_id=@ws order by a.code", new { ws = ctx.WorkspaceId }));
+        return Rows.Many(await c.QueryAsync($"select a.id, a.code, a.name, a.type, a.system_role, a.is_active, a.retention_years, a.rgs_code, {BankBookings.AllowedAccountSql} as bank_bookable from account a where a.workspace_id=@ws order by a.code", new { ws = ctx.WorkspaceId }));
     }
 
     public static async Task<object> ListPeriods(Ctx ctx)

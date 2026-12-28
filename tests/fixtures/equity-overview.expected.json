@@ -1,0 +1,18 @@
+{
+  "_comment": "Equity overview for the income tax return of a sole trader. Derived by hand BEFORE implementation. Do not regenerate from code output. EUR.",
+  "opening": [{ "accountCode": "1000", "debit": "500.00" }, { "accountCode": "0500", "credit": "500.00" }],
+  "bank": [
+    { "row": "21-03-2025;-300,00;NL00TEST01;Eigenaar;Opname;REF-1", "amount": "300.00" },
+    { "row": "22-03-2025;50,00;NL00TEST01;Eigenaar;Storting;REF-2", "amount": "50.00" },
+    { "row": "23-03-2025;-40,00;NL00TEST01;Eigenaar;Verkeerd geboekt;REF-3", "amount": "40.00", "reversed": "2025-03-24" }
+  ],
+  "invoiceNet": "1000.00",
+  "_derivation": [
+    "2025: opening balance 500 counts as the start. Result 1000 (one invoice, no costs). Taken out 300, put in 50.",
+    "The 40 was booked on 0510 and reversed: it is neither a withdrawal nor a deposit.",
+    "End: 500 + 1000 - 300 + 50 = 1250. Check: 1250 + 300 - 500 - 50 = 1000, the result.",
+    "2026: after the close and the transfer to 0500 the start is 1250 and nothing happened, so the end is 1250. The transfer moves within equity and is no withdrawal."
+  ],
+  "2025": { "start": "500.00", "end": "1250.00", "withdrawals": "300.00", "deposits": "50.00", "result": "1000.00", "reconciled": true },
+  "2026": { "start": "1250.00", "end": "1250.00", "withdrawals": "0.00", "deposits": "0.00", "result": "0.00", "reconciled": true }
+}

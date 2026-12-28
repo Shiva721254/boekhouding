@@ -39,6 +39,17 @@ test('year result: close last year and move the result to equity', async ({ page
   await expect(card.getByTestId('year-equity')).toHaveCount(0);
   await expect(card).toContainText('staan op 0500 Eigen vermogen');
 
+  // The figures for the income tax return: only costs of 100,00, nothing taken out or put in.
+  await page.getByRole('link', { name: 'Rapporten' }).click();
+  await page.getByLabel('Van', { exact: true }).fill(`${prev}-01-01`);
+  await page.getByLabel('Tot en met').fill(`${prev}-12-31`);
+  await page.getByRole('tab', { name: 'Privé en vermogen' }).click();
+  await expect(page.getByTestId('equity')).toContainText('−€ 100,00');
+  await expect(page.getByRole('tabpanel')).toContainText('Sluit aan');
+  await page.screenshot({ path: '/tmp/equity-report.png' });
+  await page.getByRole('link', { name: 'Periodes en logboek' }).click();
+  await yearSelect.selectOption(String(prev));
+
   await card.getByLabel('Reden voor heropenen').fill('Correctie test');
   await card.getByRole('button', { name: 'Boekjaar heropenen' }).click();
   await expect(page.getByRole('status')).toContainText(`Boekjaar ${prev} is heropend`);
