@@ -1,0 +1,13 @@
+{
+  "_comment": "Optional RGS code per account. Written by hand BEFORE implementation. Do not regenerate from code output. The codes show the format only and are no advice on which code belongs to which account.",
+  "set": [{ "account": "1300", "rgs": " BVorDebHad ", "stored": "BVorDebHad" }, { "account": "8000", "rgs": "WOmzNopOlh", "stored": "WOmzNopOlh" }],
+  "refused": ["XVorDeb", "B", "BVor Deb", "BVor;Deb", "BVorDebHadBVorDebHadXY"],
+  "invoiceNet": "100.00",
+  "schemaVersion": "accountant-export-v4",
+  "headers": {
+    "grootboek.csv": "boekingsnr;datum;omschrijving;bron;rekening;rekeningnaam;debet;credit;regelomschrijving;kostenplaats;kostenplaatsnaam;rgs",
+    "proefbalans.csv": "rekening;naam;type;begin;debet;credit;eind;rgs"
+  },
+  "_derivation": "One invoice of 100.00 + 21% books on 1300, 8000 and 1810. The first two carry their code in both files; 1810 has none, so its last column is empty.",
+  "lastColumn": { "1300": "BVorDebHad", "8000": "WOmzNopOlh", "1810": "" }
+}

@@ -7,6 +7,7 @@ namespace Boekhouding.Api.Modules;
 
 public sealed record AccountInput(string? Code, string? Name, string? Type);
 public sealed record AccountPatch(string? Name, bool? IsActive);
+public sealed record AccountRgsInput(string? RgsCode);
 
 /// <summary>
 /// Own ledger accounts next to the default chart. Code and type are fixed after creation (migration 020); an account that
@@ -16,6 +17,9 @@ public static partial class Accounts
 {
     [GeneratedRegex("^[0-9]{4}$")]
     private static partial Regex CodePattern();
+
+    [GeneratedRegex("^[BW][A-Za-z0-9]{3,20}$")]
+    private static partial Regex RgsPattern();
 
     /// <summary>
     /// The first digit has to fit the type, as in the default chart. Revenue is turnover in the 8000 series, which is only
@@ -63,6 +67,28 @@ public static partial class Accounts
             catch (PostgresException e) when (e.SqlState == "23505") { throw AppError.Conflict("ACCOUNT_EXISTS", $"Rekening {code} bestaat al."); }
             await ctx.Audit(c, tx, "account.created", "account", id, new { code, name, type });
             return (object)new { id, code, name, type };
+        });
+    }
+
+    /// <summary>
+    /// The RGS code the bookkeeper gives an account; empty removes it. Only the format is checked: the app does not know the
+    /// RGS list and proposes no code. Allowed on system accounts too, because nothing in the ledger depends on it.
+    /// </summary>
+    public static async Task<object> SetRgsCode(Ctx ctx, string code, AccountRgsInput input)
+    {
+        ctx.Require(Permission.Post);
+        var rgs = string.IsNullOrWhiteSpace(input.RgsCode) ? null : input.RgsCode.Trim();
+        if (rgs is not null && !RgsPattern().IsMatch(rgs)) throw AppError.Invalid("Een RGS-code begint met B (balans) of W (winst en verlies) en heeft daarna alleen letters en cijfers, bijvoorbeeld BVorDebHad.");
+        return await Ledger.Command(ctx, async (c, tx) =>
+        {
+            var cur = await c.QuerySingleOrDefaultAsync("select id, rgs_code from account where workspace_id=@ws and code=@code for update", new { ws = ctx.WorkspaceId, code }, tx)
+                ?? throw AppError.NotFound("Rekening niet gevonden");
+            if ((string?)cur.rgs_code != rgs)
+            {
+                await c.ExecuteAsync("update account set rgs_code=@rgs where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id = (Guid)cur.id, rgs }, tx);
+                await ctx.Audit(c, tx, "account.rgs_changed", "account", (Guid)cur.id, new { code, from = (string?)cur.rgs_code, to = rgs });
+            }
+            return (object)new { code, rgsCode = rgs };
         });
     }
 
