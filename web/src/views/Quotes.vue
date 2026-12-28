@@ -9,7 +9,7 @@ import { mailStatus, pending } from '../mail';
 import ListFilter from '../components/ListFilter.vue';
 import ProductPicker from '../components/ProductPicker.vue';
 import TurnoverAccount from '../components/TurnoverAccount.vue';
-import { loadTreatments, standardVat } from '../vat';
+import { loadTreatments, standardVat, vatLabel } from '../vat';
 import ReverseChargeHint from '../components/ReverseChargeHint.vue';
 import { useListFilter } from '../listFilter';
 
@@ -137,7 +137,7 @@ const toInvoice = () => act(async () => {
       Offertedatum {{ datum(detail.quote_date) }} · geldig tot en met {{ datum(detail.valid_until) }}</p>
     <div class="table-wrap"><table>
       <thead><tr><th>Omschrijving</th><th class="num">Aantal</th><th class="num">Prijs</th><th>Btw</th><th>Kostenplaats</th><th class="num">Bedrag</th></tr></thead>
-      <tbody><tr v-for="l in detail.lines" :key="l.line_no"><td>{{ l.description }}</td><td class="num">{{ tidy(l.quantity, 0) }}</td><td class="num">{{ euro(l.unit_price) }}</td><td>{{ l.vat_code }}</td><td>{{ l.cost_centre }}</td><td class="num">{{ euro(l.net) }}</td></tr></tbody>
+      <tbody><tr v-for="l in detail.lines" :key="l.line_no"><td>{{ l.description }}</td><td class="num">{{ tidy(l.quantity, 0) }}</td><td class="num">{{ euro(l.unit_price) }}</td><td>{{ vatLabel(l.vat_code) }}</td><td>{{ l.cost_centre }}</td><td class="num">{{ euro(l.net) }}</td></tr></tbody>
       <tfoot>
         <tr><td colspan="5">Subtotaal</td><td class="num">{{ euro(detail.net_total) }}</td></tr>
         <tr><td colspan="5">Btw</td><td class="num">{{ euro(detail.vat_total) }}</td></tr>

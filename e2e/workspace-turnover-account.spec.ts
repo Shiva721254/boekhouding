@@ -35,6 +35,7 @@ test('own turnover account: add it, give it to a product, and see the turnover t
   await expect(page.getByLabel('Omzetrekening')).toHaveValue('8100');
   await page.screenshot({ path: '/tmp/turnover-line.png', fullPage: true });
   await page.getByRole('button', { name: 'Concept opslaan' }).click();
+  await expect(page.getByTestId('invoice-detail')).toContainText('21% btw (algemeen tarief)');
   await page.getByRole('button', { name: 'Concept bewerken' }).click();
   await expect(page.getByLabel('Omzetrekening')).toHaveValue('8100');
   await page.getByRole('button', { name: 'Wijzigingen opslaan' }).click();
