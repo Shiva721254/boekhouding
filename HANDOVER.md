@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `038_account_rgs_code.sql` (`main` has 036); the next one is 039 |
+| Latest migration | `039_rent_seven_years.sql` (`main` has 036); the next one is 040 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #93 (`d9dcf0f`, 27 December 2026), migration 036. New since PR #82: VAT return rounded per box in the entrepreneur's favour (D-VAT-3, answered from the published rule); a VAT return can be marked as filed, which clears 1810/1820 against 1830 (migration 030); VAT of a filed return can be corrected, with a suppletie above € 1,000 (migration 031); purchases from abroad and with reverse-charged VAT (boxes 2a, 4a, 4b; migration 032); reverse-charged sales and services to EU businesses, with the ICP list (boxes 1e, 3b); the KOR, with its dates and turnover limit (migration 033); rent on 4100 kept 10 years (migration 034); the result and private withdrawals of a closed year to equity, for a sole trader (migration 035); business assets with depreciation, page Bedrijfsmiddelen (migration 036) |
-| `develop` | Not released yet: own turnover accounts (8xxx) on invoices, quotes and products (migration 037); the Dutch VAT name instead of a code on invoices and quotes; private withdrawals and deposits per year for the income tax return, page Rapporten; optional RGS code per account in the export (migration 038) |
+| `develop` | Not released yet: own turnover accounts (8xxx) on invoices, quotes and products (migration 037); the Dutch VAT name instead of a code on invoices and quotes; private withdrawals and deposits per year for the income tax return, page Rapporten; optional RGS code per account in the export (migration 038); rent on 4100 kept 7 years again (migration 039) |
 | Test site `shivaboekhouding.nl` | Release PR #93, updated by the owner and checked in the browser on 27 December 2026 (migration 036). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
@@ -33,7 +33,7 @@ Release PR #93 is merged and the test site runs it. Checked there with made-up d
 | Action | Why |
 |---|---|
 | Turn on Dependabot alerts: GitHub → Settings → Advanced Security → Dependabot alerts → Enable | The monthly update proposals are in the repository and start after the next release; alerts about known vulnerabilities are a setting only the owner can change |
-| Answer the two open points of section 3 | Cash or invoice basis, and rent at 7 or 10 years |
+| Answer the open point of section 3 | Cash or invoice basis |
 | Import one real bank export per bank, in a test workspace, **after** deciding that this is allowed | camt.053 and MT940 were tested with synthetic files only |
 | Protect `main` and `develop` on GitHub, requiring the `verify` and `image` checks | Neither branch is protected now |
 | Delete merged branches on GitHub | Many old `feature/*` and `claude/*` branches remain; everything in them is merged |
@@ -58,7 +58,6 @@ On 28 December 2026 the owner supplied two documents with answers to all ten ope
 Still open for the owner:
 
 - **Cash basis (kasstelsel).** The app supports only the invoice basis. Which one applies to Shiva Computers has to be confirmed with the Belastingdienst or a bookkeeper before real use: under the cash basis VAT is due on payment, so the VAT overview would be wrong.
-- **Rent (4100) at 10 years.** The two documents disagree: one allows it when the privacy statement gives the reason, the other says a private landlord's data may not be kept three years longer as a precaution. The decision of 27 December (10 years) stands until the owner changes it.
 
 Known gaps, not built: a 10-year mark per single bill (for property services of € 30,000 or more), the small-scale investment allowance (KIA) and the EU small business scheme (EU-KOR).
 
@@ -87,6 +86,7 @@ Known gaps, not built: a 10-year mark per single bill (for property services of 
 | 27 Dec 2026 | One pull request per functionality, merged with a merge commit instead of a squash. |
 | 27 Dec 2026 | The business is a sole trader (eenmanszaak). Rent (4100) is kept 10 years, which replaces the default of 11 December. The open rule questions are answered from official Dutch sources instead of waiting for the bookkeeper. |
 | 28 Dec 2026 | The answers to the ten bookkeeper questions are accepted from two source-checked documents. A bookkeeper's sign-off is still required before milestone F. |
+| 29 Dec 2026 | Rent (4100) is kept 7 years again, which replaces the 10 years of 27 December. |
 | 22 Dec 2026 | The old PHP bookkeeping app is removed from the `shivacomputers` repository. This repository is the only active one. |
 
 The plan is to keep all Shiva Computers bookkeeping in this app from 1 April 2027.
@@ -96,7 +96,7 @@ The plan is to keep all Shiva Computers bookkeeping in this app from 1 April 202
 - Profit appropriation for a BV (0900 to reserves or dividend) and accruals. A sole trader can move 0900 and 0510 to 0500.
 - Depreciation: assets come from a purchase bill, one asset per bill. Assets bought before this administration started cannot be added yet. Goodwill, buildings and land are not built.
 - Two-step login is required for everyone (D-SEC-1). The owner can reset a member's two-step login (Periodes en logboek → Toegang, with a reason in the audit log), but only for a member of that workspace alone; a person with access to several workspaces, or an owner, still needs a database action by an administrator.
-- Retention: rent (4100) is kept 10 years by the owner's decision; other accounts with data on real estate are marked by the owner. OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet.
+- Retention: every account starts at 7 years, rent included; the owner marks accounts with data on real estate (10 years). OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet.
 - Chart of accounts not yet mapped to RGS (D-COA-1).
 - Bank match suggestions (docs/BANK-MATCHING.md): invoice number, amount, earlier IBAN and name are scored; partial and combined payments are proposed; nothing is booked without the user confirming. Not yet tried on a real bank export.
 - Bank files: camt.053 and MT940 are read next to our CSV template (docs/BANK-CSV-FORMAT.md). Tested with synthetic fixtures only: import one real export per bank in a test workspace before relying on it. No live bank connection (PSD2, D-BANK-1).

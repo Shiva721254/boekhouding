@@ -54,7 +54,9 @@ public class RetentionTests : IAsyncLifetime
                 select workspace_id, id, 'klant-a@klant.test', 'zzp@voorbeeld.test', 'sent', now(), issued_by from sales_invoice where id=@id::uuid
                 """, new { id = a.Id });
 
-        // Case C: rent on 4100 is kept as long as real estate without any setting.
+        // Case C: the owner marks 4100 as real estate; it starts at 7 years.
+        Assert.Empty((await c.Get("/retention")).Path("realEstateAccounts")!.AsArray());
+        Assert.Equal(200, (await c.Post("/accounts/4100/retention", new { years = 10 }, false)).Code);
         var sup = (await c.Post("/suppliers", new { name = F("scenario|caseC|supplier") }, false)).S("id");
         var bill = await c.Post("/purchase-bills", new { supplierId = sup, supplierReference = F("scenario|caseC|reference"), billDate = F("scenario|caseC|billDate"),
             dueDate = F("scenario|caseC|billDate"), description = "Huur bedrijfspand april", expenseAccountCode = F("scenario|caseC|account"), vatCode = "NL_HIGH_21", net = F("scenario|caseC|net") });

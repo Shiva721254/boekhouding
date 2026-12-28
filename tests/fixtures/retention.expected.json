@@ -4,7 +4,7 @@
     "Belastingdienst (Administratie bewaren): keep the records 7 years; data on real estate (onroerende zaken) 10 years; the period starts when the data is no longer current (actualiteitswaarde vervalt).",
     "A case is an issued sales invoice with its credit notes, receipt allocations and refunds; or a purchase bill with its payments. It is current while anything is still open, and its last date is the latest posting date of any of its journal entries.",
     "Conservative counting: the period starts at the end of the fiscal year of that last date. A case with last year Y and retention N is erased from 1 January of Y + N + 1. Keeping longer than required is allowed, erasing earlier is not.",
-    "N is 10 when any journal line of the case is on an account marked as real estate (4100 rent is so by default), otherwise 7.",
+    "N is 10 when any journal line of the case is on an account marked as real estate (the owner marks it; rent on 4100 starts at 7 since 29 December 2026), otherwise 7.",
     "Never erased: an open case (outstanding not 0), a case whose last year is not closed, any case while the workspace has a legal hold.",
     "A bank item is erased when its own booking year and every case it is linked to are past retention; an unlinked bank item uses its booking year.",
     "A customer or supplier is anonymised once every invoice or bill of that party is erased.",

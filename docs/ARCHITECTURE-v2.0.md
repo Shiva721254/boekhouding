@@ -241,7 +241,7 @@ The table below is the state of 2026-12-10. Later totals are in [HANDOVER.md](..
 |---|---|---|---|
 | D-COA-1 | Map the chart of accounts to RGS (Referentie Grootboekschema) now, or at milestone E? | Owner + bookkeeper | Map at E. Keep the current codes stable. |
 | D-VAT-3 | Whole-euro rounding on the return | **Decided 2026-12-27** from the published rule (R-VAT-3) | In the entrepreneur's favour: due down, deductible up, per box |
-| D-REC-1 | Retention and erasure policy (7 and 10 years, GDPR) | Owner | **Decided 2026-12-11:** 7 years, 10 for real estate, then automatic erasure of personal data and content; amounts stay. **Changed 2026-12-27:** rent (4100) is also kept 10 years. |
+| D-REC-1 | Retention and erasure policy (7 and 10 years, GDPR) | Owner | **Decided 2026-12-11:** 7 years, 10 for real estate, then automatic erasure of personal data and content; amounts stay. **Changed 2026-12-27:** rent (4100) is also kept 10 years. **Changed 2026-12-29:** rent is kept 7 years again (migration 039). |
 | D-SEC-1 | Make two-step login mandatory (for owners, or for every member of a workspace) before any real users | Owner | **Decided 2026-12-12:** required for everyone, set up at first login. |
 | D-HOST-1 | Hosting region and subprocessors | Owner | **Decided 2026-12-13 and 2026-12-21:** the owner's STRATO VPS in the EU, shared with other sites for synthetic data only; a dedicated VPS and processing agreements before real data. |
 | D-BIZ-1 | Pricing and whether prices are shown including VAT | Owner | Show prices including VAT to sole traders |
