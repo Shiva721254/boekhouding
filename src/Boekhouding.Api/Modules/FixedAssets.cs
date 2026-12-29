@@ -100,6 +100,27 @@ public static class FixedAssets
         }).ToList();
     }
 
+    /// <summary>
+    /// An indication of the KIA over one year; it books nothing. The bill date stands for the date of the investment. The app
+    /// does not know which assets the law leaves out (a car, for example), so the user names those in <paramref name="exclude"/>.
+    /// </summary>
+    public static async Task<object> Allowance(Ctx ctx, int year, string? exclude)
+    {
+        ctx.Require(Permission.Read);
+        var left = (exclude ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => Guid.TryParse(x, out var id) ? id : throw AppError.Invalid("Onbekend bedrijfsmiddel.")).ToHashSet();
+        await using var c = await ctx.Db.OpenAsync();
+        var bought = (await c.QueryAsync(AssetsSql + " and extract(year from b.bill_date) = @year order by b.bill_date, a.bill_id", new { ws = ctx.WorkspaceId, year }))
+            .Select(r => (Id: (Guid)r.bill_id, Description: (string)r.description, Cost: (decimal)r.cost, InUse: Day((string)Rows.Date(r.in_use_from)))).ToList();
+        var invested = bought.Where(a => a.Cost >= InvestmentAllowance.MinimumPerAsset && !left.Contains(a.Id)).Sum(a => a.Cost);
+        var known = InvestmentAllowance.Known(year);
+        return new
+        {
+            year, known, above = known ? Money.Str(InvestmentAllowance.Limits(year).Above) : null, upTo = known ? Money.Str(InvestmentAllowance.Limits(year).UpTo) : null, invested = Money.Str(invested),
+            kia = known ? Money.Str(InvestmentAllowance.For(year, invested)) : null,
+            assets = bought.Select(a => new { billId = a.Id, description = a.Description, cost = Money.Str(a.Cost), tooSmall = a.Cost < InvestmentAllowance.MinimumPerAsset, usedLater = a.InUse.Year > year }),
+        };
+    }
+
     /// <summary>Books the depreciation of one year for every asset, dated 31 December. Earlier years come first.</summary>
     public static async Task<Recorded> Depreciate(Ctx ctx, DepreciateInput input, string? idemKey)
     {

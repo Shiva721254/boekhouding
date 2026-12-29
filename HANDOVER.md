@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #101 (`13b6528`, 29 December 2026), migration 039. New since PR #93: own turnover accounts (8xxx) on invoices, quotes and products (migration 037); the Dutch VAT name instead of a code on invoices, quotes and the VAT report; private withdrawals and deposits per year for the income tax return, page Rapporten; optional RGS code per account in the export (migration 038); rent on 4100 kept 7 years again (migration 039) |
-| `develop` | Not released yet: the booking number on the report Privé en vermogen; keep one purchase bill 10 years, for work on a property (migration 040) |
+| `develop` | Not released yet: the booking number on the report Privé en vermogen; keep one purchase bill 10 years, for work on a property (migration 040); an indication of the investment allowance (KIA) on the page Bedrijfsmiddelen |
 | Test site `shivaboekhouding.nl` | Release PR #101 (`13b6528`), updated by the owner and checked in the browser on 29 December 2026 (migration 039). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
@@ -59,7 +59,9 @@ Still open for the owner:
 
 - **Cash basis (kasstelsel).** The app supports only the invoice basis. Which one applies to Shiva Computers has to be confirmed with the Belastingdienst or a bookkeeper before real use: under the cash basis VAT is due on payment, so the VAT overview would be wrong.
 
-Known gaps, not built: the small-scale investment allowance (KIA) and the EU small business scheme (EU-KOR).
+Known gaps, not built: the EU small business scheme (EU-KOR), and for the KIA the addition after a sale within 5 years.
+
+Every January: add the new KIA table to `Domain/InvestmentAllowance.cs`, with a fixture.
 
 **4. Before real customer data (milestone F)**
 

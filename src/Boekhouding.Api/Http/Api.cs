@@ -318,6 +318,7 @@ public static class Api
 
         ws.MapPost("/documents", async (HttpContext h, UploadInput b) => J(await Purchases.UploadReceipt(C(h), b), 201));
         ws.MapGet("/assets", H(async (HttpContext h) => J(await FixedAssets.List(C(h)))));
+        ws.MapGet("/assets/allowance", H(async (HttpContext h) => J(await FixedAssets.Allowance(C(h), int.TryParse(Q(h, "year"), out var y) ? y : throw AppError.Invalid("Kies een jaar."), Q(h, "exclude")))));
         ws.MapPost("/assets/depreciation", async (HttpContext h, DepreciateInput b) => R(h, await FixedAssets.Depreciate(C(h), b, Idem(h))));
         ws.MapPost("/assets/{billId:guid}/dispose", async (HttpContext h, Guid billId, DisposeInput b) => R(h, await FixedAssets.Dispose(C(h), billId, b, Idem(h))));
         ws.MapPost("/assets/{billId:guid}/reverse", async (HttpContext h, Guid billId, ReverseInput b) => R(h, await FixedAssets.ReverseLast(C(h), billId, b, Idem(h))));
