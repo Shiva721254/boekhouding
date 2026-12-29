@@ -26,6 +26,7 @@ public static class Ledger
         ("1300", "Debiteuren", "asset", "receivables"),
         ("1600", "Crediteuren", "liability", "payables"),
         ("1810", "Af te dragen btw", "liability", "vat_output"),
+        ("1815", "Btw op nog niet betaalde facturen (kasstelsel)", "liability", "vat_deferred"),
         ("1820", "Te vorderen btw (voorbelasting)", "asset", "vat_input"),
         ("1830", "Btw-afdracht (betaald of ontvangen)", "liability", "vat_settlement"),
         ("4100", "Huisvestingskosten", "expense", null),
@@ -197,6 +198,7 @@ public static class Ledger
                 if (a.Type is "revenue" or "expense") throw AppError.Invalid("Beginbalans bevat alleen balansrekeningen.");
                 if (a.SystemRole is "receivables" or "payables" or "bank_clearing")
                     throw AppError.Invalid("Debiteuren en crediteuren open je per openstaande post (Beginbalans → Openstaande posten); kruisposten hebben geen beginbalans.");
+                if (a.SystemRole is "vat_deferred") throw AppError.Invalid("Deze rekening vult de app zelf, met de btw op facturen die nog niet zijn betaald.");
                 lines.Add(new PostingLine(a.Id, Money.Parse(l.Debit ?? "0"), Money.Parse(l.Credit ?? "0"), null, "Beginbalans"));
             }
             var r = await Post(c, tx, ctx, new PostingCommand(input.Date, "Beginbalans", "opening_balance", null, $"opening:{idemKey}", lines));

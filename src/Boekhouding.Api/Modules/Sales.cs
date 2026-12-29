@@ -360,7 +360,7 @@ public static class Sales
             ?? throw AppError.NotFound("Factuur niet gevonden");
         if ((string)inv.status == "issued") return new { id, number = (string)inv.number, journalEntryId = (Guid)inv.journal_entry_id, alreadyIssued = true, warnings = new List<object>() };
 
-        var ws = await c.QuerySingleAsync("select * from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx);
+        var ws = await c.QuerySingleAsync("select * from workspace where id=@ws for share", new { ws = ctx.WorkspaceId }, tx);
         var cust = await c.QuerySingleAsync("select * from party where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id = (Guid)inv.customer_id }, tx);
         List<string> problems = ParticularsProblems(ws, cust);
 
@@ -385,7 +385,9 @@ public static class Sales
 
         var receivables = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "receivables");
         var revenue = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "revenue_services");
-        var vatOut = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, "vat_output");
+        string invoiceDate = Rows.Date(inv.invoice_date);
+        var onReceipt = await CashBasis.WaitsForPayment(c, tx, ctx.WorkspaceId, k, invoiceDate, (Guid?)inv.credits_invoice_id);
+        var vatOut = await Ledger.AccountByRole(c, tx, ctx.WorkspaceId, onReceipt ? "vat_deferred" : "vat_output");
         var label = isCredit ? "Creditnota" : "Factuur";
         Guid custId = cust.id;
         var postLines = new List<PostingLine> { Side(receivables, k.Gross, true, custId, $"{label} {number}") };
@@ -398,10 +400,10 @@ public static class Sales
                 if (amount != 0) postLines.Add(Side(part.Key.Account, amount, false, custId, $"Omzet {Vat.Treatments[g.VatCode].Label}") with { CostCentreId = part.Key.CostCentre });
             }
         postLines.AddRange(k.Groups.Where(g => g.Vat != 0).Select(g => Side(vatOut, g.Vat, false, null, $"Btw {Vat.Treatments[g.VatCode].Label}")));
-        var invoiceDate = Rows.Date(inv.invoice_date);
         var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(invoiceDate, $"{label} {number} – {(string)cust.name}", "sales_invoice", id, $"sales_invoice.issue:{id}", postLines));
 
-        foreach (var g in k.Groups.Where(g => g.VatCode != SmallBusinessScheme.Code)) // the KOR has no box on the return
+        // The KOR has no box on the return. On the cash basis, VAT that the customer pays has none until the payment.
+        foreach (var g in k.Groups.Where(g => g.VatCode != SmallBusinessScheme.Code && !(onReceipt && g.RateBp > 0)))
         {
             (string taxDate, string? corrects) = await TaxDate(c, tx, ctx, Vat.Treatments[g.VatCode], (string)invoiceDate, (string)Rows.Date(inv.supply_date), (bool)isCredit);
             await c.ExecuteAsync(
@@ -425,11 +427,12 @@ public static class Sales
         };
         await c.ExecuteAsync(
             """
-            update sales_invoice set status='issued', number=@number, snapshot=@snap::jsonb, journal_entry_id=@entry, rounding_method=@method,
+            update sales_invoice set status='issued', number=@number, snapshot=@snap::jsonb, journal_entry_id=@entry, rounding_method=@method, vat_on_receipt=@onReceipt,
               net_total=@net, vat_total=@vat, gross_total=@gross, issued_at=now(), issued_by=@actor where workspace_id=@ws and id=@id
             """,
             new { ws = ctx.WorkspaceId, id, number, snap = JsonSerializer.Serialize(snapshot, Api.JsonOptions), entry = posted.EntryId, method = Vat.MethodName(k.Method),
-                net = k.Net, vat = k.Vat, gross = k.Gross, actor = ctx.UserId }, tx);
+                net = k.Net, vat = k.Vat, gross = k.Gross, actor = ctx.UserId, onReceipt }, tx);
+        if (onReceipt && inv.credits_invoice_id is Guid credited) await CashBasis.Settle(c, tx, ctx, credited, new(posted.EntryId, invoiceDate));
         var warnings = new List<object>();
         int? daysLate = null;
         if ((string)inv.kind == "invoice")
@@ -463,6 +466,13 @@ public static class Sales
           from sales_invoice_line l where l.workspace_id=@ws and l.invoice_id=@id order by l.line_no
         """;
 
+    /// <summary>The amounts per VAT treatment of an issued invoice and its credit notes, as they are on the documents.</summary>
+    internal const string IssuedGroupsSql = """
+        select x->>'vatCode' as vat_code, (x->>'base')::numeric(19,2) as base, (x->>'vat')::numeric(19,2) as vat, i.id <> @id as credit
+          from sales_invoice i cross join lateral jsonb_array_elements(i.snapshot->'groups') x
+         where i.workspace_id=@ws and i.status='issued' and (i.id=@id or i.credits_invoice_id=@id)
+        """;
+
     /// <summary>
     /// When a credit note credits everything that is left, its VAT per group is the original VAT minus what earlier
     /// credit notes already took, so the VAT on the invoice nets to exactly zero despite rounding per credit note.
@@ -473,12 +483,7 @@ public static class Sales
         foreach (var l in noteLines) if (l.credits_line_no is int ln && remaining.ContainsKey(ln)) remaining[ln] += (decimal)l.quantity;
         if (remaining.Values.Any(v => v != 0)) return k;
         var taken = (await c.QueryAsync(
-            """
-            select t.vat_code, sum(t.vat) as vat from tax_fact t
-             where t.workspace_id=@ws and t.source_type='sales_invoice'
-               and (t.source_id=@id or t.source_id in (select id from sales_invoice where workspace_id=@ws and credits_invoice_id=@id and status='issued'))
-             group by t.vat_code
-            """, new { ws = ctx.WorkspaceId, id = originalId }, tx)).ToDictionary(r => (string)r.vat_code, r => (decimal)r.vat);
+            $"select vat_code, sum(vat) as vat from ({IssuedGroupsSql}) g group by vat_code", new { ws = ctx.WorkspaceId, id = originalId }, tx)).ToDictionary(r => (string)r.vat_code, r => (decimal)r.vat);
         var groups = k.Groups.Select(g => g with { Vat = -taken.GetValueOrDefault(g.VatCode) }).ToList();
         var vat = groups.Sum(g => g.Vat);
         return k with { Groups = groups, Vat = vat, Gross = k.Net + vat };

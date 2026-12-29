@@ -91,6 +91,7 @@ public static class OpeningItems
             var cust = await c.QuerySingleOrDefaultAsync("select id, name from party where workspace_id=@ws and id=@id and kind='customer'", new { ws = ctx.WorkspaceId, id = input.CustomerId }, tx)
                 ?? throw AppError.NotFound("Klant niet gevonden");
             var openingDate = await OpeningDate(c, tx, ctx, input.OpeningDate, date);
+            await CashBasis.RequireOpeningItemsAllowed(c, tx, ctx.WorkspaceId, openingDate);
             var series = await OpeningSeries(c, tx, ctx);
             if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from sales_invoice where workspace_id=@ws and series_id=@series and number=@number)", new { ws = ctx.WorkspaceId, series, number }, tx))
                 throw AppError.Conflict("DUPLICATE_OPENING_ITEM", $"Openstaande post {number} is al ingevoerd.");

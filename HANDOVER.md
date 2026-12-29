@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `041_opening_asset.sql` (`main` has 040); the next one is 042 |
+| Latest migration | `042_cash_basis.sql` (`main` has 040); the next one is 043 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #106 (`4bf3dbf`, 29 December 2026), migration 040. New since PR #101: the booking number on the report Privé en vermogen; keep one purchase bill 10 years, for work on a property (migration 040); an indication of the investment allowance (KIA) on the page Bedrijfsmiddelen |
-| `develop` | Not released yet: take over business assets bought before the administration started, page Beginbalans (migration 041) |
+| `develop` | Not released yet: take over business assets bought before the administration started, page Beginbalans (migration 041); VAT on the cash basis (kasstelsel) as a second option, off by default (migration 042) |
 | Test site `shivaboekhouding.nl` | Release PR #106 (`4bf3dbf`), updated by the owner and checked in the browser on 29 December 2026 (migration 040). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
@@ -35,7 +35,7 @@ Release PR #101, earlier that day: the version, migrations 037 to 039 and the he
 | Action | Why |
 |---|---|
 | Turn on Dependabot alerts: GitHub → Settings → Advanced Security → Dependabot alerts → Enable | The monthly update proposals are in the repository and start after the next release; alerts about known vulnerabilities are a setting only the owner can change |
-| Answer the open point of section 3 | Cash or invoice basis |
+| Confirm the open point of section 3 | Cash or invoice basis; the app supports both |
 | Import one real bank export per bank, in a test workspace, **after** deciding that this is allowed | camt.053 and MT940 were tested with synthetic files only |
 | Protect `main` and `develop` on GitHub, requiring the `verify` and `image` checks | Neither branch is protected now |
 | Delete merged branches on GitHub | Many old `feature/*` and `claude/*` branches remain; everything in them is merged |
@@ -59,9 +59,9 @@ On 28 December 2026 the owner supplied two documents with answers to all ten ope
 
 Still open for the owner:
 
-- **Cash basis (kasstelsel).** The app supports only the invoice basis. Which one applies to Shiva Computers has to be confirmed with the Belastingdienst or a bookkeeper before real use: under the cash basis VAT is due on payment, so the VAT overview would be wrong.
+- **Cash basis (kasstelsel).** The app supports both; the invoice basis is the default. Shiva Computers sells services, software and product keys now and products later. By the rules of the Belastingdienst the invoice basis then seems to fit now, and a shop or webshop normally falls under the cash basis unless it chooses not to use it. The owner has to confirm this with the Belastingdienst or a bookkeeper before the first real return, and switch the cash basis on at *Periodes en logboek* before the first invoice of that quarter if it applies.
 
-Known gaps, not built: the EU small business scheme (EU-KOR), and for the KIA the addition after a sale within 5 years.
+Known gaps, not built: a warning for the € 10,000 limit on digital sales to consumers in other EU countries, open customer invoices from earlier books under the cash basis, the EU small business scheme (EU-KOR), and for the KIA the addition after a sale within 5 years.
 
 Every January: add the new KIA table to `Domain/InvestmentAllowance.cs`, with a fixture.
 

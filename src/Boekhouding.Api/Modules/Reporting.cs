@@ -296,7 +296,7 @@ public static class Reporting
             var r = v.Calc;
             return new()
             {
-                ["from"] = from, ["to"] = to, ["ledgerCutoff"] = await Cutoff(c, ctx, tx), ["basis"] = "factuurstelsel", ["rubrics"] = v.Facts,
+                ["from"] = from, ["to"] = to, ["ledgerCutoff"] = await Cutoff(c, ctx, tx), ["basis"] = await CashBasis.Applies(c, tx, ctx.WorkspaceId, to) ? "kasstelsel" : "factuurstelsel", ["waitingVat"] = Money.Str(await CashBasis.Waiting(c, tx, ctx.WorkspaceId, to)), ["rubrics"] = v.Facts,
                 ["boxes"] = VatReturns.Boxes(r), ["icp"] = await Icp(c, tx, ctx.WorkspaceId, from, to),
                 ["outputVat"] = Money.Str(r.OutputVat), ["inputVat"] = Money.Str(r.InputVat), ["netPayable"] = Money.Str(r.NetPayable),
                 ["payableWholeEuros"] = r.PayableWholeEuros.ToString("0"), ["roundingAdvantage"] = Money.Str(r.RoundingAdvantage),

@@ -106,6 +106,7 @@ const ok = (b: boolean) => (b ? 'Sluit aan' : 'Sluit NIET aan');
     </template>
     <template v-else-if="tab === 'btw'">
       <div class="alert info">{{ data.note }} Basis: {{ data.basis }}.</div>
+      <p v-if="Number(data.waitingVat) !== 0" data-testid="waiting-vat">Btw op facturen die op {{ datum(data.to) }} nog niet waren betaald: <strong>{{ euro(data.waitingVat) }}</strong>. Die geef je pas aan als de klant betaalt.</p>
       <h2>In te vullen op de aangifte</h2>
       <table data-testid="vat-return"><thead><tr><th>Rubriek</th><th class="num">Omzet (hele euro's)</th><th class="num">Btw (hele euro's)</th><th class="num">Btw exact</th></tr></thead>
         <tbody><tr v-for="b in data.boxes" :key="b.rubric"><td>{{ b.rubric }}</td><td class="num">{{ b.baseWholeEuros ?? '' }}</td><td class="num">{{ b.vatWholeEuros }}</td><td class="num">{{ euro(b.vat) }}</td></tr></tbody>

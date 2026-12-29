@@ -45,6 +45,9 @@ public static class OpeningItemsImport
             openingDate = Rows.Date(first);
         else errors.Add(new RowError(0, "Er is nog geen boekjaar. Maak eerst een boekjaar aan; de eerste dag daarvan is de beginbalansdatum."));
 
+        if (openingDate is not null && parsed.Rows.Any(r => r.Kind == OpeningItemKind.Customer) && await CashBasis.Applies(c, tx, ctx.WorkspaceId, openingDate))
+            errors.Add(new RowError(0, CashBasis.OpeningItemRefused));
+
         // Every party once, grouped by normalised name: "ACME  b.v." and "Acme B.V." are the same relation.
         var parties = (await c.QueryAsync("select id, kind, name, payment_terms_days from party where workspace_id=@ws", new { ws = ctx.WorkspaceId }, tx))
             .GroupBy(p => ((string)p.kind == "customer" ? OpeningItemKind.Customer : OpeningItemKind.Supplier, OpeningItemsCsv.NormaliseName((string)p.name)))

@@ -53,6 +53,10 @@ Assets bought before the administration started are entered at *Beginbalans* (29
 
 *Periodes en logboek → Jaarafsluiting* offers this for a closed year, for a sole trader only. On 1 January of the next year, 0900 and 0510 go to zero against 0500, so the balance sheet of 31 December still shows them apart. Reopening the year takes the entry back. It uses the balances up to 31 December, so earlier years that were never moved go along. Migration 035. Fixture: `tests/fixtures/result-to-equity.expected.json`.
 
+## Cash basis for VAT (30 December 2026)
+
+The owner asked for the kasstelsel as a second option. It is off by default. With it, the VAT on an invoice waits on account 1815 and becomes due on the day of the payment, so the VAT report and the return work the same way for both. Rules and choices are in [ARCHITECTURE](ARCHITECTURE-v2.0.md) §4.1. Migration 042. Fixture: `tests/fixtures/cash-basis.expected.json`.
+
 ## KOR, the small business scheme (27 December 2026)
 
 The owner sets the start date at *Periodes en logboek*, and later the first day with normal VAT. In between, sales have no VAT and the invoice mentions the exemption; the VAT on a bill is part of the cost. The invoice that takes the turnover of the calendar year over € 20.000 is refused, because it must already have VAT. VAT that the buyer calculates (a service from abroad) stays due and is not deducted. Not built: herziening, and services to businesses in other EU countries during the KOR. Migration 033. Fixture: `tests/fixtures/small-business-scheme.expected.json`.
