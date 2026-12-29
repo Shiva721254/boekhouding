@@ -32,7 +32,7 @@ public static class Payables
         await using var c = await ctx.Db.OpenAsync();
         var rows = Rows.Many(await c.QueryAsync(
             $"""
-            select b.id, b.supplier_reference, b.bill_date, b.due_date, b.description, b.vat_code, b.net, b.vat, b.gross, b.document_id, b.kind, b.reversed_at, b.reversal_reason,
+            select b.id, b.supplier_reference, b.bill_date, b.due_date, b.description, b.vat_code, b.net, b.vat, b.gross, b.document_id, b.kind, b.reversed_at, b.reversal_reason, b.retention_years, b.erased_at,
                    p.name as supplier_name, o.outstanding, cc.code as cost_centre
               from purchase_bill b join party p on p.workspace_id=b.workspace_id and p.id=b.supplier_id
               join ({OutstandingSql}) o on o.id=b.id

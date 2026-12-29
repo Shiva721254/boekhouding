@@ -252,6 +252,7 @@ public static class Api
         ws.MapPost("/fiscal-years/{year:int}/reopen", async (HttpContext h, int year, YearReopenInput b) => J(await YearEnd.Reopen(C(h), year, b.Reason)));
         ws.MapGet("/retention", H(async (HttpContext h) => J(await Retention.Overview(C(h)))));
         ws.MapPost("/retention/hold", async (HttpContext h, RetentionHoldInput b) => J(await Retention.SetHold(C(h), b)));
+        ws.MapPost("/purchase-bills/{id:guid}/retention", async (HttpContext h, Guid id, BillRetentionInput b) => J(await Retention.SetBillYears(C(h), id, b)));
         ws.MapPost("/accounts/{code}/retention", async (HttpContext h, string code, AccountRetentionInput b) => J(await Retention.SetAccountYears(C(h), code, b)));
         ws.MapPost("/periods/{periodId:guid}/status", async (HttpContext h, Guid periodId, PeriodStatusInput b) => J(await Ledger.SetPeriodStatus(C(h), periodId, b.Status ?? "", b.Reason ?? "")));
         ws.MapPost("/opening-balance", async (HttpContext h, Ledger.OpeningInput b) =>

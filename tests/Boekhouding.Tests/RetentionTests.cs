@@ -139,6 +139,39 @@ public class RetentionTests : IAsyncLifetime
         Assert.Equal(2, audit);
     }
 
+    async Task<string> PaidBill(Client c, string supplier, JsonNode b, bool keepTenYears)
+    {
+        string V(string key) => b[key]!.GetValue<string>();
+        var bill = await c.Post("/purchase-bills", new { supplierId = supplier, supplierReference = V("reference"), billDate = F("markedBill|date"), dueDate = F("markedBill|date"),
+            description = "Werk aan pand", expenseAccountCode = F("markedBill|account"), vatCode = "NL_HIGH_21", net = V("net"), keepTenYears });
+        Assert.True(bill.Code == 201, bill.Body?.ToJsonString());
+        var reference = V("payment").Split(';')[^1];
+        await c.Import(Client.Csv(V("payment")), $"{reference}.csv");
+        var paid = await c.Post("/bill-payments", new { bankItemId = await BankItem(c, reference), payments = new[] { new { billId = bill.S("id"), amount = V("gross") } } });
+        Assert.True(paid.Code == 201, paid.Body?.ToJsonString());
+        return bill.S("id");
+    }
+
+    [Fact]
+    public async Task One_marked_bill_is_kept_ten_years_and_the_rest_of_its_account_seven()
+    {
+        var c = await Client.NewOwner(f, "retbill", Year2025);
+        var supplier = (await c.Post("/suppliers", new { name = F("markedBill|supplier") }, false)).S("id");
+        var marked = await PaidBill(c, supplier, X["markedBill"]!["marked"]!, true);
+        var standard = await PaidBill(c, supplier, X["markedBill"]!["standard"]!, true);
+        Assert.Equal(422, (await c.Post($"/purchase-bills/{standard}/retention", new { years = 8 }, false)).Code);
+        Assert.Equal(200, (await c.Post($"/purchase-bills/{standard}/retention", new { years = 7 }, false)).Code);
+        Assert.Equal((10, 7), ((await c.Get($"/purchase-bills/{marked}")).Path("retention_years")!.GetValue<int>(), (await c.Get($"/purchase-bills/{standard}")).Path("retention_years")!.GetValue<int>()));
+        Assert.Equal(201, (await c.Post("/fiscal-years/2025/close")).Code);
+
+        foreach (var run in X["markedBill"]!["runs"]!.AsArray())
+        {
+            var r = await Jobs.RunOnce(root, Jobs.Retention, new JobOptions(), default, DateOnly.ParseExact(run!["today"]!.GetValue<string>(), "yyyy-MM-dd"));
+            Assert.True(r!.Detail.Contains($"bills {run["bills"]}, bank items {run["bankItems"]},") && r.Detail.Contains($"parties {run["parties"]},"), $"{run["today"]}: {r.Detail}");
+        }
+        Assert.Equal(409, (await c.Post($"/purchase-bills/{marked}/retention", new { years = 7 }, false)).Code);
+    }
+
     [Fact]
     public async Task Parties_without_invoices_or_bills_are_erased_after_their_last_change()
     {
@@ -224,6 +257,7 @@ public class RetentionTests : IAsyncLifetime
         var forbidden = X["settings"]!["bookkeeperCannotChange"]!["status"]!.GetValue<int>();
         Assert.Equal(forbidden, (await k.Post("/retention/hold", new { hold = true, reason = "boekenonderzoek" }, false)).Code);
         Assert.Equal(forbidden, (await k.Post("/accounts/4100/retention", new { years = 10 }, false)).Code);
+        Assert.Equal(forbidden, (await k.Post($"/purchase-bills/{Guid.NewGuid()}/retention", new { years = 7 }, false)).Code);
         Assert.Equal(200, (await k.Get("/retention")).Code);
 
         Assert.Equal(X["settings"]!["holdNeedsReason"]!["status"]!.GetValue<int>(), (await owner.Post("/retention/hold", new { hold = true, reason = "ja" }, false)).Code);

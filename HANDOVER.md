@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `039_rent_seven_years.sql`; the next one is 040 |
+| Latest migration | `040_bill_retention.sql` (`main` has 039); the next one is 041 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #101 (`13b6528`, 29 December 2026), migration 039. New since PR #93: own turnover accounts (8xxx) on invoices, quotes and products (migration 037); the Dutch VAT name instead of a code on invoices, quotes and the VAT report; private withdrawals and deposits per year for the income tax return, page Rapporten; optional RGS code per account in the export (migration 038); rent on 4100 kept 7 years again (migration 039) |
-| `develop` | Not released yet: the booking number on the report Privé en vermogen |
+| `develop` | Not released yet: the booking number on the report Privé en vermogen; keep one purchase bill 10 years, for work on a property (migration 040) |
 | Test site `shivaboekhouding.nl` | Release PR #101 (`13b6528`), updated by the owner and checked in the browser on 29 December 2026 (migration 039). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
@@ -47,7 +47,7 @@ On 28 December 2026 the owner supplied two documents with answers to all ten ope
 | V1 | Result from 0900 to 0500 | Right for a sole trader; the income tax return also needs private withdrawals and deposits | Built; report *Privé en vermogen* added |
 | V2 | Whole euros on the VAT return | Round per box, in the entrepreneur's favour | Built |
 | V3 | Retention of 7 and 10 years | Right; the term starts when a record is no longer current, and anonymising must be final | Built |
-| V4 | What counts as real estate (10 years) | Purchase, new build and renovation, rights on property, VAT-taxed letting, revision calculations, and since 2026 services of € 30,000 or more on a property | Chosen per account, not per bill (gap below) |
+| V4 | What counts as real estate (10 years) | Purchase, new build and renovation, rights on property, VAT-taxed letting, revision calculations, and since 2026 services of € 30,000 or more on a property | Chosen per account or per purchase bill |
 | V5 | The last credit note takes the VAT rounding difference | Right, with a reference to the original invoice | Built |
 | V6 | Opening items through 0990 without VAT | Right under the invoice basis (factuurstelsel) only | Built for the invoice basis |
 | New | Account 1830, and 4990 for the rounding advantage | Right | Built |
@@ -59,7 +59,7 @@ Still open for the owner:
 
 - **Cash basis (kasstelsel).** The app supports only the invoice basis. Which one applies to Shiva Computers has to be confirmed with the Belastingdienst or a bookkeeper before real use: under the cash basis VAT is due on payment, so the VAT overview would be wrong.
 
-Known gaps, not built: a 10-year mark per single bill (for property services of € 30,000 or more), the small-scale investment allowance (KIA) and the EU small business scheme (EU-KOR).
+Known gaps, not built: the small-scale investment allowance (KIA) and the EU small business scheme (EU-KOR).
 
 **4. Before real customer data (milestone F)**
 

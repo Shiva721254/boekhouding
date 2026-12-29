@@ -8,6 +8,7 @@ namespace Boekhouding.Api.Modules;
 
 public sealed record RetentionHoldInput(bool Hold, string? Reason);
 public sealed record AccountRetentionInput(int Years);
+public sealed record BillRetentionInput(int Years);
 public sealed record RetentionCounts(int Invoices, int Bills, int BankItems, int BankImports, int Parties, int Drafts, int Quotes = 0);
 
 /// <summary>
@@ -61,8 +62,9 @@ public static class Retention
           union all select f.bill_id, f.journal_entry_id from fixed_asset_entry f where f.workspace_id = @ws and f.bill_id in (select id from roots)
           union all select f.bill_id, f.reversal_entry_id from fixed_asset_entry f where f.workspace_id = @ws and f.bill_id in (select id from roots) and f.reversal_entry_id is not null
         )
-        select ce.root as id, max(e.posting_date) as last_date, max(a.retention_years) as years
+        select ce.root as id, max(e.posting_date) as last_date, greatest(max(a.retention_years), max(pb.retention_years)) as years
           from case_entries ce
+          join purchase_bill pb on pb.workspace_id = @ws and pb.id = ce.root
           join journal_entry e on e.workspace_id = @ws and e.id = ce.entry_id
           join journal_line l on l.workspace_id = @ws and l.entry_id = e.id
           join account a on a.workspace_id = @ws and a.id = l.account_id
@@ -372,6 +374,22 @@ public static class Retention
                 new { ws = ctx.WorkspaceId, hold = input.Hold, reason = input.Hold ? reason : null }, tx);
             await ctx.Audit(c, tx, input.Hold ? "retention.hold_set" : "retention.hold_lifted", "workspace", ctx.WorkspaceId, new { reason = input.Hold ? reason : null });
             return (object)new { hold = input.Hold, holdReason = input.Hold ? reason : null };
+        });
+    }
+
+    /// <summary>Keeps one purchase bill 10 years, for example a renovation, or back to the term of its account. Owner only, as for an account.</summary>
+    public static async Task<object> SetBillYears(Ctx ctx, Guid id, BillRetentionInput input)
+    {
+        ctx.Require(Permission.ManageRetention);
+        if (input.Years is not (DefaultYears or RealEstateYears)) throw AppError.Invalid("Kies 7 of 10 jaar.");
+        return await Ledger.Command(ctx, async (c, tx) =>
+        {
+            var bill = await c.QuerySingleOrDefaultAsync("select retention_years, erased_at from purchase_bill where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id }, tx)
+                ?? throw AppError.NotFound("Inkoopfactuur niet gevonden");
+            if (bill.erased_at is not null) throw AppError.Conflict("ERASED", "De gegevens van deze inkoopfactuur zijn al verwijderd.");
+            await c.ExecuteAsync("update purchase_bill set retention_years=@years where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id, years = input.Years }, tx);
+            await ctx.Audit(c, tx, "bill.retention_changed", "purchase_bill", id, new { from = (int)bill.retention_years, to = input.Years });
+            return (object)new { id, years = input.Years };
         });
     }
 
