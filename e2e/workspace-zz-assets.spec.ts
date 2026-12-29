@@ -36,6 +36,7 @@ test('business asset: buy it, book the depreciation, take it back', async ({ pag
   await expect(kia).toContainText('Laptop');
   await kia.screenshot({ path: '/tmp/kia.png' });
   if (year === 2026) await expect(page.getByTestId('kia-amount')).toContainText('0,00');
+  if (year === 2026) await expect(kia).toContainText('meer dan € 2.900,00');
   await page.getByRole('button', { name: `Afschrijving ${year} boeken` }).click();
   await expect(page.getByRole('status')).toContainText('150,00');
   const row = page.getByRole('row', { name: /Laptop Computerwinkel/ });

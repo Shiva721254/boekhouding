@@ -75,7 +75,8 @@ onMounted(() => load().catch(() => { msg.value = { kind: 'error', text: 'De bedr
           <td>{{ a.description }}<div v-if="a.tooSmall" class="hint">Minder dan € 450: telt niet mee.</div><div v-if="a.usedLater" class="hint">Pas in een later jaar in gebruik: over {{ kia.year }} telt dan hoogstens wat je dat jaar al hebt betaald. Dat rekent de app niet uit.</div></td>
           <td class="num">{{ euro(a.cost) }}</td></tr></tbody></table>
       <p v-if="!kia.known" class="alert info">De app kent de KIA-bedragen van {{ kia.year }} niet. Kijk op belastingdienst.nl.</p>
-      <p v-else>Geïnvesteerd in {{ kia.year }}: {{ euro(kia.invested) }}. Investeringsaftrek: <strong data-testid="kia-amount">{{ euro(kia.kia) }}</strong></p>
+      <p v-else>Geïnvesteerd in {{ kia.year }}: {{ euro(kia.invested) }}. Investeringsaftrek: <strong data-testid="kia-amount">{{ euro(kia.kia) }}</strong>
+        <span class="hint">Je krijgt aftrek bij een totaal van meer dan {{ euro(kia.above) }} en hoogstens {{ euro(kia.upTo) }}.</span></p>
       <p class="hint">Haal het vinkje weg bij wat niet meetelt, zoals een personenauto (behalve voor beroepsvervoer), grond, een woonhuis, iets wat je verhuurt, of iets wat je van familie of vanuit privé hebt overgenomen. Verkoop je een bedrijfsmiddel binnen 5 jaar, dan moet je soms een deel van de aftrek weer bij de winst tellen.</p>
     </template>
   </div>

@@ -41,6 +41,7 @@ public class InvestmentAllowanceTests : IAsyncLifetime
         var all = await c.Get("/assets/allowance?year=2026");
         Assert.Equal((V(s["all"], "invested"), V(s["all"], "kia")), (all.S("invested"), all.S("kia")));
         Assert.Equal([false, false, true], all.Path("assets")!.AsArray().Select(a => a!["tooSmall"]!.GetValue<bool>()));
+        Assert.Equal(("2900.00", "398236.00"), (all.S("above"), all.S("upTo")));
         var less = await c.Get($"/assets/allowance?year=2026&exclude={ids[1]}");
         Assert.Equal((V(s["withoutServer"], "invested"), V(s["withoutServer"], "kia")), (less.S("invested"), less.S("kia")));
 

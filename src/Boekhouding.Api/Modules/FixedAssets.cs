@@ -112,10 +112,11 @@ public static class FixedAssets
         var bought = (await c.QueryAsync(AssetsSql + " and extract(year from b.bill_date) = @year order by b.bill_date, a.bill_id", new { ws = ctx.WorkspaceId, year }))
             .Select(r => (Id: (Guid)r.bill_id, Description: (string)r.description, Cost: (decimal)r.cost, InUse: Day((string)Rows.Date(r.in_use_from)))).ToList();
         var invested = bought.Where(a => a.Cost >= InvestmentAllowance.MinimumPerAsset && !left.Contains(a.Id)).Sum(a => a.Cost);
+        var known = InvestmentAllowance.Known(year);
         return new
         {
-            year, known = InvestmentAllowance.Known(year), invested = Money.Str(invested),
-            kia = InvestmentAllowance.Known(year) ? Money.Str(InvestmentAllowance.For(year, invested)) : null,
+            year, known, above = known ? Money.Str(InvestmentAllowance.Limits(year).Above) : null, upTo = known ? Money.Str(InvestmentAllowance.Limits(year).UpTo) : null, invested = Money.Str(invested),
+            kia = known ? Money.Str(InvestmentAllowance.For(year, invested)) : null,
             assets = bought.Select(a => new { billId = a.Id, description = a.Description, cost = Money.Str(a.Cost), tooSmall = a.Cost < InvestmentAllowance.MinimumPerAsset, usedLater = a.InUse.Year > year }),
         };
     }

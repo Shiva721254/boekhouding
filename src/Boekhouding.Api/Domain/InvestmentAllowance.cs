@@ -15,6 +15,9 @@ public static class InvestmentAllowance
 
     public static bool Known(int year) => Tables.ContainsKey(year);
 
+    /// <summary>Only a total between these two amounts gives an allowance: above the first, up to and including the second.</summary>
+    public static (decimal Above, decimal UpTo) Limits(int year) => (Tables[year].None, Tables[year].Max);
+
     public static decimal For(int year, decimal invested)
     {
         var t = Tables[year];
