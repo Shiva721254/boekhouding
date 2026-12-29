@@ -119,6 +119,7 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 | Reverse a wrongly booked purchase bill (on the bill date) | 1600 Crediteuren | expense (4xxx), 1820 Voorbelasting |
 | Opening open item, customer (from the old system, no VAT) | 1300 Debiteuren | 0990 Tussenrekening beginbalans |
 | Opening open item, supplier (no VAT) | 0990 Tussenrekening beginbalans | 1600 Crediteuren |
+| Business asset from the old system (opening date) | 0200 (cost) | 0290 (depreciated so far), 0990 Tussenrekening beginbalans (book value) |
 | Opening balance (other balance accounts; 1300/1600/1090 refused) | assets, 0990 if it has a credit balance | equity, liabilities; 0990 if it has a debit balance |
 | Result to equity, sole trader (first day of the next year) | 0900 for a profit | 0500 for the total; 0510 for net private withdrawals (a loss or net deposits: the other side) |
 | Year-end close (last day of the year; ignored by the P&L report) | each revenue account; 0900 if a loss | each expense account; 0900 Resultaat lopend boekjaar if a profit |
@@ -135,6 +136,8 @@ Vue 3 SPA (Dutch UI) ──HTTPS, cookie + X-CSRF-Token──▶ ASP.NET Core mi
 **Own ledger accounts (migration 020).** `POST /accounts` and `PATCH /accounts/{id}`. The first digit has to fit the type: balance sheet 0–3, expenses 4–7 or 9, turnover 8, other income without VAT 9. Code and type are fixed, accounts are switched off instead of deleted (trigger `account_guard`), and system accounts always stay on (`account_system_active`).
 
 **Equity overview.** `GET /reports/equity?from&to` (tab *Privé en vermogen*) gives what a sole trader needs for the income tax return: equity at the end + withdrawals − equity at the start − deposits = result. Withdrawals and deposits are the movements on 0510; a booking and its reversal in the period count as one movement. The opening balance counts as the start, and the transfer to 0500 on 1 January is not a movement. No split of 0510 into two accounts was needed. Fixture `equity-overview.expected.json`.
+
+**Business assets from earlier books (migration 041).** `POST /assets/opening` (page *Beginbalans*) takes over an asset that was bought before the opening date. The user gives the cost, the total years of use and what was depreciated before that date; the rest is spread evenly over the months that are left, at most 20% of the cost a year. When the old books used the same method, the yearly amounts simply continue. `POST /assets/{id}/reverse-opening` takes a mistake back, as long as nothing is booked on the asset. Fixture: `opening-asset.expected.json`.
 
 **Investment allowance (KIA).** `GET /assets/allowance?year&exclude` (page *Bedrijfsmiddelen*) gives an indication for the income tax return and books nothing. It adds up the assets with a bill date in that year that cost € 450 or more, and applies the table in `Domain/InvestmentAllowance.cs` ([Belastingdienst, KIA](https://belastingdienst.nl/wps/wcm/connect/nl/ondernemers/content/ik-heb-een-investering-gedaan-heb-ik-recht-op-de-kleinschaligheidsinvesteringsaftrek-kia), amounts of 2026). A year without a table gets no amount. The user unticks assets the law leaves out. Not calculated: an asset paid but not used in the year, and the addition after a sale within 5 years. Fixture `kia.expected.json`.
 
