@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { api, ApiError, datum, euro, session, today } from '../api';
 
 const list = ref<any[]>([]);
@@ -11,7 +11,20 @@ const nextYear = computed(() => { const years = list.value.filter((a) => a.nextY
 const nextTotal = computed(() => list.value.filter((a) => a.nextYear === nextYear.value).reduce((sum, a) => sum + Number(a.nextAmount), 0).toFixed(2));
 const canPost = computed(() => session.role !== 'viewer');
 
-const load = async () => { list.value = await api('GET', '/assets'); };
+// KIA: an indication for the income tax return. What is unticked is only kept on this page.
+const kiaYear = ref(Number(today().slice(0, 4)));
+const kia = ref<any>(null);
+const leftOut = ref<string[]>([]);
+let lastAsked = 0; // a slow answer to an earlier question must not replace the newest one
+const loadKia = async () => {
+  const asked = ++lastAsked;
+  const answer = await api('GET', `/assets/allowance?year=${kiaYear.value}&exclude=${leftOut.value.join(',')}`);
+  if (asked === lastAsked) kia.value = answer;
+};
+const showKia = () => loadKia().catch(() => { msg.value = { kind: 'error', text: 'De investeringsaftrek kon niet worden berekend.' }; });
+watch(kiaYear, () => { leftOut.value = []; if (kiaYear.value >= 2000 && kiaYear.value <= 2100) showKia(); });
+const countAsset = (id: string, counts: boolean) => { leftOut.value = counts ? leftOut.value.filter((x) => x !== id) : [...leftOut.value, id]; showKia(); };
+const load = async () => { list.value = await api('GET', '/assets'); await loadKia(); };
 async function act(work: () => Promise<string>) {
   msg.value = null;
   try { const text = await work(); open.value = null; form.reason = ''; await load(); msg.value = { kind: 'ok', text }; }
@@ -55,4 +68,21 @@ onMounted(() => load().catch(() => { msg.value = { kind: 'error', text: 'De bedr
         </td></tr>
       </template>
     </tbody></table></div>
+  <div class="card table-wrap" data-testid="kia">
+    <h2>Investeringsaftrek (KIA)</h2>
+    <p class="hint">Investeer je in een jaar genoeg in bedrijfsmiddelen, dan mag je in je aangifte inkomstenbelasting een extra bedrag van de winst aftrekken. Dit is een indicatie; er wordt niets geboekt. Je neemt het bedrag zelf over in de aangifte.</p>
+    <div class="field"><label for="kia-year">Jaar van de investering</label><input id="kia-year" v-model.number="kiaYear" type="number" min="2000" max="2100" /></div>
+    <template v-if="kia">
+      <p v-if="!kia.assets.length" class="muted">Geen bedrijfsmiddelen met een factuurdatum in {{ kia.year }}.</p>
+      <table v-else><thead><tr><th>Telt mee</th><th>Bedrijfsmiddel</th><th class="num">Aanschaf</th></tr></thead>
+        <tbody><tr v-for="a in kia.assets" :key="a.billId">
+          <td><input type="checkbox" :aria-label="`${a.description} telt mee`" :checked="!a.tooSmall && !leftOut.includes(a.billId)" :disabled="a.tooSmall" @change="countAsset(a.billId, ($event.target as HTMLInputElement).checked)" /></td>
+          <td>{{ a.description }}<div v-if="a.tooSmall" class="hint">Minder dan € 450: telt niet mee.</div><div v-if="a.usedLater" class="hint">Pas in een later jaar in gebruik: over {{ kia.year }} telt dan hoogstens wat je dat jaar al hebt betaald. Dat rekent de app niet uit.</div></td>
+          <td class="num">{{ euro(a.cost) }}</td></tr></tbody></table>
+      <p v-if="!kia.known" class="alert info">De app kent de KIA-bedragen van {{ kia.year }} niet. Kijk op belastingdienst.nl.</p>
+      <p v-else>Geïnvesteerd in {{ kia.year }}: {{ euro(kia.invested) }}. Investeringsaftrek: <strong data-testid="kia-amount">{{ euro(kia.kia) }}</strong>
+        <span class="hint">Je krijgt aftrek bij een totaal van meer dan {{ euro(kia.above) }} en hoogstens {{ euro(kia.upTo) }}.</span></p>
+      <p class="hint">Haal het vinkje weg bij wat niet meetelt, zoals een personenauto (behalve voor beroepsvervoer), grond, een woonhuis, iets wat je verhuurt, of iets wat je van familie of vanuit privé hebt overgenomen. Verkoop je een bedrijfsmiddel binnen 5 jaar, dan moet je soms een deel van de aftrek weer bij de winst tellen.</p>
+    </template>
+  </div>
 </template>

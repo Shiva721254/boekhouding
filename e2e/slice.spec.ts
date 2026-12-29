@@ -110,6 +110,10 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   await page.getByLabel('Leverancier', { exact: true }).selectOption({ label: 'Kantoorartikelen Test' });
   await page.getByLabel('Factuurnummer leverancier').fill('KA-2026-17');
   await page.getByLabel('Omschrijving', { exact: true }).fill('Printerpapier');
+  // From € 30.000 on, the form points at the 10-year mark for work on a property.
+  await page.getByLabel('Bedrag excl. btw').fill('30000,00');
+  await expect(page.getByText('Gaat dit over werk aan een pand')).toBeVisible();
+  await page.getByLabel('Hoort bij een pand: 10 jaar bewaren').check();
   await page.getByLabel('Bedrag excl. btw').fill('100,00');
   const receipt = Buffer.from('%PDF-1.4 testbon');
   await page.getByLabel('Bon of factuur').setInputFiles({ name: 'bon-ka-17.pdf', mimeType: 'application/pdf', buffer: receipt });
@@ -122,6 +126,14 @@ test('supplier bill → outgoing bank payment → allocation → reversal', asyn
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Bon van KA-2026-17 downloaden' }).click()]);
   expect(download.suggestedFilename()).toBe('bon-ka-17.pdf');
   expect(readFileSync(await download.path())).toEqual(receipt);
+  await expect(page.getByLabel('Hoort bij een pand: 10 jaar bewaren')).not.toBeChecked();
+  const bill = page.getByRole('row', { name: /KA-2026-17/ });
+  await bill.getByRole('button', { name: 'Betalingen' }).click();
+  await expect(page.getByText('Deze inkoopfactuur wordt 10 jaar bewaard.')).toBeVisible();
+  await page.screenshot({ path: '/tmp/bill-retention.png', fullPage: true });
+  await page.getByRole('button', { name: 'Termijn van de rekening volgen' }).click();
+  await expect(page.getByText('Bewaartermijn: volgens de rekening')).toBeVisible();
+  await bill.getByRole('button', { name: 'Betalingen' }).click();
   await page.getByRole('link', { name: 'Rapporten' }).click();
   await page.getByRole('tab', { name: 'Crediteuren' }).click();
   await expect(page.getByTestId('payables-bills').getByRole('row').filter({ hasText: 'KA-2026-17' })).toContainText('121,00');

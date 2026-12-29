@@ -9,7 +9,7 @@ namespace Boekhouding.Api.Modules;
 
 public sealed record UploadInput(string? FileName, string? ContentBase64);
 public sealed record BillInput(Guid SupplierId, string? SupplierReference, string? BillDate, string? DueDate, string? Description,
-    string? ExpenseAccountCode, string? VatCode, string? Net, string? Vat, Guid? DocumentId, string? CostCentre = null, string? BookingDate = null, string? SupplyDate = null, AssetInput? Asset = null);
+    string? ExpenseAccountCode, string? VatCode, string? Net, string? Vat, Guid? DocumentId, string? CostCentre = null, string? BookingDate = null, string? SupplyDate = null, AssetInput? Asset = null, bool? KeepTenYears = null);
 
 public static class Purchases
 {
@@ -115,11 +115,12 @@ public static class Purchases
             var posted = await Ledger.Post(c, tx, ctx, new PostingCommand(date, $"Inkoopfactuur {reference} – {supName}", "purchase_bill", id, $"purchase_bill:{id}", lines));
             await c.ExecuteAsync(
                 """
-                insert into purchase_bill (workspace_id, id, supplier_id, supplier_reference, bill_date, due_date, description, expense_account_id, vat_code, net, vat, gross, document_id, journal_entry_id, created_by, cost_centre_id, supply_date)
-                values (@ws,@id,@sup,@ref,@bd::date,@dd::date,@desc,@exp,@code,@net,@vat,@gross,@doc,@entry,@actor,@cc,@supplied::date)
+                insert into purchase_bill (workspace_id, id, supplier_id, supplier_reference, bill_date, due_date, description, expense_account_id, vat_code, net, vat, gross, document_id, journal_entry_id, created_by, cost_centre_id, supply_date, retention_years)
+                values (@ws,@id,@sup,@ref,@bd::date,@dd::date,@desc,@exp,@code,@net,@vat,@gross,@doc,@entry,@actor,@cc,@supplied::date,@years)
                 """,
                 new { ws = ctx.WorkspaceId, id, sup = b.SupplierId, @ref = reference, bd = b.BillDate, dd = b.DueDate, desc = b.Description!.Trim(), exp = costAccount, code = t.Code,
-                    net, vat = charged, gross, doc = b.DocumentId, entry = posted.EntryId, actor = ctx.UserId, cc, supplied = b.SupplyDate }, tx);
+                    net, vat = charged, gross, doc = b.DocumentId, entry = posted.EntryId, actor = ctx.UserId, cc, supplied = b.SupplyDate,
+                    years = b.KeepTenYears == true ? Retention.RealEstateYears : Retention.DefaultYears }, tx);
             if (plan is not null) await FixedAssets.Register(c, tx, ctx, id, plan);
             List<string> rubrics = [];
             if (selfAssessed) rubrics.Add(t.DueRubric!);

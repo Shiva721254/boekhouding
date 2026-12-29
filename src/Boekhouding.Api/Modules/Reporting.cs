@@ -18,7 +18,7 @@ public static class Reporting
         foreach (var x in d) if (!Sales.IsDate(x)) throw AppError.Invalid("Datum als jjjj-mm-dd");
     }
 
-    static Task<long> Cutoff(NpgsqlConnection c, Ctx ctx, NpgsqlTransaction? tx = null) =>
+    internal static Task<long> Cutoff(NpgsqlConnection c, Ctx ctx, NpgsqlTransaction? tx = null) =>
         c.QuerySingleAsync<long>("select coalesce(max(entry_no),0) from journal_entry where workspace_id=@ws", new { ws = ctx.WorkspaceId }, tx);
 
     /// <summary>Natural sign: debit-normal for assets and expenses, credit-normal otherwise.</summary>

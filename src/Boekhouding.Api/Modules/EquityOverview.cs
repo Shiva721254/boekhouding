@@ -43,7 +43,7 @@ public static class EquityOverview
         var own = await c.QuerySingleAsync<(decimal Deposits, decimal Withdrawals)>(PrivateSql, p);
         return new
         {
-            from, to, start = Money.Str(t.Start), end = Money.Str(t.End), withdrawals = Money.Str(own.Withdrawals), deposits = Money.Str(own.Deposits),
+            from, to, ledgerCutoff = await Reporting.Cutoff(c, ctx), start = Money.Str(t.Start), end = Money.Str(t.End), withdrawals = Money.Str(own.Withdrawals), deposits = Money.Str(own.Deposits),
             result = Money.Str(t.Result), reconciled = t.End + own.Withdrawals - t.Start - own.Deposits == t.Result,
         };
     }

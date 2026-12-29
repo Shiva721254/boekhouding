@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `039_rent_seven_years.sql` (`main` has 036); the next one is 040 |
+| Latest migration | `040_bill_retention.sql` (`main` has 039); the next one is 041 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -18,15 +18,15 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #93 (`d9dcf0f`, 27 December 2026), migration 036. New since PR #82: VAT return rounded per box in the entrepreneur's favour (D-VAT-3, answered from the published rule); a VAT return can be marked as filed, which clears 1810/1820 against 1830 (migration 030); VAT of a filed return can be corrected, with a suppletie above € 1,000 (migration 031); purchases from abroad and with reverse-charged VAT (boxes 2a, 4a, 4b; migration 032); reverse-charged sales and services to EU businesses, with the ICP list (boxes 1e, 3b); the KOR, with its dates and turnover limit (migration 033); rent on 4100 kept 10 years (migration 034); the result and private withdrawals of a closed year to equity, for a sole trader (migration 035); business assets with depreciation, page Bedrijfsmiddelen (migration 036) |
-| `develop` | Not released yet: own turnover accounts (8xxx) on invoices, quotes and products (migration 037); the Dutch VAT name instead of a code on invoices and quotes; private withdrawals and deposits per year for the income tax return, page Rapporten; optional RGS code per account in the export (migration 038); rent on 4100 kept 7 years again (migration 039) |
-| Test site `shivaboekhouding.nl` | Release PR #93, updated by the owner and checked in the browser on 27 December 2026 (migration 036). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
+| `main` | Release PR #101 (`13b6528`, 29 December 2026), migration 039. New since PR #93: own turnover accounts (8xxx) on invoices, quotes and products (migration 037); the Dutch VAT name instead of a code on invoices, quotes and the VAT report; private withdrawals and deposits per year for the income tax return, page Rapporten; optional RGS code per account in the export (migration 038); rent on 4100 kept 7 years again (migration 039) |
+| `develop` | Not released yet: the booking number on the report Privé en vermogen; keep one purchase bill 10 years, for work on a property (migration 040); an indication of the investment allowance (KIA) on the page Bedrijfsmiddelen |
+| Test site `shivaboekhouding.nl` | Release PR #101 (`13b6528`), updated by the owner and checked in the browser on 29 December 2026 (migration 039). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
 
-**1. Release of 27 December 2026: done**
+**1. Release of 29 December 2026: done**
 
-Release PR #93 is merged and the test site runs it. Checked there with made-up data: a laptop of € 1,500 booked as a business asset and depreciated (€ 150 for 2026, book value € 1,350); a service from Germany (box 4b, € 21, deducted in 5b); an invoice to a German business without VAT (box 3b and the ICP list); the VAT report agrees with the ledger; the KOR block; rent on 4100 kept 10 years. Not seen there: marking a return as filed and a suppletie (the quarter was still running), closing a year to equity (the year was still running), and an active KOR. The automated tests cover these. The commit on the server was not read back; the new pages and rules show that the release runs. A recurring draft made by the server on its date has not been seen there either.
+Release PR #101 is merged and the test site runs it; the version, migrations 037 to 039 and the health check were read on the server. Checked in the browser with made-up data: own account 8100, an invoice of € 100 on it (€ 100 on 8100 in the profit and loss, 21% in box 1a, the VAT report agrees with the ledger); the Dutch VAT name on invoices and in the VAT report; the report Privé en vermogen agrees with the profit and loss; an RGS code saved and removed; 4100 no longer marked for 10 years. Still not seen on the server, but covered by the automated tests: a private withdrawal or deposit in that report, the RGS column in the export, marking a return as filed and a suppletie, closing a year to equity, an active KOR, and a recurring draft made by the server on its date.
 
 **2. Owner actions**
 
@@ -47,7 +47,7 @@ On 28 December 2026 the owner supplied two documents with answers to all ten ope
 | V1 | Result from 0900 to 0500 | Right for a sole trader; the income tax return also needs private withdrawals and deposits | Built; report *Privé en vermogen* added |
 | V2 | Whole euros on the VAT return | Round per box, in the entrepreneur's favour | Built |
 | V3 | Retention of 7 and 10 years | Right; the term starts when a record is no longer current, and anonymising must be final | Built |
-| V4 | What counts as real estate (10 years) | Purchase, new build and renovation, rights on property, VAT-taxed letting, revision calculations, and since 2026 services of € 30,000 or more on a property | Chosen per account, not per bill (gap below) |
+| V4 | What counts as real estate (10 years) | Purchase, new build and renovation, rights on property, VAT-taxed letting, revision calculations, and since 2026 services of € 30,000 or more on a property | Chosen per account or per purchase bill |
 | V5 | The last credit note takes the VAT rounding difference | Right, with a reference to the original invoice | Built |
 | V6 | Opening items through 0990 without VAT | Right under the invoice basis (factuurstelsel) only | Built for the invoice basis |
 | New | Account 1830, and 4990 for the rounding advantage | Right | Built |
@@ -59,7 +59,9 @@ Still open for the owner:
 
 - **Cash basis (kasstelsel).** The app supports only the invoice basis. Which one applies to Shiva Computers has to be confirmed with the Belastingdienst or a bookkeeper before real use: under the cash basis VAT is due on payment, so the VAT overview would be wrong.
 
-Known gaps, not built: a 10-year mark per single bill (for property services of € 30,000 or more), the small-scale investment allowance (KIA) and the EU small business scheme (EU-KOR).
+Known gaps, not built: the EU small business scheme (EU-KOR), and for the KIA the addition after a sale within 5 years.
+
+Every January: add the new KIA table to `Domain/InvestmentAllowance.cs`, with a fixture.
 
 **4. Before real customer data (milestone F)**
 

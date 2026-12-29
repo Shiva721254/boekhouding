@@ -252,6 +252,7 @@ public static class Api
         ws.MapPost("/fiscal-years/{year:int}/reopen", async (HttpContext h, int year, YearReopenInput b) => J(await YearEnd.Reopen(C(h), year, b.Reason)));
         ws.MapGet("/retention", H(async (HttpContext h) => J(await Retention.Overview(C(h)))));
         ws.MapPost("/retention/hold", async (HttpContext h, RetentionHoldInput b) => J(await Retention.SetHold(C(h), b)));
+        ws.MapPost("/purchase-bills/{id:guid}/retention", async (HttpContext h, Guid id, BillRetentionInput b) => J(await Retention.SetBillYears(C(h), id, b)));
         ws.MapPost("/accounts/{code}/retention", async (HttpContext h, string code, AccountRetentionInput b) => J(await Retention.SetAccountYears(C(h), code, b)));
         ws.MapPost("/periods/{periodId:guid}/status", async (HttpContext h, Guid periodId, PeriodStatusInput b) => J(await Ledger.SetPeriodStatus(C(h), periodId, b.Status ?? "", b.Reason ?? "")));
         ws.MapPost("/opening-balance", async (HttpContext h, Ledger.OpeningInput b) =>
@@ -317,6 +318,7 @@ public static class Api
 
         ws.MapPost("/documents", async (HttpContext h, UploadInput b) => J(await Purchases.UploadReceipt(C(h), b), 201));
         ws.MapGet("/assets", H(async (HttpContext h) => J(await FixedAssets.List(C(h)))));
+        ws.MapGet("/assets/allowance", H(async (HttpContext h) => J(await FixedAssets.Allowance(C(h), int.TryParse(Q(h, "year"), out var y) ? y : throw AppError.Invalid("Kies een jaar."), Q(h, "exclude")))));
         ws.MapPost("/assets/depreciation", async (HttpContext h, DepreciateInput b) => R(h, await FixedAssets.Depreciate(C(h), b, Idem(h))));
         ws.MapPost("/assets/{billId:guid}/dispose", async (HttpContext h, Guid billId, DisposeInput b) => R(h, await FixedAssets.Dispose(C(h), billId, b, Idem(h))));
         ws.MapPost("/assets/{billId:guid}/reverse", async (HttpContext h, Guid billId, ReverseInput b) => R(h, await FixedAssets.ReverseLast(C(h), billId, b, Idem(h))));

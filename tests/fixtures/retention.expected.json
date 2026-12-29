@@ -4,7 +4,7 @@
     "Belastingdienst (Administratie bewaren): keep the records 7 years; data on real estate (onroerende zaken) 10 years; the period starts when the data is no longer current (actualiteitswaarde vervalt).",
     "A case is an issued sales invoice with its credit notes, receipt allocations and refunds; or a purchase bill with its payments. It is current while anything is still open, and its last date is the latest posting date of any of its journal entries.",
     "Conservative counting: the period starts at the end of the fiscal year of that last date. A case with last year Y and retention N is erased from 1 January of Y + N + 1. Keeping longer than required is allowed, erasing earlier is not.",
-    "N is 10 when any journal line of the case is on an account marked as real estate (the owner marks it; rent on 4100 starts at 7 since 29 December 2026), otherwise 7.",
+    "N is 10 when any journal line of the case is on an account marked as real estate (the owner marks it; rent on 4100 starts at 7 since 29 December 2026), or when the purchase bill itself is marked, otherwise 7.",
     "Never erased: an open case (outstanding not 0), a case whose last year is not closed, any case while the workspace has a legal hold.",
     "A bank item is erased when its own booking year and every case it is linked to are past retention; an unlinked bank item uses its booking year.",
     "A customer or supplier is anonymised once every invoice or bill of that party is erased.",
@@ -34,6 +34,18 @@
       { "yearOffset": 8, "date": "01-01", "erased": ["P2", "P1"] },
       { "yearOffset": 9, "date": "12-31", "erased": ["P2", "P1"] },
       { "yearOffset": 10, "date": "01-01", "erased": ["P2", "P1", "P3"] }
+    ]
+  },
+  "markedBill": {
+    "_derivation": "Two bills of one supplier on 4500 (7 years), both paid in 2025. The first is marked for 10 years: kept until 2025+10, erased from 1 January 2036. The second follows its account: from 1 January 2033. The supplier goes with the last bill.",
+    "supplier": "Aannemer Test B.V.", "account": "4500", "date": "2025-05-12",
+    "marked":  { "reference": "VERBOUWING-1", "net": "30000.00", "gross": "36300.00", "payment": "20-05-2025;-36300,00;NL00TEST0000000004;Aannemer Test B.V.;Verbouwing;REF-RET-M" },
+    "standard": { "reference": "KLEIN-1", "net": "100.00", "gross": "121.00", "payment": "21-05-2025;-121,00;NL00TEST0000000004;Aannemer Test B.V.;Klein werk;REF-RET-S" },
+    "runs": [
+      { "today": "2032-12-31", "bills": 0, "bankItems": 0, "parties": 0 },
+      { "today": "2033-01-01", "bills": 1, "bankItems": 1, "parties": 0 },
+      { "today": "2035-12-31", "bills": 0, "bankItems": 0, "parties": 0 },
+      { "today": "2036-01-01", "bills": 1, "bankItems": 1, "parties": 1 }
     ]
   },
   "afterErasure": {
