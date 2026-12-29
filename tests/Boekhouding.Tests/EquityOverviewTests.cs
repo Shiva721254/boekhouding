@@ -16,6 +16,7 @@ public class EquityOverviewTests : IAsyncLifetime
     {
         var r = await c.Get($"/reports/equity?from={year}-01-01&to={year}-12-31");
         Assert.Equal(200, r.Code);
+        Assert.True(r.Path("ledgerCutoff")!.GetValue<long>() > 0);
         foreach (var (key, expected) in X[year]!.AsObject()) Assert.Equal((key, expected!.ToJsonString()), (key, r.Body![key]!.ToJsonString()));
     }
 
