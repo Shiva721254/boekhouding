@@ -46,6 +46,7 @@ test('year result: close last year and move the result to equity', async ({ page
   await page.getByRole('tab', { name: 'Privé en vermogen' }).click();
   await expect(page.getByTestId('equity')).toContainText('−€ 100,00');
   await expect(page.getByRole('tabpanel')).toContainText('Sluit aan');
+  await expect(page.getByText(/^Bron: geboekt grootboek, t\/m boeking \d+\.$/)).toBeVisible();
   await page.screenshot({ path: '/tmp/equity-report.png' });
   await page.getByRole('link', { name: 'Periodes en logboek' }).click();
   await yearSelect.selectOption(String(prev));
