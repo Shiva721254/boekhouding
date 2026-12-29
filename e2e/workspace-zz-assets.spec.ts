@@ -26,11 +26,17 @@ test('business asset: buy it, book the depreciation, take it back', async ({ pag
   await page.getByRole('button', { name: 'Boeken', exact: true }).click();
   await expect(page.getByRole('status')).toContainText('Inkoopfactuur geboekt');
 
+  // The answer for this year comes late, after the one for 2025: it must not replace it.
+  await page.route(`**/assets/allowance?year=${year}*`, async (route) => { await new Promise((done) => setTimeout(done, 1500)); await route.continue(); }, { times: 1 });
+  const late = page.waitForResponse((r) => r.url().includes(`allowance?year=${year}`));
   await page.getByRole('link', { name: 'Bedrijfsmiddelen' }).click();
   await expect(page.getByTestId('next-depreciation')).toContainText('150,00');
   // KIA: one laptop of 1.500 is under the lower limit of 2026. The app only knows the years it has a table for.
   const kia = page.getByTestId('kia');
   await page.getByLabel('Jaar van de investering').fill('2025');
+  await expect(kia).toContainText('kent de KIA-bedragen van 2025 niet');
+  await late;
+  await page.waitForTimeout(200);
   await expect(kia).toContainText('kent de KIA-bedragen van 2025 niet');
   await page.getByLabel('Jaar van de investering').fill(String(year));
   await expect(kia).toContainText('Laptop');

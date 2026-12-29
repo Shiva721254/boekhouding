@@ -15,7 +15,12 @@ const canPost = computed(() => session.role !== 'viewer');
 const kiaYear = ref(Number(today().slice(0, 4)));
 const kia = ref<any>(null);
 const leftOut = ref<string[]>([]);
-const loadKia = async () => { kia.value = await api('GET', `/assets/allowance?year=${kiaYear.value}&exclude=${leftOut.value.join(',')}`); };
+let lastAsked = 0; // a slow answer to an earlier question must not replace the newest one
+const loadKia = async () => {
+  const asked = ++lastAsked;
+  const answer = await api('GET', `/assets/allowance?year=${kiaYear.value}&exclude=${leftOut.value.join(',')}`);
+  if (asked === lastAsked) kia.value = answer;
+};
 const showKia = () => loadKia().catch(() => { msg.value = { kind: 'error', text: 'De investeringsaftrek kon niet worden berekend.' }; });
 watch(kiaYear, () => { leftOut.value = []; if (kiaYear.value >= 2000 && kiaYear.value <= 2100) showKia(); });
 const countAsset = (id: string, counts: boolean) => { leftOut.value = counts ? leftOut.value.filter((x) => x !== id) : [...leftOut.value, id]; showKia(); };
