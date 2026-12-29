@@ -1,0 +1,26 @@
+{
+  "_comment": "Small-scale investment allowance (KIA). Derived by hand BEFORE implementation from the 2026 table of the Belastingdienst. Do not regenerate from code output. EUR.",
+  "_table2026": "up to 2,900: none; 2,901 to 71,683: 28%; 71,684 to 132,746: 20,072; 132,747 to 398,236: 20,072 less 7.56% of the part above 132,746; above 398,236: none. Assets under 450 do not count.",
+  "amounts2026": [
+    { "invested": "0.00", "kia": "0.00" },
+    { "invested": "2900.00", "kia": "0.00" },
+    { "invested": "2901.00", "kia": "812.28" },
+    { "invested": "10000.00", "kia": "2800.00" },
+    { "invested": "71683.00", "kia": "20071.24" },
+    { "invested": "71684.00", "kia": "20072.00" },
+    { "invested": "132746.00", "kia": "20072.00" },
+    { "invested": "200000.00", "kia": "14987.60", "_derivation": "200000 - 132746 = 67254; x 7.56% = 5084.4024; 20072 - 5084.4024 = 14987.5976" },
+    { "invested": "398236.00", "kia": "0.96", "_derivation": "265490 x 7.56% = 20071.044; 20072 - 20071.044 = 0.956" },
+    { "invested": "398237.00", "kia": "0.00" }
+  ],
+  "scenario": {
+    "bills": [
+      { "reference": "LAPTOP", "date": "2026-03-02", "net": "1500.00", "years": 5, "inUseFrom": "2026-03-02" },
+      { "reference": "SERVER", "date": "2026-04-01", "net": "2000.00", "years": 5, "inUseFrom": "2026-04-01" },
+      { "reference": "HEADSET", "date": "2026-04-02", "net": "449.99", "years": 5, "inUseFrom": "2026-04-02" }
+    ],
+    "all": { "invested": "3500.00", "kia": "980.00", "_derivation": "1500 + 2000; the headset is under 450. 28% of 3500." },
+    "withoutServer": { "invested": "1500.00", "kia": "0.00", "_derivation": "Under the lower limit of 2,900." },
+    "unknownYear": 2025
+  }
+}

@@ -224,6 +224,7 @@ public static class Fixture
     public static readonly JsonNode ReverseBill = Load("reverse-bill.expected.json");
     public static readonly JsonNode BillPayment = Load("bill-payment.expected.json");
     public static readonly JsonNode BankBooking = Load("bank-booking.expected.json");
+    public static readonly JsonNode Kia = Load("kia.expected.json");
     public static readonly JsonNode RgsCode = Load("rgs-code.expected.json");
     public static readonly JsonNode EquityOverview = Load("equity-overview.expected.json");
     public static readonly JsonNode TurnoverAccounts = Load("turnover-accounts.expected.json");
