@@ -42,6 +42,7 @@ public static class Retention
           union all select a.invoice_id, a.reversal_entry_id from allocation a where a.workspace_id = @ws and a.invoice_id in (select id from roots) and a.reversal_entry_id is not null
           union all select f.invoice_id, f.journal_entry_id from refund f where f.workspace_id = @ws and f.invoice_id in (select id from roots)
           union all select f.invoice_id, f.reversal_entry_id from refund f where f.workspace_id = @ws and f.invoice_id in (select id from roots) and f.reversal_entry_id is not null
+          union all select v.source_id, v.id from journal_entry v where v.workspace_id = @ws and v.source_type = 'vat_receipt' and v.source_id in (select id from roots)
         )
         select ce.root as id, max(e.posting_date) as last_date, max(a.retention_years) as years
           from case_entries ce
@@ -156,6 +157,7 @@ public static class Retention
                 union select reversal_entry_id from allocation where workspace_id=@ws and invoice_id = any(@ids) and reversal_entry_id is not null
                 union select journal_entry_id from refund where workspace_id=@ws and invoice_id = any(@ids)
                 union select reversal_entry_id from refund where workspace_id=@ws and invoice_id = any(@ids) and reversal_entry_id is not null
+                union select id from journal_entry where workspace_id=@ws and source_type='vat_receipt' and source_id = any(@ids)
                 """, new { ws, ids }, tx)).ToArray();
             await c.ExecuteAsync(
                 """

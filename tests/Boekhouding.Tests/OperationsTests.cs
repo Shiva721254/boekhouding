@@ -25,7 +25,7 @@ public class OperationsTests
             ws = await c.QuerySingleAsync<Guid>(
                 "insert into workspace (name, legal_name, address_line, postal_code, city, kvk_number, vat_number) values ('Oud','Oud','Weg 1','1000 AA','Delft','11112222','NL000011112B01') returning id", transaction: tx);
             await c.ExecuteAsync("insert into membership (workspace_id, user_id, role) values (@ws,@user,'owner')", new { ws, user }, tx);
-            foreach (var a in Ledger.DefaultChart.Where(a => a.Code is not ("1830" or "4990" or "0200" or "0290" or "4800"))) // came with migrations 019, 030 and 036
+            foreach (var a in Ledger.DefaultChart.Where(a => a.Code is not ("1830" or "4990" or "0200" or "0290" or "4800" or "1815"))) // came with migrations 019, 030, 036 and 042
                 await c.ExecuteAsync("insert into account (workspace_id, code, name, type, system_role) values (@ws,@Code,@Name,@Type,@Role)", new { ws, a.Code, a.Name, a.Type, a.Role }, tx);
             await c.ExecuteAsync("insert into account (workspace_id, code, name, type) values (@ws,'4990','Eigen rekening','expense')", new { ws }, tx);
             await Ledger.CreateFiscalYear(c, tx, ws, 2026);
@@ -33,13 +33,14 @@ public class OperationsTests
             await c.ExecuteAsync("insert into party (workspace_id, kind, name, address_line, city) values (@ws,'customer','Oude Klant','Weg 1','Delft')", new { ws }, tx);
             await tx.CommitAsync();
         }
-        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql", "006_refund.sql", "007_opening_items.sql", "008_year_end_close.sql", "009_mfa.sql", "010_login_throttle.sql", "011_row_level_security.sql", "012_background_jobs.sql", "013_retention.sql", "014_invitations.sql", "015_password_reset.sql", "016_cost_centres.sql", "017_invitation_token_policy.sql", "018_workspace_logo.sql", "019_bank_booking.sql", "020_ledger_accounts.sql", "021_invoice_email.sql", "022_payment_reminder.sql", "023_invoice_email_login_failure.sql", "024_quote.sql", "025_quote_to_invoice.sql", "026_quote_email.sql", "027_reverse_bill.sql", "028_recurring_invoice.sql", "029_product.sql", "030_vat_return.sql", "031_vat_correction.sql", "032_bill_supply_date.sql", "033_small_business_scheme.sql", "034_rent_ten_years.sql", "035_result_to_equity.sql", "036_fixed_asset.sql", "037_turnover_account.sql", "038_account_rgs_code.sql", "039_rent_seven_years.sql", "040_bill_retention.sql", "041_opening_asset.sql"], await db.MigrateAsync());
+        Assert.Equal(["002_payment_terms.sql", "003_idempotency_exact_replay.sql", "004_bill_payment.sql", "005_partial_credit.sql", "006_refund.sql", "007_opening_items.sql", "008_year_end_close.sql", "009_mfa.sql", "010_login_throttle.sql", "011_row_level_security.sql", "012_background_jobs.sql", "013_retention.sql", "014_invitations.sql", "015_password_reset.sql", "016_cost_centres.sql", "017_invitation_token_policy.sql", "018_workspace_logo.sql", "019_bank_booking.sql", "020_ledger_accounts.sql", "021_invoice_email.sql", "022_payment_reminder.sql", "023_invoice_email_login_failure.sql", "024_quote.sql", "025_quote_to_invoice.sql", "026_quote_email.sql", "027_reverse_bill.sql", "028_recurring_invoice.sql", "029_product.sql", "030_vat_return.sql", "031_vat_correction.sql", "032_bill_supply_date.sql", "033_small_business_scheme.sql", "034_rent_ten_years.sql", "035_result_to_equity.sql", "036_fixed_asset.sql", "037_turnover_account.sql", "038_account_rgs_code.sql", "039_rent_seven_years.sql", "040_bill_retention.sql", "041_opening_asset.sql", "042_cash_basis.sql"], await db.MigrateAsync());
         Assert.Empty(await db.MigrateAsync()); // idempotent
         await using (var c = await TestDb.OpenAdmin().OpenAsync())
         {
             Assert.Equal(30, await c.ExecuteScalarAsync<int>("select payment_terms_days from party where workspace_id=@ws", new { ws }));
             Assert.Equal(["0200", "0290", "4800"], await c.QueryAsync<string>("select code from account where workspace_id=@ws and system_role in ('fixed_assets','accumulated_depreciation','depreciation') order by code", new { ws }));
             Assert.Equal("vat_settlement", await c.ExecuteScalarAsync<string>("select system_role from account where workspace_id=@ws and code='1830'", new { ws }));
+            Assert.Equal("vat_deferred", await c.ExecuteScalarAsync<string>("select system_role from account where workspace_id=@ws and code='1815'", new { ws }));
             Assert.Empty(await c.QueryAsync<string>("select code from account where workspace_id=@ws and retention_years=10", new { ws }));
             // 030 leaves an own account 4990 alone and takes the next free number.
             Assert.Equal("4991", await c.ExecuteScalarAsync<string>("select code from account where workspace_id=@ws and system_role='vat_rounding'", new { ws }));

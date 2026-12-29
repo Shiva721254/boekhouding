@@ -324,6 +324,10 @@ public static class Api
         ws.MapPost("/assets/depreciation", async (HttpContext h, DepreciateInput b) => R(h, await FixedAssets.Depreciate(C(h), b, Idem(h))));
         ws.MapPost("/assets/{billId:guid}/dispose", async (HttpContext h, Guid billId, DisposeInput b) => R(h, await FixedAssets.Dispose(C(h), billId, b, Idem(h))));
         ws.MapPost("/assets/{billId:guid}/reverse", async (HttpContext h, Guid billId, ReverseInput b) => R(h, await FixedAssets.ReverseLast(C(h), billId, b, Idem(h))));
+        ws.MapGet("/cash-basis", H(async (HttpContext h) => J(await CashBasis.Get(C(h)))));
+        ws.MapPost("/cash-basis", async (HttpContext h, CashBasisStartInput b) => J(await CashBasis.Start(C(h), b), 201));
+        ws.MapPut("/cash-basis/{id:guid}", async (HttpContext h, Guid id, CashBasisEndInput b) => J(await CashBasis.End(C(h), id, b)));
+        ws.MapDelete("/cash-basis/{id:guid}", async (HttpContext h, Guid id) => J(await CashBasis.Remove(C(h), id)));
         ws.MapGet("/kor", H(async (HttpContext h) => J(await SmallBusiness.Get(C(h)))));
         ws.MapPost("/kor", async (HttpContext h, KorStartInput b) => J(await SmallBusiness.Start(C(h), b), 201));
         ws.MapPut("/kor/{id:guid}", async (HttpContext h, Guid id, KorEndInput b) => J(await SmallBusiness.End(C(h), id, b)));
