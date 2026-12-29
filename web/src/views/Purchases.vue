@@ -13,12 +13,14 @@ const treatments = ref<any[]>([]);
 const costCentres = ref<any[]>([]);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const newSupplier = ref('');
-const f = reactive({ supplierId: '', supplierReference: '', billDate: today(), dueDate: today(), description: '', expenseAccountCode: '4500', vatCode: 'NL_HIGH_21', net: '', vat: '', documentId: '', costCentre: '', supplyDate: '' });
+const f = reactive({ supplierId: '', supplierReference: '', billDate: today(), dueDate: today(), description: '', expenseAccountCode: '4500', vatCode: 'NL_HIGH_21', net: '', vat: '', documentId: '', costCentre: '', supplyDate: '', keepTenYears: false });
 const treatment = computed(() => treatments.value.find((t) => t.code === f.vatCode));
 const selfAssessed = computed(() => !!treatment.value?.dueRubric);
 const asset = reactive({ on: false, years: '5', residual: '', inUseFrom: '' });
 // From € 450 on (excl. VAT when it is deductible) something that lasts longer than a year is depreciated.
 const looksLikeAsset = computed(() => !asset.on && (Number(toDecimal(f.net)) || 0) + (korActive.value && selfAssessed.value ? ownVat.value : 0) >= 450);
+// Since 2026 work of € 30,000 or more (excl. VAT) on a property has its own VAT revision period.
+const looksLikeProperty = computed(() => !f.keepTenYears && (Number(toDecimal(f.net)) || 0) >= 30000);
 const noDeduction = computed(() => f.vatCode === 'KOR');
 const ownVat = computed(() => (Number(toDecimal(f.net)) || 0) * (treatment.value?.rateBp ?? 0) / 10000);
 const fileKey = ref(0); // a new key empties the file field, so the next bill does not seem to have this receipt
@@ -32,6 +34,13 @@ async function reversePayment(p: any) {
     await api('POST', `/bill-payments/${p.id}/reverse`, { reason: reason.value.trim() }, { idempotent: true });
     msg.value = { kind: 'ok', text: 'Betaling teruggedraaid.' }; reason.value = '';
     const id = open.value.id; await load(); open.value = await api('GET', `/purchase-bills/${id}`);
+  } catch (e) { fail(e); }
+}
+async function setYears(b: any, years: number) {
+  try {
+    await api('POST', `/purchase-bills/${b.id}/retention`, { years });
+    msg.value = { kind: 'ok', text: `Inkoopfactuur ${b.supplier_reference}: ${years === 10 ? 'wordt 10 jaar bewaard' : 'volgt de bewaartermijn van de rekening'}.` };
+    open.value = await api('GET', `/purchase-bills/${b.id}`);
   } catch (e) { fail(e); }
 }
 const canReverse = (b: any) => b.kind === 'bill' && !b.reversed_at && b.payments.every((p: any) => p.reversed_at);
@@ -78,13 +87,14 @@ async function save() {
     if (!selfAssessed.value || !f.supplyDate) delete body.supplyDate;
     if (f.vat && !selfAssessed.value && !noDeduction.value) body.vat = toDecimal(f.vat); else delete body.vat;
     if (asset.on) body.asset = { years: Number(asset.years), residual: asset.residual ? toDecimal(asset.residual) : null, inUseFrom: asset.inUseFrom || f.billDate };
+    if (!f.keepTenYears) delete body.keepTenYears;
     if (!f.documentId) delete body.documentId;
     if (!f.costCentre) delete body.costCentre;
     if (lateBill.value) body.bookingDate = bookingDate.value;
     await api('POST', '/purchase-bills', body, { idempotent: true });
     msg.value = { kind: 'ok', text: asset.on ? 'Inkoopfactuur geboekt. Je vindt het bedrijfsmiddel bij Bedrijfsmiddelen.' : 'Inkoopfactuur geboekt.' };
     Object.assign(asset, { on: false, years: '5', residual: '', inUseFrom: '' });
-    Object.assign(f, { supplierReference: '', description: '', net: '', vat: '', documentId: '', supplyDate: '' });
+    Object.assign(f, { supplierReference: '', description: '', net: '', vat: '', documentId: '', supplyDate: '', keepTenYears: false });
     fileKey.value++; lateBill.value = false;
     filter.clear(); // the new bill must be visible
     await load();
@@ -120,6 +130,8 @@ async function save() {
     <p v-if="asset.on" class="alert info">De aanschafprijs komt op de balans en gaat verdeeld over de jaren naar de kosten, hoogstens 20% per jaar. Gebruik dit niet voor een gebouw, grond of goodwill; daarvoor gelden andere regels.</p>
     <p v-if="selfAssessed" class="alert info">De leverancier rekent geen btw. Je geeft ongeveer {{ euro(ownVat.toFixed(2)) }} btw zelf aan (rubriek {{ treatment.dueRubric }}){{ korActive ? '. Door de KOR trek je die niet af; ze telt mee als kosten.' : ' en trekt hetzelfde bedrag af (5b).' }} Aan de leverancier betaal je alleen het bedrag excl. btw. Voor sommige buitenlandse diensten geldt dit niet, zoals een hotel, een restaurant, personenvervoer of een toegangskaartje. Staat er buitenlandse btw op de factuur, gebruik deze keuze dan niet.</p>
     <p v-if="noDeduction" class="alert info">Je doet mee aan de KOR. De btw op de bon trek je niet af; het hele bedrag is kosten.</p>
+    <div class="field"><label class="check"><input v-model="f.keepTenYears" type="checkbox" /> Hoort bij een pand: 10 jaar bewaren</label>
+      <div v-if="looksLikeProperty" class="hint">Gaat dit over werk aan een pand, zoals een verbouwing of groot onderhoud? Vink dit dan aan.</div></div>
     <div class="field"><label for="file">Bon of factuur (PDF, PNG of JPEG, max. 10 MB)</label><input id="file" :key="fileKey" type="file" accept="application/pdf,image/png,image/jpeg" capture="environment" @change="upload" /></div>
     <div v-if="lateBill" class="field"><label for="booking-date">Boekdatum van de correctie</label><input id="booking-date" v-model="bookingDate" type="date" required /><div class="hint">De factuurdatum blijft staan. De kosten en de btw komen op deze datum in de boeken, en de btw telt mee als correctie. Je ziet haar terug bij Rapporten, Btw.</div></div>
     <button type="submit">Boeken</button>
@@ -141,6 +153,8 @@ async function save() {
               <tbody><tr v-for="p in open.payments" :key="p.id"><td>{{ datum(p.booking_date) }}</td><td>{{ p.bank_description }}</td><td class="num">{{ euro(p.amount) }}</td>
                 <td>{{ p.reversed_at ? `teruggedraaid: ${p.reversal_reason}` : 'betaald' }}</td>
                 <td><button v-if="!p.reversed_at" class="danger" @click="reversePayment(p)">Terugdraaien</button></td></tr></tbody></table>
+          <p v-if="!open.erased_at">{{ open.retention_years === 10 ? 'Deze inkoopfactuur wordt 10 jaar bewaard.' : 'Bewaartermijn: volgens de rekening (meestal 7 jaar).' }}
+            <button v-if="session.role === 'owner'" class="secondary" @click="setYears(open, open.retention_years === 10 ? 7 : 10)">{{ open.retention_years === 10 ? 'Termijn van de rekening volgen' : '10 jaar bewaren' }}</button></p>
           <template v-if="canReverse(open)">
             <p class="hint">Verkeerd geboekt? Draai de inkoopfactuur terug en boek die daarna opnieuw. De boeking en de btw worden op dezelfde datum tegengeboekt.</p>
             <div v-if="lateReversal" class="field"><label for="reversal-date">Boekdatum van de correctie</label><input id="reversal-date" v-model="bookingDate" type="date" required /><div class="hint">De btw-aangifte is al ingediend. De tegenboeking komt op deze datum en de btw telt mee als correctie. Je ziet haar terug bij Rapporten, Btw.</div></div>
