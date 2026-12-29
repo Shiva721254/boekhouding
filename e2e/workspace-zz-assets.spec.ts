@@ -54,3 +54,35 @@ test('business asset: buy it, book the depreciation, take it back', async ({ pag
   await expect(page.getByRole('status')).toContainText('teruggedraaid');
   await expect(page.getByText('Er is nu niets af te schrijven.')).toHaveCount(0);
 });
+
+test('business asset from earlier books: take it over, see it, take it back', async ({ page }) => {
+  const year = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Amsterdam', year: 'numeric' }).format(new Date()));
+  await page.goto('/');
+  await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
+  await page.getByLabel('Wachtwoord', { exact: true }).fill('demo-wachtwoord-2026');
+  await page.getByRole('button', { name: 'Inloggen' }).click();
+  await page.getByRole('link', { name: 'Beginbalans' }).click();
+  const before = await page.getByTestId('suspense-balance').textContent();
+  await page.getByLabel('Omschrijving bedrijfsmiddel').fill('Camera');
+  await page.getByLabel('Datum waarop je begint').fill(`${year}-01-01`);
+  await page.getByLabel('Aankoopdatum').fill(`${year - 2}-06-20`);
+  await page.getByLabel('In gebruik vanaf').fill(`${year - 2}-07-01`);
+  await page.getByLabel('Aanschafprijs').fill('2400,00');
+  await page.getByLabel('Al afgeschreven').fill('600,00');
+  await page.getByRole('button', { name: 'Bedrijfsmiddel overnemen' }).click();
+  await expect(page.getByRole('status')).toContainText('hoogstens 20%');
+  await page.getByLabel('Al afgeschreven').fill('720,00');
+  await page.getByTestId('opening-asset').screenshot({ path: '/tmp/opening-asset.png' });
+  await page.getByRole('button', { name: 'Bedrijfsmiddel overnemen' }).click();
+  await expect(page.getByRole('status')).toContainText('boekwaarde van € 1.680,00');
+
+  await page.getByRole('link', { name: 'Bedrijfsmiddelen' }).click();
+  await expect(page.getByRole('row', { name: /Camera Uit je vorige administratie/ })).toContainText('1.680,00');
+  await page.getByRole('button', { name: 'Camera wijzigen' }).click();
+  await page.screenshot({ path: '/tmp/opening-asset-list.png' });
+  await page.getByLabel('Reden voor terugdraaien').fill('Test');
+  await page.getByRole('button', { name: 'Overname terugdraaien' }).click();
+  await expect(page.getByRole('status')).toContainText('Camera is teruggedraaid');
+  await page.getByRole('link', { name: 'Beginbalans' }).click();
+  await expect(page.getByTestId('suspense-balance')).toHaveText(before!);
+});

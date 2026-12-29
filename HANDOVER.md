@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `040_bill_retention.sql`, also on `main`; the next one is 041 |
+| Latest migration | `041_opening_asset.sql` (`main` has 040); the next one is 042 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #106 (`4bf3dbf`, 29 December 2026), migration 040. New since PR #101: the booking number on the report Privé en vermogen; keep one purchase bill 10 years, for work on a property (migration 040); an indication of the investment allowance (KIA) on the page Bedrijfsmiddelen |
-| `develop` | The same app as `main`; only this handover text is newer |
+| `develop` | Not released yet: take over business assets bought before the administration started, page Beginbalans (migration 041) |
 | Test site `shivaboekhouding.nl` | Release PR #106 (`4bf3dbf`), updated by the owner and checked in the browser on 29 December 2026 (migration 040). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
@@ -98,7 +98,7 @@ The plan is to keep all Shiva Computers bookkeeping in this app from 1 April 202
 ## Known gaps (not built and not claimed)
 
 - Profit appropriation for a BV (0900 to reserves or dividend) and accruals. A sole trader can move 0900 and 0510 to 0500.
-- Depreciation: assets come from a purchase bill, one asset per bill. Assets bought before this administration started cannot be added yet. Goodwill, buildings and land are not built.
+- Depreciation: assets come from a purchase bill, one asset per bill, or are taken over one by one from earlier books. Goodwill, buildings and land are not built.
 - Two-step login is required for everyone (D-SEC-1). The owner can reset a member's two-step login (Periodes en logboek → Toegang, with a reason in the audit log), but only for a member of that workspace alone; a person with access to several workspaces, or an owner, still needs a database action by an administrator.
 - Retention: every account starts at 7 years, rent included; the owner marks accounts with data on real estate (10 years). OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet.
 - RGS: an optional code per account, filled in by the owner; the app proposes no mapping (D-COA-1).
