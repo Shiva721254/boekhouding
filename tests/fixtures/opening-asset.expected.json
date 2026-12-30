@@ -1,0 +1,24 @@
+{
+  "_comment": "Business assets bought before the administration started. Derived by hand from docs/ARCHITECTURE-v2.0.md (R-IT-1, §4.1) before the code was written; do not regenerate from code output. EUR.",
+  "_derivation": [
+    "camera: cost 2400.00, residual 0, 5 years = 60 months, 40.00 a month, 480.00 a year, in use from 1 July 2023.",
+    "taken over on 1 January 2025: 6 + 12 = 18 months used, 720.00 depreciated in the old books, book value 1680.00. The other 42 months: 2025, 2026 and 2027 480.00 each, 2028 6 months = 240.00. Sum 1680.00.",
+    "entry: 0200 debit 2400.00, 0290 credit 720.00, 0990 credit 1680.00. The opening balance then takes 0990 debit 1680.00 against 0500.",
+    "taken over on 1 April 2025: 21 months used, 840.00 depreciated; 2025 has 9 months left = 360.00, then 480, 480 and 240. Sum 1560.00.",
+    "slower old books: only 600.00 depreciated on 1 January 2025. Over 5 years the other 1800.00 falls in 42 months: 514.29 a year, more than 20% of 2400.00 = 480.00, refused. Over 6 years it falls in 54 months: 400.00 a year, 2029 6 months = 200.00.",
+    "disposal on 10 March 2026 after 2025 was booked: depreciated 720 + 480 = 1200.00, book value 1200.00.",
+    "KIA: bought on 10 February 2026 for 3000.00 and taken over on 1 April 2026 (2 months of 50.00 = 100.00 depreciated). The investment is in 2026, so it counts: 28% of 3000.00 = 840.00."
+  ],
+  "plan": { "2024": "0.00", "2025": "480.00", "2026": "480.00", "2027": "480.00", "2028": "240.00", "2029": "0.00" },
+  "planFromApril": { "2025": "360.00", "2026": "480.00", "2027": "480.00", "2028": "240.00", "2029": "0.00" },
+  "planSixYears": { "2025": "400.00", "2028": "400.00", "2029": "200.00", "2030": "0.00" },
+  "journals": {
+    "opening": [["0200", "2400.00", "0.00"], ["0290", "0.00", "720.00"], ["0990", "0.00", "1680.00"]],
+    "year2025": [["0290", "0.00", "480.00"], ["4800", "480.00", "0.00"]],
+    "disposal": [["0200", "0.00", "2400.00"], ["0290", "1200.00", "0.00"], ["4800", "1200.00", "0.00"]]
+  },
+  "bookValue": "1680.00",
+  "suspense": "-1680.00",
+  "bookValueAfter2025": "1200.00",
+  "kia2026": "840.00"
+}

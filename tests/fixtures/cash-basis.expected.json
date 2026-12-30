@@ -1,0 +1,28 @@
+{
+  "_comment": "VAT on the cash basis (kasstelsel). Derived by hand from docs/ARCHITECTURE-v2.0.md (R-VAT-9, §4.1) before the code was written; do not regenerate from code output. EUR.",
+  "_derivation": [
+    "mixed: invoice of 20 March 2026, 1000.00 at 21% (210.00) and 200.00 at 9% (18.00), together 1428.00. The VAT waits on 1815; nothing is due yet.",
+    "first payment 500.00 on 31 March: the share is 500/1428. Base 21%: 350.14, VAT 73.53. Base 9%: 70.03, VAT 6.30. Together exactly 500.00. Due in Q1: 73.53 + 6.30 = 79.83.",
+    "second payment 928.00 on 10 April: the rest. 649.86 and 136.47, 129.97 and 11.70, together 928.00. Due in Q2: 148.17.",
+    "still waiting on 31 March: 228.00 - 79.83 = 148.17.",
+    "taken back: the payment of 31 March is taken off the invoice again, so Q1 has no VAT left and 228.00 waits.",
+    "refund: 100.00 + 21.00 paid on 5 March, credited in full on 12 March, paid back on 2 April. The money was still with the seller at the end of March: Q1 +21.00, Q2 -21.00. Between, 1815 stands at 0 - 21.00 (21.00 debit).",
+    "partly credited: 121.00, half paid (60.50), the other half credited. The credit takes 10.50 off 1815 and the VAT that is due stays 10.50.",
+    "late: 121.00 received on 30 March, matched after the return of Q1 was filed: 21.00 counts on the later date as a correction of Q1.",
+    "purchase: 100.00 + 21.00 of 15 March, not paid. Input VAT is deducted by invoice date, also on the cash basis: 21.00 in Q1.",
+    "switch back on 1 July: the invoice of June stays on the cash basis, the invoice of July is due at once."
+  ],
+  "journals": {
+    "issue": [["1300", "1428.00", "0.00"], ["1815", "0.00", "210.00"], ["1815", "0.00", "18.00"], ["8000", "0.00", "1000.00"], ["8000", "0.00", "200.00"]],
+    "firstReceipt": [["1810", "0.00", "79.83"], ["1815", "79.83", "0.00"]],
+    "secondReceipt": [["1810", "0.00", "148.17"], ["1815", "148.17", "0.00"]],
+    "refunded": [["1810", "21.00", "0.00"], ["1815", "0.00", "21.00"]]
+  },
+  "q1": { "1a": ["350.14", "73.53"], "1b": ["70.03", "6.30"], "outputVat": "79.83", "waiting": "148.17" },
+  "q2": { "1a": ["649.86", "136.47"], "1b": ["129.97", "11.70"], "outputVat": "148.17", "waiting": "0.00" },
+  "waitingAll": "228.00",
+  "refund": { "q1": "21.00", "q2": "-21.00", "between": "-21.00" },
+  "partlyCredited": { "due": "10.50", "waiting": "0.00" },
+  "inputVat": "21.00",
+  "late": "21.00"
+}

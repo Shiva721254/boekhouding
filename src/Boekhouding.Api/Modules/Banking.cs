@@ -234,6 +234,7 @@ public static class Banking
                     "insert into allocation (workspace_id, bank_item_id, invoice_id, amount, journal_entry_id, created_by) values (@ws,@item,@inv,@amt,@entry,@actor) returning id",
                     new { ws = ctx.WorkspaceId, item = input.BankItemId, inv = invoiceId, amt, entry = posted.EntryId, actor = ctx.UserId }, tx);
                 created.Add(aid);
+                await CashBasis.Settle(c, tx, ctx, invoiceId, new(posted.EntryId, (string)Rows.Date(item.booking_date), input.Date));
                 await ctx.Audit(c, tx, "allocation.created", "allocation", aid, new { bankItemId = input.BankItemId, invoiceId, amount = Money.Str(amt) });
             }
             await c.ExecuteAsync("update bank_item set allocated_total = allocated_total + @total where workspace_id=@ws and id=@id", new { ws = ctx.WorkspaceId, id = input.BankItemId, total }, tx);
@@ -251,7 +252,7 @@ public static class Banking
         {
             var itemId = await c.QuerySingleOrDefaultAsync<Guid?>("select bank_item_id from allocation where workspace_id=@ws and id=@allocationId", new { ws = ctx.WorkspaceId, allocationId }, tx)
                 ?? throw AppError.NotFound("Toewijzing niet gevonden");
-            await c.ExecuteAsync("select 1 from bank_item where workspace_id=@ws and id=@itemId for update", new { ws = ctx.WorkspaceId, itemId }, tx);
+            var received = (string)Rows.Date((await c.ExecuteScalarAsync<object>("select booking_date from bank_item where workspace_id=@ws and id=@itemId for update", new { ws = ctx.WorkspaceId, itemId }, tx))!);
             var a = await c.QuerySingleAsync("select * from allocation where workspace_id=@ws and id=@allocationId for update", new { ws = ctx.WorkspaceId, allocationId }, tx);
             if (a.reversal_entry_id is not null) throw AppError.Conflict("ALREADY_REVERSED", "Deze toewijzing is al teruggedraaid.");
             var inv = await c.QuerySingleAsync("select number, customer_id from sales_invoice where workspace_id=@ws and id=@id for update", new { ws = ctx.WorkspaceId, id = (Guid)a.invoice_id }, tx);
@@ -266,6 +267,7 @@ public static class Banking
             await c.ExecuteAsync("update allocation set reversal_entry_id=@entry, reversed_at=now(), reversed_by=@actor, reversal_reason=@reason where workspace_id=@ws and id=@allocationId",
                 new { ws = ctx.WorkspaceId, allocationId, entry = posted.EntryId, actor = ctx.UserId, reason = input.Reason }, tx);
             await c.ExecuteAsync("update bank_item set allocated_total = allocated_total - @amount where workspace_id=@ws and id=@itemId", new { ws = ctx.WorkspaceId, itemId, amount }, tx);
+            await CashBasis.Settle(c, tx, ctx, (Guid)a.invoice_id, new(posted.EntryId, received, date));
             await ctx.Audit(c, tx, "allocation.reversed", "allocation", allocationId, new { amount = Money.Str(amount), reason = input.Reason, reversalEntryId = posted.EntryId });
             return (200, (object)new { allocationId, reversalEntryId = posted.EntryId });
         });

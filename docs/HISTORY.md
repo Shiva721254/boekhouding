@@ -47,9 +47,15 @@ A purchase bill can now be a service or goods from another EU country (box 4b), 
 
 Tick *Dit is een bedrijfsmiddel* when booking a bill at *Inkoop*. The cost goes to 0200 instead of a cost account. *Bedrijfsmiddelen* books the depreciation of a year for all assets at once, in order of years; closing a year is refused while its depreciation is missing. Yearly amounts are differences of rounded totals, so they always add up to cost minus residual value. A sold or broken asset leaves the books and its book value becomes a cost. The bill is kept 7 years after the last entry on the asset. Migration 036. Fixture: `tests/fixtures/depreciation.expected.json`.
 
+Assets bought before the administration started are entered at *Beginbalans* (29 December 2026, migration 041): cost and depreciation so far against 0990, and the rest is spread over the months that are left. Fixture: `tests/fixtures/opening-asset.expected.json`.
+
 ## Result of a closed year to equity (27 December 2026)
 
 *Periodes en logboek → Jaarafsluiting* offers this for a closed year, for a sole trader only. On 1 January of the next year, 0900 and 0510 go to zero against 0500, so the balance sheet of 31 December still shows them apart. Reopening the year takes the entry back. It uses the balances up to 31 December, so earlier years that were never moved go along. Migration 035. Fixture: `tests/fixtures/result-to-equity.expected.json`.
+
+## Cash basis for VAT (30 December 2026)
+
+The owner asked for the kasstelsel as a second option. It is off by default. With it, the VAT on an invoice waits on account 1815 and becomes due on the day of the payment, so the VAT report and the return work the same way for both. Rules and choices are in [ARCHITECTURE](ARCHITECTURE-v2.0.md) §4.1. Migration 042. Fixture: `tests/fixtures/cash-basis.expected.json`.
 
 ## KOR, the small business scheme (27 December 2026)
 

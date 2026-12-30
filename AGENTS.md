@@ -58,7 +58,7 @@ You may do these without asking: create a branch from `develop`, edit, test, com
 2. Every ledger write goes through `Ledger.Post`. Entries balance. Posted data is never edited or deleted: a correction is a reversal with a reason.
 3. Issued invoices are frozen snapshots with gapless numbers. Closed periods accept no postings.
 4. Every financial command requires an `Idempotency-Key`.
-5. Do not invent tax rules. Exempt, 0%, OSS and goods sold to other EU countries are blocked on purpose until a bookkeeper confirms them. The rules for KOR, reverse charge and EU services come from the Belastingdienst pages linked in ARCHITECTURE (R-VAT-4 to R-VAT-8); the owner decided on 27 December 2026 to build them.
+5. Do not invent tax rules. Exempt, 0%, OSS and goods sold to other EU countries are blocked on purpose until a bookkeeper confirms them. The rules for KOR, reverse charge and EU services come from the Belastingdienst pages linked in ARCHITECTURE (R-VAT-4 to R-VAT-8); the owner decided on 27 December 2026 to build them. The cash basis (R-VAT-9) was added on the owner's decision of 30 December 2026.
 
 **Security**
 1. Every query on workspace data filters by `workspace_id` and runs through `Db.ForWorkspace` or `Db.ScopeAsync`. A new workspace table needs a row-level security policy in the same migration, plus its name in `tests/fixtures/row-level-security.expected.json`.

@@ -50,6 +50,8 @@ public static class VatReturns
               (select 1 from vat_return r where r.workspace_id=t.workspace_id and r.undone_at is null and t.tax_date between r.start_date and r.end_date))
             """, args, tx))
             warnings.Add(new("EARLIER_NOT_FILED", "Er is btw geboekt in een eerdere periode waarvan de aangifte nog niet als ingediend is gemarkeerd."));
+        if (await CashBasis.Applies(c, tx, ctx.WorkspaceId, args.to) && await CashBasis.UnmatchedReceipts(c, tx, ctx.WorkspaceId, args.from, args.to) is > 0 and var unmatched)
+            warnings.Add(new("RECEIPTS_NOT_MATCHED", $"Er staan in deze periode nog {unmatched} ontvangsten open bij Bank. Met het kasstelsel telt de btw pas mee als je een ontvangst aan een factuur koppelt. Verwerk ze eerst."));
         return new(vat.Calc, blockers, warnings);
     }
 

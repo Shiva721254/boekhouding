@@ -9,6 +9,8 @@ const suppliers = ref<any[]>([]);
 const msg = ref<{ kind: string; text: string } | null>(null);
 const ci = reactive({ customerId: '', number: '', invoiceDate: '', dueDate: '', amount: '' });
 const si = reactive({ supplierId: '', reference: '', billDate: '', dueDate: '', amount: '' });
+const emptyAsset = { description: '', boughtOn: '', inUseFrom: '', cost: '', residual: '', years: 5, depreciated: '' };
+const oa = reactive({ ...emptyAsset, openingDate: '' });
 const ob = reactive({ date: '', lines: [{ accountCode: '', debit: '', credit: '' }] });
 const statusClass = (o: any) => (Number(o.outstanding) === 0 ? 'ok' : 'warn');
 const fail = (e: unknown) => { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; };
@@ -33,6 +35,16 @@ async function addSupplierItem() {
     const r = await api('POST', '/opening-items/suppliers', { ...si, amount: toDecimal(si.amount) }, { idempotent: true });
     msg.value = { kind: 'ok', text: `Openstaande post ${si.reference} geboekt (beginbalansdatum ${datum(r.openingDate)}).` };
     Object.assign(si, { reference: '', billDate: '', dueDate: '', amount: '' });
+    await load();
+  } catch (e) { fail(e); }
+}
+async function addAsset() {
+  msg.value = null;
+  try {
+    const amount = (v: string) => (v ? toDecimal(v) : '0');
+    const r = await api('POST', '/assets/opening', { ...oa, cost: toDecimal(oa.cost), residual: amount(oa.residual), depreciated: amount(oa.depreciated) }, { idempotent: true });
+    msg.value = { kind: 'ok', text: `${oa.description} overgenomen met een boekwaarde van ${euro(r.bookValue)}. Je vindt het bij Bedrijfsmiddelen.` };
+    Object.assign(oa, emptyAsset);
     await load();
   } catch (e) { fail(e); }
 }
@@ -98,9 +110,9 @@ async function postOpeningBalance() {
     <h2>Stand tussenrekening beginbalans (0990)</h2>
     <p><strong data-testid="suspense-balance">{{ euro(ov.suspenseBalance) }}</strong> ·
       <span :class="['badge', ov.complete ? 'ok' : 'warn']" data-testid="opening-complete">{{ ov.complete ? 'sluit' : 'nog niet sluitend' }}</span></p>
-    <p class="hint">Stap 1: boek elke openstaande verkoop- en inkoopfactuur uit het oude pakket hieronder. Stap 2: boek de overige balansposten
+    <p class="hint">Stap 1: boek elke openstaande verkoop- en inkoopfactuur uit het oude pakket hieronder, en elk bedrijfsmiddel dat je nog gebruikt. Stap 2: boek de overige balansposten
       (bank, kas, vermogen) als beginbalans en neem 0990 mee, zodat de tussenrekening op € 0,00 uitkomt. Debiteuren (1300) en crediteuren (1600)
-      zitten niet in de beginbalans: die volgen uit de openstaande posten.</p>
+      zitten niet in de beginbalans: die volgen uit de openstaande posten. Neem ook 0200 en 0290 niet over voor bedrijfsmiddelen die je hieronder invoert.</p>
   </div>
 
   <section class="card" aria-labelledby="imp-title">
@@ -164,6 +176,20 @@ async function postOpeningBalance() {
       <tr v-if="!ov.customers.length && !ov.suppliers.length"><td colspan="7" class="muted">Nog geen openstaande posten.</td></tr>
     </tbody>
   </table></div>
+
+  <form class="card" data-testid="opening-asset" @submit.prevent="addAsset">
+    <h2>Bedrijfsmiddel uit je vorige administratie</h2>
+    <p class="hint">Een laptop of machine die je al had en nog gebruikt. De app schrijft het restant af over de maanden die nog over zijn.</p>
+    <div class="row"><div class="field"><label for="oa-desc">Omschrijving bedrijfsmiddel</label><input id="oa-desc" v-model="oa.description" maxlength="200" required /></div>
+      <div class="field"><label for="oa-open">Datum waarop je begint</label><input id="oa-open" v-model="oa.openingDate" type="date" required /><div class="hint">De beginbalansdatum: de eerste dag van een maand.</div></div></div>
+    <div class="row"><div class="field"><label for="oa-bought">Aankoopdatum</label><input id="oa-bought" v-model="oa.boughtOn" type="date" required /></div>
+      <div class="field"><label for="oa-use">In gebruik vanaf</label><input id="oa-use" v-model="oa.inUseFrom" type="date" required /></div>
+      <div class="field"><label for="oa-years">Aantal jaren in gebruik</label><input id="oa-years" v-model.number="oa.years" type="number" min="1" max="50" required /><div class="hint">Vanaf de ingebruikname, dus ook de jaren die al voorbij zijn.</div></div></div>
+    <div class="row"><div class="field"><label for="oa-cost">Aanschafprijs</label><input id="oa-cost" v-model="oa.cost" inputmode="decimal" required /><div class="hint">Zonder de btw die je hebt afgetrokken.</div></div>
+      <div class="field"><label for="oa-res">Restwaarde (optioneel)</label><input id="oa-res" v-model="oa.residual" inputmode="decimal" /></div>
+      <div class="field"><label for="oa-dep">Al afgeschreven</label><input id="oa-dep" v-model="oa.depreciated" inputmode="decimal" required /><div class="hint">Alles tot de beginbalansdatum. Vul 0 in als er nog niets is afgeschreven.</div></div></div>
+    <button type="submit">Bedrijfsmiddel overnemen</button>
+  </form>
 
   <form class="card" @submit.prevent="postOpeningBalance">
     <h2>Beginbalans overige balansposten</h2>

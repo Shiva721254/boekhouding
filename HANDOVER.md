@@ -4,11 +4,11 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 
 | | |
 |---|---|
-| Updated | 27 December 2026 |
+| Updated | 29 December 2026 |
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `040_bill_retention.sql` (`main` has 039); the next one is 041 |
+| Latest migration | `042_cash_basis.sql` (`main` has 040); the next one is 043 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -18,22 +18,24 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #101 (`13b6528`, 29 December 2026), migration 039. New since PR #93: own turnover accounts (8xxx) on invoices, quotes and products (migration 037); the Dutch VAT name instead of a code on invoices, quotes and the VAT report; private withdrawals and deposits per year for the income tax return, page Rapporten; optional RGS code per account in the export (migration 038); rent on 4100 kept 7 years again (migration 039) |
-| `develop` | Not released yet: the booking number on the report Privé en vermogen; keep one purchase bill 10 years, for work on a property (migration 040); an indication of the investment allowance (KIA) on the page Bedrijfsmiddelen |
-| Test site `shivaboekhouding.nl` | Release PR #101 (`13b6528`), updated by the owner and checked in the browser on 29 December 2026 (migration 039). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
+| `main` | Release PR #106 (`4bf3dbf`, 29 December 2026), migration 040. New since PR #101: the booking number on the report Privé en vermogen; keep one purchase bill 10 years, for work on a property (migration 040); an indication of the investment allowance (KIA) on the page Bedrijfsmiddelen |
+| `develop` | Not released yet: take over business assets bought before the administration started, page Beginbalans (migration 041); VAT on the cash basis (kasstelsel) as a second option, off by default (migration 042) |
+| Test site `shivaboekhouding.nl` | Release PR #106 (`4bf3dbf`), updated by the owner and checked in the browser on 29 December 2026 (migration 040). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
 
-**1. Release of 29 December 2026: done**
+**1. Releases of 29 December 2026: done**
 
-Release PR #101 is merged and the test site runs it; the version, migrations 037 to 039 and the health check were read on the server. Checked in the browser with made-up data: own account 8100, an invoice of € 100 on it (€ 100 on 8100 in the profit and loss, 21% in box 1a, the VAT report agrees with the ledger); the Dutch VAT name on invoices and in the VAT report; the report Privé en vermogen agrees with the profit and loss; an RGS code saved and removed; 4100 no longer marked for 10 years. Still not seen on the server, but covered by the automated tests: a private withdrawal or deposit in that report, the RGS column in the export, marking a return as filed and a suppletie, closing a year to equity, an active KOR, and a recurring draft made by the server on its date.
+Release PR #106 is merged and the test site runs it; the version and migration 040 were read on the server. Checked in the browser with made-up data: the KIA block counts a laptop of € 1,500 and gives € 0, because the total is not above € 2,900; for 2025 it says that the app does not know the amounts; a purchase bill marked for 10 years and set back again; the report Privé en vermogen names the last booking.
+
+Release PR #101, earlier that day: the version, migrations 037 to 039 and the health check were read on the server. Checked in the browser with made-up data: own account 8100, an invoice of € 100 on it (€ 100 on 8100 in the profit and loss, 21% in box 1a, the VAT report agrees with the ledger); the Dutch VAT name on invoices and in the VAT report; the report Privé en vermogen agrees with the profit and loss; an RGS code saved and removed; 4100 no longer marked for 10 years. Still not seen on the server, but covered by the automated tests: a private withdrawal or deposit in that report, the RGS column in the export, marking a return as filed and a suppletie, closing a year to equity, an active KOR, and a recurring draft made by the server on its date.
 
 **2. Owner actions**
 
 | Action | Why |
 |---|---|
 | Turn on Dependabot alerts: GitHub → Settings → Advanced Security → Dependabot alerts → Enable | The monthly update proposals are in the repository and start after the next release; alerts about known vulnerabilities are a setting only the owner can change |
-| Answer the open point of section 3 | Cash or invoice basis |
+| Confirm the open point of section 3 | Cash or invoice basis; the app supports both |
 | Import one real bank export per bank, in a test workspace, **after** deciding that this is allowed | camt.053 and MT940 were tested with synthetic files only |
 | Protect `main` and `develop` on GitHub, requiring the `verify` and `image` checks | Neither branch is protected now |
 | Delete merged branches on GitHub | Many old `feature/*` and `claude/*` branches remain; everything in them is merged |
@@ -57,9 +59,9 @@ On 28 December 2026 the owner supplied two documents with answers to all ten ope
 
 Still open for the owner:
 
-- **Cash basis (kasstelsel).** The app supports only the invoice basis. Which one applies to Shiva Computers has to be confirmed with the Belastingdienst or a bookkeeper before real use: under the cash basis VAT is due on payment, so the VAT overview would be wrong.
+- **Cash basis (kasstelsel).** The app supports both; the invoice basis is the default. Shiva Computers sells services, software and product keys now and products later. By the rules of the Belastingdienst the invoice basis then seems to fit now, and a shop or webshop normally falls under the cash basis unless it chooses not to use it. The owner has to confirm this with the Belastingdienst or a bookkeeper before the first real return, and switch the cash basis on at *Periodes en logboek* before the first invoice of that quarter if it applies.
 
-Known gaps, not built: the EU small business scheme (EU-KOR), and for the KIA the addition after a sale within 5 years.
+Known gaps, not built: a warning for the € 10,000 limit on digital sales to consumers in other EU countries, open customer invoices from earlier books under the cash basis, the EU small business scheme (EU-KOR), and for the KIA the addition after a sale within 5 years.
 
 Every January: add the new KIA table to `Domain/InvestmentAllowance.cs`, with a fixture.
 
@@ -96,10 +98,10 @@ The plan is to keep all Shiva Computers bookkeeping in this app from 1 April 202
 ## Known gaps (not built and not claimed)
 
 - Profit appropriation for a BV (0900 to reserves or dividend) and accruals. A sole trader can move 0900 and 0510 to 0500.
-- Depreciation: assets come from a purchase bill, one asset per bill. Assets bought before this administration started cannot be added yet. Goodwill, buildings and land are not built.
+- Depreciation: assets come from a purchase bill, one asset per bill, or are taken over one by one from earlier books. Goodwill, buildings and land are not built.
 - Two-step login is required for everyone (D-SEC-1). The owner can reset a member's two-step login (Periodes en logboek → Toegang, with a reason in the audit log), but only for a member of that workspace alone; a person with access to several workspaces, or an owner, still needs a database action by an administrator.
 - Retention: every account starts at 7 years, rent included; the owner marks accounts with data on real estate (10 years). OSS/IOSS (also 10 years) is blocked in the product, so it has no retention rule yet.
-- Chart of accounts not yet mapped to RGS (D-COA-1).
+- RGS: an optional code per account, filled in by the owner; the app proposes no mapping (D-COA-1).
 - Bank match suggestions (docs/BANK-MATCHING.md): invoice number, amount, earlier IBAN and name are scored; partial and combined payments are proposed; nothing is booked without the user confirming. Not yet tried on a real bank export.
 - Bank files: camt.053 and MT940 are read next to our CSV template (docs/BANK-CSV-FORMAT.md). Tested with synthetic fixtures only: import one real export per bank in a test workspace before relying on it. No live bank connection (PSD2, D-BANK-1).
 - E-mail: a bounce arrives in the sender mailbox and is not read by the app. Reminders carry no collection costs or interest and are never sent automatically.

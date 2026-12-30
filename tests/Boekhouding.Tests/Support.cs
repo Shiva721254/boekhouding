@@ -217,6 +217,8 @@ public static class Fixture
     public static readonly JsonNode VatReturn = Load("vat-return.expected.json");
     public static readonly JsonNode SmallBusinessScheme = Load("small-business-scheme.expected.json");
     public static readonly JsonNode ResultToEquity = Load("result-to-equity.expected.json");
+    public static readonly JsonNode CashBasis = Load("cash-basis.expected.json");
+    public static readonly JsonNode OpeningAsset = Load("opening-asset.expected.json");
     public static readonly JsonNode Depreciation = Load("depreciation.expected.json");
     public static readonly JsonNode ReverseChargeSales = Load("reverse-charge-sales.expected.json");
     public static readonly JsonNode PurchasesAbroad = Load("purchases-abroad.expected.json");
