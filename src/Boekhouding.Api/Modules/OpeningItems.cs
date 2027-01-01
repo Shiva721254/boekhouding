@@ -88,7 +88,7 @@ public static class OpeningItems
         var (number, date, due, amount) = Validate(input.Number, input.InvoiceDate, input.DueDate, input.Amount);
         return await Idempotency.Run(ctx, idemKey, "opening_item.customer", input, async (c, tx) =>
         {
-            var cust = await c.QuerySingleOrDefaultAsync("select id, name from party where workspace_id=@ws and id=@id and kind='customer'", new { ws = ctx.WorkspaceId, id = input.CustomerId }, tx)
+            var cust = await c.QuerySingleOrDefaultAsync("select id, name from party where workspace_id=@ws and id=@id and kind='customer' and erased_at is null", new { ws = ctx.WorkspaceId, id = input.CustomerId }, tx)
                 ?? throw AppError.NotFound("Klant niet gevonden");
             var openingDate = await OpeningDate(c, tx, ctx, input.OpeningDate, date);
             await CashBasis.RequireOpeningItemsAllowed(c, tx, ctx.WorkspaceId, openingDate);
@@ -107,7 +107,7 @@ public static class OpeningItems
         var (reference, date, due, amount) = Validate(input.Reference, input.BillDate, input.DueDate, input.Amount);
         return await Idempotency.Run(ctx, idemKey, "opening_item.supplier", input, async (c, tx) =>
         {
-            var sup = await c.QuerySingleOrDefaultAsync("select id, name from party where workspace_id=@ws and id=@id and kind='supplier'", new { ws = ctx.WorkspaceId, id = input.SupplierId }, tx)
+            var sup = await c.QuerySingleOrDefaultAsync("select id, name from party where workspace_id=@ws and id=@id and kind='supplier' and erased_at is null", new { ws = ctx.WorkspaceId, id = input.SupplierId }, tx)
                 ?? throw AppError.NotFound("Leverancier niet gevonden");
             var openingDate = await OpeningDate(c, tx, ctx, input.OpeningDate, date);
             if (await c.ExecuteScalarAsync<bool>("select exists(select 1 from purchase_bill where workspace_id=@ws and supplier_id=@s and supplier_reference=@r and reversal_entry_id is null)", new { ws = ctx.WorkspaceId, s = sup.id, r = reference }, tx))

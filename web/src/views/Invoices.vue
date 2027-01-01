@@ -246,7 +246,7 @@ async function credit(all: boolean) {
     <form v-if="editing && canEditDraft" class="card" style="margin-top: 12px" data-testid="edit-draft-form" @submit.prevent="saveEdit">
       <h3>Concept bewerken</h3>
       <div class="field"><label for="edit-cust">Klant</label>
-        <select id="edit-cust" v-model="editDraft.customerId" required><option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
+        <select id="edit-cust" v-model="editDraft.customerId" required><option v-for="c in customers.filter((x) => !x.erased_at)" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
       <div class="row">
         <div class="field"><label for="edit-idate">Factuurdatum</label><input id="edit-idate" v-model="editDraft.invoiceDate" type="date" required /></div>
         <div class="field"><label for="edit-sdate">Leverdatum</label><input id="edit-sdate" v-model="editDraft.supplyDate" type="date" required /></div>
@@ -334,7 +334,7 @@ async function credit(all: boolean) {
     <form v-if="showNew" class="card" @submit.prevent="saveDraft">
       <h2>Nieuwe factuur (concept)</h2>
       <div class="field"><label for="cust">Klant</label>
-        <select id="cust" v-model="draft.customerId" required><option value="" disabled>Kies een klant</option><option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
+        <select id="cust" v-model="draft.customerId" required><option value="" disabled>Kies een klant</option><option v-for="c in customers.filter((x) => !x.erased_at)" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
       <details class="field"><summary>Nieuwe klant toevoegen</summary>
         <div class="row"><div><label for="nc-name">Naam</label><input id="nc-name" v-model="newCustomer.name" /></div><div><label for="nc-adr">Adres</label><input id="nc-adr" v-model="newCustomer.addressLine" /></div></div>
         <div class="row"><div><label for="nc-pc">Postcode</label><input id="nc-pc" v-model="newCustomer.postalCode" /></div><div><label for="nc-city">Plaats</label><input id="nc-city" v-model="newCustomer.city" /></div>

@@ -202,7 +202,7 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
     <p class="hint">De administratie wordt {{ retention.defaultYears }} jaar bewaard, gegevens over onroerende zaken {{ retention.realEstateYears }} jaar.
       De termijn telt vanaf het einde van het boekjaar waarin een factuur of rekening helemaal is afgehandeld. Daarna verwijdert het systeem automatisch
       de persoonsgegevens en de inhoud (namen, adressen, IBAN, omschrijvingen, PDF's en bankbestanden). De bedragen blijven staan, zodat alle saldi en rapporten gelijk blijven.
-      Klanten en leveranciers zonder factuur of rekening worden verwijderd als hun gegevens {{ retention.defaultYears }} jaar niet zijn gewijzigd.</p>
+      Klanten en leveranciers zonder factuur of rekening worden verwijderd als hun gegevens {{ retention.defaultYears }} jaar niet zijn gewijzigd. Vraagt iemand om eerder verwijderd te worden, gebruik dan de knop op de pagina Relaties.</p>
     <p><span :class="['badge', retention.hold ? 'warn' : 'ok']" data-testid="retention-hold">{{ retention.hold ? 'bewaarstop actief' : 'automatisch verwijderen actief' }}</span>
       <template v-if="retention.hold"> Reden: {{ retention.holdReason }}</template></p>
     <ul>

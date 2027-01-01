@@ -27,6 +27,7 @@ label { display: block; font-weight: 600; margin-bottom: 4px; font-size: 14px; }
 input, select, textarea { font: inherit; padding: 8px; border: 1px solid #8c959f; border-radius: 6px; width: 100%; background: #fff; min-height: 44px; }
 .hint { color: var(--muted); font-size: 13px; margin-top: 2px; }
 button, .btn { font: inherit; border: 1px solid var(--brand); background: var(--brand); color: var(--brand-text); padding: 8px 14px; border-radius: 6px; cursor: pointer; min-height: 44px; text-decoration: none; display: inline-block; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 button.secondary, .btn.secondary { background: #fff; color: var(--brand); }
 button.danger { background: #fff; color: var(--bad); border-color: var(--bad); }
 button:disabled { opacity: .55; cursor: not-allowed; }

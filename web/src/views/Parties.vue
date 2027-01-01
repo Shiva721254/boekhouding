@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, reactive, ref } from 'vue';
+import { nextTick, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, ApiError, session } from '../api';
 
 type Kind = 'customers' | 'suppliers';
@@ -19,8 +19,34 @@ async function load() {
 }
 onMounted(load);
 
+// The server removes the details in the background, normally within a minute: look again until that is done.
+const erasing = ref<{ kind: Kind; id: string; name: string } | null>(null);
+let poll: ReturnType<typeof setTimeout> | undefined;
+onUnmounted(() => clearTimeout(poll));
+async function waitForErasure(e: { kind: Kind; id: string }, tries = 45) {
+  await load();
+  const p = lists[e.kind].find((x) => x.id === e.id);
+  if (p?.erased_at) msg.value = { kind: 'ok', text: 'De gegevens zijn verwijderd.' };
+  else if (!p?.erase_requested_at) msg.value = { kind: 'error', text: 'De gegevens zijn niet verwijderd: deze relatie staat intussen in je boekhouding.' };
+  else if (tries > 0) poll = setTimeout(() => waitForErasure(e, tries - 1).catch(() => {}), 2000);
+}
+function askErase(kind: Kind, p: any) {
+  msg.value = null; editing.value = null;
+  erasing.value = { kind, id: p.id, name: p.name };
+  window.scrollTo({ top: 0 });
+}
+async function erase() {
+  const e = erasing.value!;
+  erasing.value = null;
+  try {
+    await api('POST', `/${e.kind}/${e.id}/erase`);
+    msg.value = { kind: 'ok', text: 'De gegevens worden nu verwijderd. Dit duurt meestal minder dan een minuut.' };
+    clearTimeout(poll); await waitForErasure(e);
+  } catch (x) { msg.value = { kind: 'error', text: x instanceof ApiError ? x.message : 'Er ging iets mis.' }; }
+}
+
 async function edit(kind: Kind, title: string, p?: any) {
-  msg.value = null;
+  msg.value = null; erasing.value = null;
   editing.value = { kind, id: p?.id ?? null, title };
   Object.assign(form, p ? { name: p.name, addressLine: p.address_line, postalCode: p.postal_code, city: p.city, country: p.country, kvkNumber: p.kvk_number, vatNumber: p.vat_number, email: p.email, paymentTermsDays: p.payment_terms_days } : empty());
   await nextTick(); nameInput.value?.focus();
@@ -37,6 +63,12 @@ async function save() {
 <template>
   <h1>Relaties</h1>
   <div v-if="msg" :class="['alert', msg.kind]" role="status">{{ msg.text }}</div>
+  <div v-if="erasing" class="card" data-testid="relatie-verwijderen">
+    <h2>Gegevens van {{ erasing.name }} verwijderen</h2>
+    <p>Gebruik dit als iemand vraagt om zijn of haar gegevens te verwijderen. De naam, het adres, het e-mailadres, het KVK-nummer en het btw-id verdwijnen.<template v-if="erasing.kind === 'customers'"> Ook de concepten en de offertes die niet zijn geaccepteerd worden verwijderd.</template> Dit kan niet ongedaan worden gemaakt.</p>
+    <p class="hint">Een relatie met een factuur blijft staan, want die moet je van de wet bewaren. In reservekopieën staan de gegevens nog tot die kopieën verlopen. Bankregels en bijlagen veranderen niet.</p>
+    <div class="row"><button class="danger shrink" @click="erase">Definitief verwijderen</button><button class="secondary shrink" @click="erasing = null">Annuleren</button></div>
+  </div>
   <form v-if="editing" class="card" data-testid="relatie-formulier" @submit.prevent="save">
     <h2>{{ editing.title }}</h2>
     <p v-if="editing.id && editing.kind === 'customers'" class="hint">Facturen die al zijn uitgereikt veranderen niet. Concepten en nieuwe facturen krijgen de nieuwe gegevens zodra je ze uitreikt.</p>
@@ -56,7 +88,9 @@ async function save() {
     <button v-if="session.role !== 'viewer'" class="secondary" @click="edit(s.kind, s.add)">{{ s.add }}</button>
     <table><thead><tr><th>Naam</th><th>Adres</th><th>E-mailadres</th><th>Betaaltermijn</th><th></th></tr></thead>
       <tbody><tr v-for="p in lists[s.kind]" :key="p.id"><td>{{ p.name }}</td><td>{{ [p.address_line, `${p.postal_code} ${p.city}`.trim()].filter(Boolean).join(', ') }}</td><td>{{ p.email }}</td><td>{{ p.payment_terms_days }} dagen</td>
-        <td><button v-if="session.role !== 'viewer' && !p.erased_at" class="secondary" :aria-label="`${p.name} wijzigen`" @click="edit(s.kind, `${s.one} wijzigen`, p)">Wijzigen</button></td></tr>
+        <td><span v-if="p.erase_requested_at && !p.erased_at" class="muted">Wordt verwijderd</span>
+          <div v-else-if="session.role !== 'viewer' && !p.erased_at" class="actions"><button class="secondary" :aria-label="`${p.name} wijzigen`" @click="edit(s.kind, `${s.one} wijzigen`, p)">Wijzigen</button>
+            <button v-if="session.role === 'owner'" class="secondary" :aria-label="`Gegevens van ${p.name} verwijderen`" @click="askErase(s.kind, p)">Gegevens verwijderen</button></div></td></tr>
         <tr v-if="!lists[s.kind].length"><td colspan="5" class="muted">Nog geen {{ s.title.toLowerCase() }}.</td></tr></tbody></table>
   </div>
 </template>

@@ -57,6 +57,10 @@ Assets bought before the administration started are entered at *Beginbalans* (29
 
 Shiva Computers sells software and product keys. For digital sales to consumers in other EU countries, Dutch VAT applies only up to € 10,000 a year. The app now warns from € 8,000 and above the limit, when an invoice is issued and on the VAT return. It does not calculate foreign VAT. Rule: R-VAT-10 in [ARCHITECTURE](ARCHITECTURE-v2.0.md). Fixture: `eu-consumer-limit.expected.json`.
 
+## Remove someone's details on request (1 January 2027)
+
+The owner decided to have this before real use: someone who never received an invoice can ask to be removed, and until now the app only did that after 7 years. The page *Relaties* has a button *Gegevens verwijderen* per customer and supplier, for the owner only. A relation with an invoice, a purchase bill or an accepted quote stays. Quotes that were not accepted go along, because the person asked and nothing is booked on them; without a request they stay 7 years. Migration 043. Fixture: `party-erasure.expected.json`.
+
 ## KIA amounts for 2027 (1 January 2027)
 
 The page *Bedrijfsmiddelen* now also knows the table of 2027, from the Staatscourant of 22 December 2026 (nr. 43889): an investment total above € 3,000 and up to € 404,428 gives an allowance. Fixture: `kia.expected.json`.

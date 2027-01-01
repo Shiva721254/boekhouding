@@ -108,7 +108,7 @@ async function save() {
   <form class="card" @submit.prevent="save">
     <h2>Inkoopfactuur of bon boeken</h2>
     <p class="hint">Alleen volledig aftrekbare btw. Gemengd gebruik volgt na goedkeuring door een boekhouder.</p>
-    <div class="row"><div class="field"><label for="sup">Leverancier</label><select id="sup" v-model="f.supplierId" required><option value="" disabled>Kies</option><option v-for="s in suppliers" :key="s.id" :value="s.id">{{ s.name }}</option></select></div>
+    <div class="row"><div class="field"><label for="sup">Leverancier</label><select id="sup" v-model="f.supplierId" required><option value="" disabled>Kies</option><option v-for="s in suppliers.filter((x) => !x.erased_at)" :key="s.id" :value="s.id">{{ s.name }}</option></select></div>
       <div class="field"><label for="newsup">Of nieuwe leverancier</label><input id="newsup" v-model="newSupplier" /></div><button type="button" class="secondary shrink" @click="addSupplier">Toevoegen</button></div>
     <div class="row"><div class="field"><label for="ref">Factuurnummer leverancier</label><input id="ref" v-model="f.supplierReference" required /></div>
       <div class="field"><label for="bd">Factuurdatum</label><input id="bd" v-model="f.billDate" type="date" required /></div>
