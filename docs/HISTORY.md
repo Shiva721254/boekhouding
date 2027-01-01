@@ -14,6 +14,7 @@ Test counts and "not deployed" remarks inside an item describe the day it was wr
 7. The UI used the UTC date as "today", so just after midnight Dutch time the dashboard used yesterday. It now uses Europe/Amsterdam.
 8. A bank CSV picked before the bank account list had loaded gave "Er ging iets mis." and no preview (seen once in CI). The import now waits for the list; an e2e test slows the list down on purpose to cover it.
 9. The invoice PDF stopped at the bottom of page 1: on a long invoice the later lines **and the total** were silently left out, and long descriptions ran past the right edge. The PDF now continues on as many pages as needed (page numbers, "(vervolg)" header) and wraps long lines; checked with poppler and pypdf on a 200-line invoice.
+10. On *Periodes en logboek* the messages of the page, the kasstelsel and the KOR each stayed at the top of the screen and covered each other. The page now shows one message: the newest.
 
 ## Overview of later pull requests (20 to 22 December 2026)
 

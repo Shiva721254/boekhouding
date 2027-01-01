@@ -4,26 +4,26 @@ import { api, ApiError, datum, euro, session } from '../api';
 
 const kor = ref<any>(null);
 const date = ref('');
-const msg = ref<{ kind: string; text: string } | null>(null);
+// The page shows the message, so there is never more than one and they cannot cover each other.
+const emit = defineEmits<{ message: [{ kind: string; text: string } | null] }>();
 const last = computed(() => kor.value?.periods.at(-1) ?? null);
 const running = computed(() => (last.value && !last.value.vat_from ? last.value : null));
 
 const load = async () => { kor.value = await api('GET', '/kor'); };
 async function act(work: () => Promise<string>) {
-  msg.value = null;
-  try { const text = await work(); date.value = ''; await load(); msg.value = { kind: 'ok', text }; }
-  catch (e) { msg.value = { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }; }
+  emit('message', null);
+  try { const text = await work(); date.value = ''; await load(); emit('message', { kind: 'ok', text }); }
+  catch (e) { emit('message', { kind: 'error', text: e instanceof ApiError ? e.message : 'Er ging iets mis.' }); }
 }
 const check = (n: number) => (n > 0 ? ` Let op: vanaf die dag staan er al ${n} facturen of bonnen met de andere btw-regel. Controleer die.` : '');
 const start = () => act(async () => { const r = await api('POST', '/kor', { startsOn: date.value }); return `Je doet mee aan de KOR vanaf ${datum(r.startsOn)}.${check(r.otherDocuments)}`; });
 const end = () => act(async () => { const r = await api('PUT', `/kor/${last.value.id}`, { vatFrom: date.value }); return `Vanaf ${datum(r.vatFrom)} reken je weer btw.${check(r.otherDocuments)}`; });
 const remove = () => act(async () => { await api('DELETE', `/kor/${last.value.id}`); return 'De KOR-periode is verwijderd.'; });
-onMounted(() => load().catch(() => { msg.value = { kind: 'error', text: 'De KOR-gegevens konden niet worden geladen.' }; }));
+onMounted(() => load().catch(() => { emit('message', { kind: 'error', text: 'De KOR-gegevens konden niet worden geladen.' }); }));
 </script>
 
 <template>
   <div class="card" data-testid="kor"><h2>Kleineondernemersregeling (KOR)</h2>
-    <div v-if="msg" :class="['alert', msg.kind]" role="status">{{ msg.text }}</div>
     <p class="hint">Met de KOR reken je geen btw en trek je geen btw af. Het kan alleen bij een omzet van hoogstens € 20.000 per kalenderjaar.
       Aanmelden en afmelden doe je zelf bij de <a href="https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/aanmelden-kor" target="_blank" rel="noopener noreferrer">Belastingdienst</a>. Vul hier de datum in die zij bevestigen.</p>
     <template v-if="kor">

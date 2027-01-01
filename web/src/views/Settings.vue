@@ -257,8 +257,8 @@ async function patchCostCentre(k: any, change: Record<string, unknown>) {
       <button type="submit" class="shrink">Kostenplaats toevoegen</button>
     </form>
   </div>
-  <CashBasis />
-  <SmallBusinessScheme />
+  <CashBasis @message="msg = $event" />
+  <SmallBusinessScheme @message="msg = $event" />
   <div class="card" data-testid="logo"><h2>Logo op facturen</h2>
     <p class="hint">PNG of JPEG, maximaal 1 MB. Het logo komt rechtsboven op elke factuur en creditnota die je vanaf nu uitreikt
       (maximaal 150 × 60 punt, verhouding blijft gelijk). Een al uitgereikte factuur verandert niet.</p>
