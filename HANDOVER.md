@@ -63,7 +63,7 @@ Still open for the owner:
 
 Known gaps, not built: a warning for the € 10,000 limit on digital sales to consumers in other EU countries, open customer invoices from earlier books under the cash basis, the EU small business scheme (EU-KOR), and for the KIA the addition after a sale within 5 years.
 
-Every January: add the new KIA table to `Domain/InvestmentAllowance.cs`, with a fixture.
+Every January: add the new KIA table to `Domain/InvestmentAllowance.cs`, with a fixture. 2026 and 2027 are in.
 
 **4. Before real customer data (milestone F)**
 

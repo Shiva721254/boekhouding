@@ -31,7 +31,7 @@ test('business asset: buy it, book the depreciation, take it back', async ({ pag
   const late = page.waitForResponse((r) => r.url().includes(`allowance?year=${year}`));
   await page.getByRole('link', { name: 'Bedrijfsmiddelen' }).click();
   await expect(page.getByTestId('next-depreciation')).toContainText('150,00');
-  // KIA: one laptop of 1.500 is under the lower limit of 2026. The app only knows the years it has a table for.
+  // KIA: one laptop of 1.500 is under the lower limit of 2026 and 2027. The app only knows the years it has a table for.
   const kia = page.getByTestId('kia');
   await page.getByLabel('Jaar van de investering').fill('2025');
   await expect(kia).toContainText('kent de KIA-bedragen van 2025 niet');
@@ -41,8 +41,9 @@ test('business asset: buy it, book the depreciation, take it back', async ({ pag
   await page.getByLabel('Jaar van de investering').fill(String(year));
   await expect(kia).toContainText('Laptop');
   await kia.screenshot({ path: '/tmp/kia.png' });
-  if (year === 2026) await expect(page.getByTestId('kia-amount')).toContainText('0,00');
+  if (year === 2026 || year === 2027) await expect(page.getByTestId('kia-amount')).toContainText('0,00');
   if (year === 2026) await expect(kia).toContainText('meer dan € 2.900,00');
+  if (year === 2027) await expect(kia).toContainText('meer dan € 3.000,00');
   await page.getByRole('button', { name: `Afschrijving ${year} boeken` }).click();
   await expect(page.getByRole('status')).toContainText('150,00');
   const row = page.getByRole('row', { name: /Laptop Computerwinkel/ });

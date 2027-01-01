@@ -53,6 +53,10 @@ Assets bought before the administration started are entered at *Beginbalans* (29
 
 *Periodes en logboek → Jaarafsluiting* offers this for a closed year, for a sole trader only. On 1 January of the next year, 0900 and 0510 go to zero against 0500, so the balance sheet of 31 December still shows them apart. Reopening the year takes the entry back. It uses the balances up to 31 December, so earlier years that were never moved go along. Migration 035. Fixture: `tests/fixtures/result-to-equity.expected.json`.
 
+## KIA amounts for 2027 (1 January 2027)
+
+The page *Bedrijfsmiddelen* now also knows the table of 2027, from the Staatscourant of 22 December 2026 (nr. 43889): an investment total above € 3,000 and up to € 404,428 gives an allowance. Fixture: `kia.expected.json`.
+
 ## The demo data and the tests follow the year (1 January 2027)
 
 On 1 January 2027 four API tests and nineteen browser tests failed: the demo workspace had only the books of 2026, and the tests book on today. The app itself was right to refuse. The demo workspace now starts in the current year, and tests that need dates in the past add 2023 themselves (`e2e/year.ts`). The message about a missing year now says where to add it.
