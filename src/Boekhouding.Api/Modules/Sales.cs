@@ -444,6 +444,8 @@ public static class Sales
                 warnings.Add(new { code = "LATE_INVOICE", deadline = dl.Deadline, daysLate = dl.DaysLate,
                     message = $"Let op: deze factuur had uiterlijk {Nl(dl.Deadline)} verstuurd moeten zijn (15e van de maand na levering). Hij is {dl.DaysLate} dag(en) te laat. Verstuur hem nu direct." });
             }
+            if (await EuConsumers.ForInvoice(c, tx, ctx.WorkspaceId, (string)cust.country, (string)cust.vat_number, DateOnly.ParseExact(Rows.Date(inv.supply_date), "yyyy-MM-dd")) is { } limit)
+                warnings.Add(new { code = limit.Code, message = limit.Message });
         }
         await ctx.Audit(c, tx, isCredit ? "credit_note.issued" : "invoice.issued", "sales_invoice", id, new { number, gross = Money.Str(k.Gross), journalEntryId = posted.EntryId, daysLate });
         return new { id, number, journalEntryId = posted.EntryId, alreadyIssued = false, warnings };

@@ -53,6 +53,10 @@ Assets bought before the administration started are entered at *Beginbalans* (29
 
 *Periodes en logboek → Jaarafsluiting* offers this for a closed year, for a sole trader only. On 1 January of the next year, 0900 and 0510 go to zero against 0500, so the balance sheet of 31 December still shows them apart. Reopening the year takes the entry back. It uses the balances up to 31 December, so earlier years that were never moved go along. Migration 035. Fixture: `tests/fixtures/result-to-equity.expected.json`.
 
+## Warning for sales to consumers in other EU countries (1 January 2027)
+
+Shiva Computers sells software and product keys. For digital sales to consumers in other EU countries, Dutch VAT applies only up to € 10,000 a year. The app now warns from € 8,000 and above the limit, when an invoice is issued and on the VAT return. It does not calculate foreign VAT. Rule: R-VAT-10 in [ARCHITECTURE](ARCHITECTURE-v2.0.md). Fixture: `eu-consumer-limit.expected.json`.
+
 ## KIA amounts for 2027 (1 January 2027)
 
 The page *Bedrijfsmiddelen* now also knows the table of 2027, from the Staatscourant of 22 December 2026 (nr. 43889): an investment total above € 3,000 and up to € 404,428 gives an allowance. Fixture: `kia.expected.json`.
