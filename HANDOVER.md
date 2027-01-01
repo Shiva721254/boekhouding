@@ -18,13 +18,15 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #110 (`2a6085d`, 30 December 2026), migration 042. New since PR #106: take over business assets bought before the administration started, page Beginbalans (migration 041); VAT on the cash basis (kasstelsel) as a second option, off by default (migration 042) |
-| `develop` | Not released yet: demo data and tests that follow the year; the KIA amounts of 2027; a warning for the € 10,000 limit on sales to consumers in other EU countries. No migration |
-| Test site `shivaboekhouding.nl` | Release PR #106 (`4bf3dbf`), updated by the owner and checked in the browser on 29 December 2026 (migration 040). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
+| `main` | Release PR #116 (`403191d`, 1 January 2027), migration 042. New since PR #110: the KIA amounts of 2027; a warning for the € 10,000 limit on sales to consumers in other EU countries; demo data and tests that follow the year |
+| `develop` | Nothing to release: the same as `main`, plus this text |
+| Test site `shivaboekhouding.nl` | Release PR #116 (`403191d`), updated by the owner and checked in the browser on 1 January 2027 (migrations 041 and 042). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
 
-**1. Releases of 29 December 2026: done**
+**1. Releases up to 1 January 2027: done**
+
+Release PRs #110 and #116 are merged and the test site runs them; the version, migrations 041 and 042 and the health check were read on the server. Checked in the browser: the year 2027 added to the books; the cash basis set from 1 April 2027 and removed again (the invoice basis applies); the KIA limits of 2027; the form for assets from earlier books. Not seen on the server, but covered by the automated tests: a payment under the cash basis, an asset taken over, and the warning for sales to consumers in other EU countries.
 
 Release PR #106 is merged and the test site runs it; the version and migration 040 were read on the server. Checked in the browser with made-up data: the KIA block counts a laptop of € 1,500 and gives € 0, because the total is not above € 2,900; for 2025 it says that the app does not know the amounts; a purchase bill marked for 10 years and set back again; the report Privé en vermogen names the last booking.
 
