@@ -396,7 +396,7 @@ test('deadline warning (R-INV-3): a draft past the 15th of the month after suppl
   await page.getByRole('link', { name: 'Facturen' }).click();
   await page.getByRole('button', { name: 'Nieuwe factuur' }).click();
   await page.getByLabel('Klant').selectOption({ label: 'Klant Testbedrijf B.V.' });
-  await page.getByLabel('Factuurdatum').fill(iso(supply));
+  await page.getByLabel('Factuurdatum').fill(iso(now)); // in January the supply falls in a year this workspace does not have
   await page.getByLabel('Leverdatum').fill(iso(supply));
   await page.getByLabel('Omschrijving').fill('Vergeten te factureren');
   await page.getByLabel('Aantal').fill('1');

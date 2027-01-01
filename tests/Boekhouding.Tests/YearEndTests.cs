@@ -104,7 +104,7 @@ public class YearEndTests : IAsyncLifetime
     public async Task Blockers_and_permissions()
     {
         // The current year has not ended.
-        var cur = await Client.NewOwner(f, "cur");
+        var cur = await Client.NewOwner(f, "cur", new() { ["fiscalYear"] = DateTime.UtcNow.Year });
         Assert.Contains((await cur.Get($"/fiscal-years/{DateTime.UtcNow.Year}/close")).Body!["blockers"]!.AsArray(), b => b!["code"]!.GetValue<string>() == F("yearNotEnded|code"));
         Assert.Equal(404, (await cur.Get("/fiscal-years/1999/close")).Code);
 

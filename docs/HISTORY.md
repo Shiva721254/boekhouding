@@ -53,6 +53,10 @@ Assets bought before the administration started are entered at *Beginbalans* (29
 
 *Periodes en logboek → Jaarafsluiting* offers this for a closed year, for a sole trader only. On 1 January of the next year, 0900 and 0510 go to zero against 0500, so the balance sheet of 31 December still shows them apart. Reopening the year takes the entry back. It uses the balances up to 31 December, so earlier years that were never moved go along. Migration 035. Fixture: `tests/fixtures/result-to-equity.expected.json`.
 
+## The demo data and the tests follow the year (1 January 2027)
+
+On 1 January 2027 four API tests and nineteen browser tests failed: the demo workspace had only the books of 2026, and the tests book on today. The app itself was right to refuse. The demo workspace now starts in the current year, and tests that need dates in the past add 2023 themselves (`e2e/year.ts`). The message about a missing year now says where to add it.
+
 ## Cash basis for VAT (30 December 2026)
 
 The owner asked for the kasstelsel as a second option. It is off by default. With it, the VAT on an invoice waits on account 1815 and becomes due on the day of the payment, so the VAT report and the return work the same way for both. Rules and choices are in [ARCHITECTURE](ARCHITECTURE-v2.0.md) §4.1. Migration 042. Fixture: `tests/fixtures/cash-basis.expected.json`.

@@ -95,7 +95,7 @@ public static class Ledger
         var p = await c.QuerySingleOrDefaultAsync(
             "select id, status from fiscal_period where workspace_id=@ws and @date::date between start_date and end_date for share",
             new { ws = ctx.WorkspaceId, date = cmd.Date }, tx);
-        if (p is null) throw AppError.Conflict("NO_PERIOD", $"Er is geen boekperiode voor {cmd.Date}. Maak eerst het boekjaar aan.");
+        if (p is null) throw AppError.Conflict("NO_PERIOD", $"Er is geen boekperiode voor {cmd.Date}. Maak eerst het boekjaar aan bij Periodes en logboek, onder Jaarafsluiting.");
         Guid periodId = p.id;
         if ((string)p.status != "open")
             throw AppError.Conflict("PERIOD_CLOSED", "De periode van deze boekingsdatum is afgesloten. Heropen de periode of kies een andere datum.");

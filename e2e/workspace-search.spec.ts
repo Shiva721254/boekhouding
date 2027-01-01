@@ -1,16 +1,18 @@
 import { expect, test } from '@playwright/test';
+import { addPastYear, PAST } from './year';
 
 test('search and filter: invoices, purchase bills and quotes', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('E-mailadres').fill('eigenaar@voorbeeld.test');
   await page.getByLabel('Wachtwoord', { exact: true }).fill('demo-wachtwoord-2026');
   await page.getByRole('button', { name: 'Inloggen' }).click();
+  await addPastYear(page);
   const count = page.getByTestId('filter-count');
   const rows = page.locator('tbody > tr');
 
   // Purchase bills: own test data, so the counts do not depend on other tests.
   await page.getByRole('link', { name: 'Inkoop' }).click();
-  for (const [ref, text, net, date] of [['ZOEK-1', 'Café bezoek', '1000,00', '2026-02-10'], ['ZOEK-2', 'Zoektest papier', '20,00', '2026-03-10']]) {
+  for (const [ref, text, net, date] of [['ZOEK-1', 'Café bezoek', '1000,00', `${PAST}-02-10`], ['ZOEK-2', 'Zoektest papier', '20,00', `${PAST}-03-10`]]) {
     await page.getByLabel('Leverancier', { exact: true }).selectOption({ label: 'Kantoorartikelen Test' });
     await page.getByLabel('Factuurnummer leverancier').fill(ref);
     await page.getByLabel('Factuurdatum').fill(date);
@@ -30,8 +32,8 @@ test('search and filter: invoices, purchase bills and quotes', async ({ page }) 
   await search.fill('1210,00'); // an amount typed without the thousands dot
   await expect(rows.filter({ hasText: 'ZOEK-1' })).toHaveCount(1);
   await search.fill('zoek-');
-  await page.getByLabel('Datum vanaf').fill('2026-03-10');
-  await page.getByLabel('Datum tot en met').fill('2026-03-10');
+  await page.getByLabel('Datum vanaf').fill(`${PAST}-03-10`);
+  await page.getByLabel('Datum tot en met').fill(`${PAST}-03-10`);
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('ZOEK-2');
   await page.screenshot({ path: '/tmp/search.png', fullPage: true });
