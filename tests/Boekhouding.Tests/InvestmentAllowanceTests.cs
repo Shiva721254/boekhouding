@@ -15,10 +15,10 @@ public class InvestmentAllowanceTests : IAsyncLifetime
     static string V(JsonNode? n, string key) => n![key]!.GetValue<string>();
     static decimal D(JsonNode? n, string key) => decimal.Parse(V(n, key), CultureInfo.InvariantCulture);
 
-    [Fact]
-    public void The_2026_table_gives_the_amounts_of_the_fixture()
+    [Theory, InlineData(2026), InlineData(2027)]
+    public void The_table_of_each_year_gives_the_amounts_of_the_fixture(int year)
     {
-        foreach (var a in X["amounts2026"]!.AsArray()) Assert.Equal((V(a, "invested"), D(a, "kia")), (V(a, "invested"), InvestmentAllowance.For(2026, D(a, "invested"))));
+        foreach (var a in X[$"amounts{year}"]!.AsArray()) Assert.Equal((V(a, "invested"), D(a, "kia")), (V(a, "invested"), InvestmentAllowance.For(year, D(a, "invested"))));
     }
 
     static async Task<string> Buy(Client c, string supplier, JsonNode b)

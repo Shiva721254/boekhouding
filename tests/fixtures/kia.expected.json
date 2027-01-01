@@ -1,5 +1,5 @@
 {
-  "_comment": "Small-scale investment allowance (KIA). Derived by hand BEFORE implementation from the 2026 table of the Belastingdienst. Do not regenerate from code output. EUR.",
+  "_comment": "Small-scale investment allowance (KIA). Derived by hand BEFORE implementation from the 2026 table of the Belastingdienst and the 2027 table in Staatscourant 2026, 43889. Do not regenerate from code output. EUR.",
   "_table2026": "up to 2,900: none; 2,901 to 71,683: 28%; 71,684 to 132,746: 20,072; 132,747 to 398,236: 20,072 less 7.56% of the part above 132,746; above 398,236: none. Assets under 450 do not count.",
   "amounts2026": [
     { "invested": "0.00", "kia": "0.00" },
@@ -12,6 +12,17 @@
     { "invested": "200000.00", "kia": "14987.60", "_derivation": "200000 - 132746 = 67254; x 7.56% = 5084.4024; 20072 - 5084.4024 = 14987.5976" },
     { "invested": "398236.00", "kia": "0.96", "_derivation": "265490 x 7.56% = 20071.044; 20072 - 20071.044 = 0.956" },
     { "invested": "398237.00", "kia": "0.00" }
+  ],
+  "_table2027": "up to 3,000: none; up to 72,797: 28%; up to 134,810: 20,384; up to 404,428: 20,384 less 7.56% of the part above 134,810; above 404,428: none.",
+  "amounts2027": [
+    { "invested": "3000.00", "kia": "0.00" },
+    { "invested": "3001.00", "kia": "840.28" },
+    { "invested": "72797.00", "kia": "20383.16" },
+    { "invested": "72798.00", "kia": "20384.00" },
+    { "invested": "134810.00", "kia": "20384.00" },
+    { "invested": "200000.00", "kia": "15455.64", "_derivation": "200000 - 134810 = 65190; x 7.56% = 4928.364; 20384 - 4928.364 = 15455.636" },
+    { "invested": "404428.00", "kia": "0.88", "_derivation": "269618 x 7.56% = 20383.1208; 20384 - 20383.1208 = 0.8792" },
+    { "invested": "404429.00", "kia": "0.00" }
   ],
   "scenario": {
     "bills": [
