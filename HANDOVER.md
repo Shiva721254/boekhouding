@@ -4,11 +4,11 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 
 | | |
 |---|---|
-| Updated | 29 December 2026 |
+| Updated | 1 January 2027 |
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `042_cash_basis.sql` (`main` has 040); the next one is 043 |
+| Latest migration | `042_cash_basis.sql`; the next one is 043 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -18,8 +18,8 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 
 | Where | Version |
 |---|---|
-| `main` | Release PR #106 (`4bf3dbf`, 29 December 2026), migration 040. New since PR #101: the booking number on the report Privé en vermogen; keep one purchase bill 10 years, for work on a property (migration 040); an indication of the investment allowance (KIA) on the page Bedrijfsmiddelen |
-| `develop` | Not released yet: take over business assets bought before the administration started, page Beginbalans (migration 041); VAT on the cash basis (kasstelsel) as a second option, off by default (migration 042) |
+| `main` | Release PR #110 (`2a6085d`, 30 December 2026), migration 042. New since PR #106: take over business assets bought before the administration started, page Beginbalans (migration 041); VAT on the cash basis (kasstelsel) as a second option, off by default (migration 042) |
+| `develop` | Not released yet: demo data and tests that follow the year; the KIA amounts of 2027; a warning for the € 10,000 limit on sales to consumers in other EU countries. No migration |
 | Test site `shivaboekhouding.nl` | Release PR #106 (`4bf3dbf`), updated by the owner and checked in the browser on 29 December 2026 (migration 040). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps
@@ -61,9 +61,9 @@ Still open for the owner:
 
 - **Cash basis (kasstelsel).** The app supports both; the invoice basis is the default. Shiva Computers sells services, software and product keys now and products later. By the rules of the Belastingdienst the invoice basis then seems to fit now, and a shop or webshop normally falls under the cash basis unless it chooses not to use it. The owner has to confirm this with the Belastingdienst or a bookkeeper before the first real return, and switch the cash basis on at *Periodes en logboek* before the first invoice of that quarter if it applies.
 
-Known gaps, not built: a warning for the € 10,000 limit on digital sales to consumers in other EU countries, open customer invoices from earlier books under the cash basis, the EU small business scheme (EU-KOR), and for the KIA the addition after a sale within 5 years.
+Known gaps, not built: open customer invoices from earlier books under the cash basis, the EU small business scheme (EU-KOR), and for the KIA the addition after a sale within 5 years.
 
-Every January: add the new KIA table to `Domain/InvestmentAllowance.cs`, with a fixture.
+Every January: add the new KIA table to `Domain/InvestmentAllowance.cs`, with a fixture. 2026 and 2027 are in.
 
 **4. Before real customer data (milestone F)**
 

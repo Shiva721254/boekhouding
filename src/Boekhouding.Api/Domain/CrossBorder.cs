@@ -6,6 +6,8 @@ public static class CrossBorder
     /// <summary>ISO codes of the EU member states. Greece is GR here; only its VAT number starts with EL.</summary>
     static readonly HashSet<string> Eu = ["AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK"];
 
+    public static readonly string[] OtherEu = [.. Eu.Where(c => c != "NL")];
+
     public static bool Fits(PartyRegion region, string country) => region switch
     {
         PartyRegion.Netherlands => country == "NL",
