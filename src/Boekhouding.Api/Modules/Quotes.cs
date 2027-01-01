@@ -33,7 +33,7 @@ public static class Quotes
     {
         var cust = await c.QuerySingleOrDefaultAsync("select erased_at from party where workspace_id=@ws and id=@id and kind='customer'", new { ws = ctx.WorkspaceId, id }, tx)
             ?? throw AppError.NotFound("Klant niet gevonden");
-        if (cust.erased_at is not null) throw AppError.Conflict("PARTY_ERASED", "De gegevens van deze klant zijn na de bewaartermijn verwijderd.");
+        if (cust.erased_at is not null) throw AppError.Conflict("PARTY_ERASED", "De gegevens van deze klant zijn verwijderd.");
     }
 
     static async Task WriteLines(NpgsqlConnection c, NpgsqlTransaction tx, Ctx ctx, Guid quoteId, InvoiceCalc k, List<DraftLineInput> input)

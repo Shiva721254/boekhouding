@@ -67,7 +67,7 @@ public static class Sales
             var old = await c.QuerySingleOrDefaultAsync("select * from party where workspace_id=@ws and id=@id and kind=@kind for update", new { ws = ctx.WorkspaceId, id, kind }, tx)
                 ?? throw AppError.NotFound(kind == "customer" ? "Klant niet gevonden" : "Leverancier niet gevonden");
             if (old.erased_at is not null)
-                throw AppError.Conflict("PARTY_ERASED", "De gegevens van deze relatie zijn na de bewaartermijn verwijderd en kunnen niet meer worden gewijzigd.");
+                throw AppError.Conflict("PARTY_ERASED", "De gegevens van deze relatie zijn verwijderd en kunnen niet meer worden gewijzigd.");
             var changes = new Dictionary<string, object>();
             T Field<T>(string name, T current, bool given, Func<T> value) where T : notnull
             {
@@ -171,7 +171,7 @@ public static class Sales
         {
             var method = Vat.ParseMethod(await c.QuerySingleAsync<string>("select vat_rounding from workspace where id=@ws", new { ws = ctx.WorkspaceId }, tx));
             var k = Calc(lines, method);
-            var terms = await c.QuerySingleOrDefaultAsync<int?>("select payment_terms_days from party where workspace_id=@ws and id=@id and kind='customer'",
+            var terms = await c.QuerySingleOrDefaultAsync<int?>("select payment_terms_days from party where workspace_id=@ws and id=@id and kind='customer' and erased_at is null",
                 new { ws = ctx.WorkspaceId, id = input.CustomerId }, tx) ?? throw AppError.NotFound("Klant niet gevonden");
             var series = await c.QuerySingleAsync<Guid>("select id from number_series where workspace_id=@ws and kind='sales' order by prefix limit 1", new { ws = ctx.WorkspaceId }, tx);
             var due = input.DueDate ?? DateOnly.ParseExact(input.InvoiceDate!, "yyyy-MM-dd").AddDays(terms).ToString("yyyy-MM-dd");

@@ -147,7 +147,7 @@ async function postOpeningBalance() {
 
   <form class="card" @submit.prevent="addCustomerItem">
     <h2>Openstaande verkoopfactuur (debiteur)</h2>
-    <div class="row"><div class="field"><label for="oc-cust">Klant</label><select id="oc-cust" v-model="ci.customerId" required><option value="" disabled>Kies</option><option v-for="c in customers" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
+    <div class="row"><div class="field"><label for="oc-cust">Klant</label><select id="oc-cust" v-model="ci.customerId" required><option value="" disabled>Kies</option><option v-for="c in customers.filter((x) => !x.erased_at)" :key="c.id" :value="c.id">{{ c.name }}</option></select></div>
       <div class="field"><label for="oc-num">Factuurnummer oude pakket</label><input id="oc-num" v-model="ci.number" required /></div></div>
     <div class="row"><div class="field"><label for="oc-date">Factuurdatum</label><input id="oc-date" v-model="ci.invoiceDate" type="date" required /></div>
       <div class="field"><label for="oc-due">Vervaldatum</label><input id="oc-due" v-model="ci.dueDate" type="date" required /></div>
@@ -158,7 +158,7 @@ async function postOpeningBalance() {
 
   <form class="card" @submit.prevent="addSupplierItem">
     <h2>Openstaande inkoopfactuur (crediteur)</h2>
-    <div class="row"><div class="field"><label for="os-sup">Leverancier</label><select id="os-sup" v-model="si.supplierId" required><option value="" disabled>Kies</option><option v-for="s in suppliers" :key="s.id" :value="s.id">{{ s.name }}</option></select></div>
+    <div class="row"><div class="field"><label for="os-sup">Leverancier</label><select id="os-sup" v-model="si.supplierId" required><option value="" disabled>Kies</option><option v-for="s in suppliers.filter((x) => !x.erased_at)" :key="s.id" :value="s.id">{{ s.name }}</option></select></div>
       <div class="field"><label for="os-ref">Factuurnummer leverancier</label><input id="os-ref" v-model="si.reference" required /></div></div>
     <div class="row"><div class="field"><label for="os-date">Factuurdatum</label><input id="os-date" v-model="si.billDate" type="date" required /></div>
       <div class="field"><label for="os-due">Vervaldatum</label><input id="os-due" v-model="si.dueDate" type="date" required /></div>

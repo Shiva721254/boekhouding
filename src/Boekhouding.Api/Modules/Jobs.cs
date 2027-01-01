@@ -18,8 +18,8 @@ public sealed record JobResult(string Job, int Processed, int Failed, string Det
 /// </summary>
 public static class Jobs
 {
-    public const string Cleanup = "cleanup", PdfRetry = "pdf_retry", Retention = "retention", InvoiceMail = "invoice_mail", RecurringInvoice = "recurring_invoice";
-    public static readonly string[] All = [PdfRetry, InvoiceMail, RecurringInvoice, Cleanup, Retention];
+    public const string Cleanup = "cleanup", PdfRetry = "pdf_retry", Retention = "retention", InvoiceMail = "invoice_mail", RecurringInvoice = "recurring_invoice", PartyErasure = "party_erasure";
+    public static readonly string[] All = [PdfRetry, InvoiceMail, PartyErasure, RecurringInvoice, Cleanup, Retention];
 
     /// <summary>Runs one job now, or returns null if another instance holds its lock.</summary>
     /// <param name="today">Dutch date for the retention and recurring_invoice jobs; tests pass a date in the future.</param>
@@ -39,6 +39,7 @@ public static class Jobs
                 Retention => await Modules.Retention.Run(db, today ?? Domain.InvoiceDeadline.DutchToday(), ct),
                 RecurringInvoice => await RecurringInvoices.Run(db, today ?? Domain.InvoiceDeadline.DutchToday(), ct),
                 InvoiceMail => await Modules.InvoiceMail.Run(db, mailer ?? throw new ArgumentNullException(nameof(mailer)), ct),
+                PartyErasure => await Modules.PartyErasure.Run(db, ct),
                 _ => throw new ArgumentException($"Unknown job {job}"),
             };
             await lockConn.ExecuteAsync("update job_run set finished_at=now(), ok=@ok, processed=@p, failed=@f, detail=@d where id=@runId",
@@ -137,7 +138,7 @@ public sealed class JobRunner(Db db, JobOptions o, IMailer mailer, ILogger<JobRu
     protected override async Task ExecuteAsync(CancellationToken stop)
     {
         var last = new Dictionary<string, DateTime>();
-        var every = new Dictionary<string, TimeSpan> { [Jobs.PdfRetry] = TimeSpan.FromMinutes(o.PdfRetryMinutes), [Jobs.Cleanup] = TimeSpan.FromMinutes(o.CleanupMinutes), [Jobs.Retention] = TimeSpan.FromMinutes(o.RetentionMinutes), [Jobs.RecurringInvoice] = TimeSpan.FromMinutes(o.RecurringMinutes), [Jobs.InvoiceMail] = TimeSpan.Zero };
+        var every = new Dictionary<string, TimeSpan> { [Jobs.PdfRetry] = TimeSpan.FromMinutes(o.PdfRetryMinutes), [Jobs.Cleanup] = TimeSpan.FromMinutes(o.CleanupMinutes), [Jobs.Retention] = TimeSpan.FromMinutes(o.RetentionMinutes), [Jobs.RecurringInvoice] = TimeSpan.FromMinutes(o.RecurringMinutes), [Jobs.InvoiceMail] = TimeSpan.Zero, [Jobs.PartyErasure] = TimeSpan.Zero };
         while (!stop.IsCancellationRequested)
         {
             foreach (var job in Jobs.All)
@@ -145,7 +146,8 @@ public sealed class JobRunner(Db db, JobOptions o, IMailer mailer, ILogger<JobRu
                 if (last.TryGetValue(job, out var t) && DateTime.UtcNow - t < every[job]) continue;
                 try
                 {
-                    // Every poll, but only a run with something to send is logged in job_run.
+                    // Every poll, but only a run with something to do is logged in job_run.
+                    if (job == Jobs.PartyErasure && !await PartyErasure.HasWork(db)) continue;
                     if (job == Jobs.InvoiceMail && (!mailer.Enabled || !await InvoiceMail.HasWork(db))) continue;
                     var r = await Jobs.RunOnce(db, job, o, stop, mailer: mailer);
                     last[job] = DateTime.UtcNow;

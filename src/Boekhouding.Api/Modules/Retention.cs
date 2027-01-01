@@ -314,7 +314,7 @@ public static class Retention
         await c.ExecuteAsync("update journal_line set description=@ph where workspace_id=@ws and entry_id = any(@entries) and description <> '' and description <> @ph", new { ws, ph = Placeholder, entries }, tx);
     }
 
-    static async Task EraseAudit(NpgsqlConnection c, NpgsqlTransaction tx, Guid ws, Guid[] targets)
+    internal static async Task EraseAudit(NpgsqlConnection c, NpgsqlTransaction tx, Guid ws, Guid[] targets)
     {
         if (targets.Length == 0) return;
         await c.ExecuteAsync("update audit_event set data='{\"erased\":true}'::jsonb where workspace_id=@ws and target_id = any(@targets) and data <> '{\"erased\":true}'::jsonb",

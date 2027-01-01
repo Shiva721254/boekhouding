@@ -8,7 +8,7 @@ Current status and next steps. Rules for AI agents are in [AGENTS.md](AGENTS.md)
 | Repository | https://github.com/Shiva721254/boekhouding (public) |
 | Stack | .NET 10, PostgreSQL 16, Vue 3 |
 | Data | Synthetic only. No real customers, banks or credentials. |
-| Latest migration | `042_cash_basis.sql`; the next one is 043 |
+| Latest migration | `043_party_erasure.sql`; the next one is 044 |
 
 Check the live state before you rely on this page: `git fetch`, `git log origin/main..origin/develop --oneline`, and the open pull requests on GitHub.
 
@@ -19,7 +19,7 @@ Milestones A to E are built. Milestone F (first real users) waits for the owner 
 | Where | Version |
 |---|---|
 | `main` | Release PR #116 (`403191d`, 1 January 2027), migration 042. New since PR #110: the KIA amounts of 2027; a warning for the € 10,000 limit on sales to consumers in other EU countries; demo data and tests that follow the year |
-| `develop` | Nothing to release: the same as `main`, plus this text |
+| `develop` | Not released yet: remove the details of a customer or supplier on request (migration 043) |
 | Test site `shivaboekhouding.nl` | Release PR #116 (`403191d`), updated by the owner and checked in the browser on 1 January 2027 (migrations 041 and 042). Behind a preview password, on the owner's shared STRATO VPS, synthetic data only. A backup and restore test on that server succeeded. |
 
 ## Next steps

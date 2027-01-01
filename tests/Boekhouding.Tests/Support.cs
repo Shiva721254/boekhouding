@@ -247,6 +247,7 @@ public static class Fixture
     public static readonly JsonNode Totp = Load("mfa-totp.expected.json");
     public static readonly JsonNode Throttle = Load("login-throttle.expected.json");
     public static readonly JsonNode Rls = Load("row-level-security.expected.json");
+    public static readonly JsonNode PartyErasure = Load("party-erasure.expected.json");
     public static readonly JsonNode Retention = Load("retention.expected.json");
     public static readonly JsonNode MandatoryMfa = Load("mandatory-mfa.expected.json");
 

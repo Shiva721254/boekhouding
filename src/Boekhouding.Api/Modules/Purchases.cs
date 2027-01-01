@@ -86,7 +86,7 @@ public static class Purchases
 
         return await Idempotency.Run(ctx, idemKey, "purchase_bill.post", b, async (c, tx) =>
         {
-            var supplier = await c.QuerySingleOrDefaultAsync("select name, country from party where workspace_id=@ws and id=@id and kind='supplier'", new { ws = ctx.WorkspaceId, id = b.SupplierId }, tx)
+            var supplier = await c.QuerySingleOrDefaultAsync("select name, country from party where workspace_id=@ws and id=@id and kind='supplier' and erased_at is null", new { ws = ctx.WorkspaceId, id = b.SupplierId }, tx)
                 ?? throw AppError.NotFound("Leverancier niet gevonden");
             string supName = supplier.name, country = supplier.country;
             if (!CrossBorder.Fits(t.Region, country))

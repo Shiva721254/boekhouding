@@ -1,0 +1,22 @@
+{
+  "_source": "Removal of a customer or supplier on request (owner decision, 1 January 2027), derived by hand before implementation.",
+  "_rules": [
+    "GDPR art. 17: a person may ask for erasure. It does not apply where a law requires the data (art. 17(3)(b)): records with an issued invoice or a purchase bill are kept 7 or 10 years (D-REC-1).",
+    "A quote that was not accepted is normally kept 7 years. When the person asks, it goes with the relation: nothing is booked on it and no law requires it.",
+    "An accepted quote is an agreement, so the relation stays. The owner can correct a wrong answer to 'declined' first.",
+    "Erasing removes name, address, e-mail, KVK and VAT number, the drafts, the quotes with their messages, the audit details and the stored API answers. The audit log keeps that it was asked, by whom and when, without the details.",
+    "A legal hold stops it. Nothing in the ledger changes."
+  ],
+  "erasedName": "Verwijderd (op verzoek)",
+  "cases": [
+    { "case": "nothing", "erased": true, "quotes": 0, "drafts": 0 },
+    { "case": "draft invoice", "erased": true, "quotes": 0, "drafts": 1 },
+    { "case": "draft quote", "erased": true, "quotes": 1, "drafts": 0 },
+    { "case": "final quote", "erased": true, "quotes": 1, "drafts": 0 },
+    { "case": "declined quote", "erased": true, "quotes": 1, "drafts": 0 },
+    { "case": "accepted quote", "erased": false, "code": "PARTY_QUOTE_ACCEPTED" },
+    { "case": "issued invoice", "erased": false, "code": "PARTY_IN_RECORDS" },
+    { "case": "unused supplier", "erased": true, "quotes": 0, "drafts": 0 },
+    { "case": "supplier with a bill", "erased": false, "code": "PARTY_IN_RECORDS" }
+  ]
+}
