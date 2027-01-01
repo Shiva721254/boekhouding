@@ -1,0 +1,23 @@
+{
+  "_comment": "Limit for digital services and distance sales to consumers in other EU countries. Derived by hand BEFORE implementation. Do not regenerate from code output. EUR, excluding VAT.",
+  "_rule": "Belastingdienst, 'Ik lever diensten aan particulieren in de EU' (checked 2027-01-01): Dutch VAT up to and including 10,000 per calendar year; above it the VAT of the customer's country, and the whole next year too. The warning from 8,000 is our own choice.",
+  "levels": [
+    { "year": "0.00", "previous": "0.00", "level": "None" },
+    { "year": "7999.99", "previous": "0.00", "level": "None" },
+    { "year": "8000.00", "previous": "0.00", "level": "Near" },
+    { "year": "10000.00", "previous": "0.00", "level": "Near" },
+    { "year": "10000.01", "previous": "0.00", "level": "Above" },
+    { "year": "1.00", "previous": "10000.00", "level": "None" },
+    { "year": "1.00", "previous": "10000.01", "level": "AboveLastYear" },
+    { "year": "10000.01", "previous": "10000.01", "level": "Above" }
+  ],
+  "scenario": [
+    { "customer": "consumerDe", "net": "5000.00", "total": "5000.00", "warning": null },
+    { "customer": "businessDe", "net": "9000.00", "total": "5000.00", "warning": null, "_why": "has a VAT number, so not a consumer" },
+    { "customer": "consumerNl", "net": "9000.00", "total": "5000.00", "warning": null },
+    { "customer": "consumerCh", "net": "9000.00", "total": "5000.00", "warning": null, "_why": "Switzerland is not in the EU" },
+    { "customer": "consumerFr", "net": "3000.00", "total": "8000.00", "warning": "EU_CONSUMER_LIMIT_NEAR", "_why": "all countries count together" },
+    { "customer": "consumerDe", "net": "2000.01", "total": "10000.01", "warning": "EU_CONSUMER_LIMIT" }
+  ],
+  "afterCredit": { "credited": "3000.00", "total": "7000.01" }
+}
