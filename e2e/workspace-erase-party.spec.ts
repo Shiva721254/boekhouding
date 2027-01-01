@@ -6,7 +6,7 @@ test('remove the details of a customer on request', async ({ page }) => {
   await page.getByLabel('Wachtwoord', { exact: true }).fill('demo-wachtwoord-2026');
   await page.getByRole('button', { name: 'Inloggen' }).click();
   await page.getByRole('link', { name: 'Relaties' }).click();
-  await page.getByRole('button', { name: 'Nieuwe klant' }).click();
+  await page.getByRole('button', { name: 'Nieuwe klant', exact: true }).click();
   const form = page.getByTestId('relatie-formulier');
   await form.getByLabel('Naam').fill('Persoon Vergeetmij');
   await form.getByLabel('E-mailadres').fill('vergeetmij@voorbeeld.test');
