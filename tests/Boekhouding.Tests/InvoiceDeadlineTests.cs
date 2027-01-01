@@ -86,7 +86,7 @@ public class InvoiceDeadlineApiTests : IAsyncLifetime
     [Fact]
     public async Task On_time_invoice_has_no_warning_and_credit_notes_have_no_deadline()
     {
-        var c = await Client.NewOwner(f);
+        var c = await Client.NewOwner(f, biz: new() { ["fiscalYear"] = Today.Year });
         var cust = await c.Customer();
         var id = await Draft(c, cust, Today, Today);
         var draft = await c.Get($"/sales-invoices/{id}");

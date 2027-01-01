@@ -99,10 +99,13 @@ public class QuoteTests : IAsyncLifetime
 
     static Task<Res> Do(Client c, string id, string action, int version) => c.Send(HttpMethod.Post, $"/quotes/{id}/{action}", new { }, Match(version));
 
+    // The invoice of a quote is dated today, so the books need this year.
+    static Dictionary<string, object?> ThisYear => new() { ["fiscalYear"] = DateOnly.Parse(Sales.Today()).Year };
+
     [Fact]
     public async Task An_accepted_quote_becomes_one_draft_invoice()
     {
-        var c = await Client.NewOwner(f, "quoteinv");
+        var c = await Client.NewOwner(f, "quoteinv", ThisYear);
         var customer = await c.Customer();
         const string trial = "/reports/trial-balance?from=2026-01-01&to=2030-12-31";
         var before = (await c.Get(trial)).Body!.ToJsonString();
@@ -210,7 +213,7 @@ public class QuoteTests : IAsyncLifetime
     [Fact]
     public async Task Retention_keeps_a_quote_as_long_as_its_invoice()
     {
-        var c = await Client.NewOwner(f, "quotekeep");
+        var c = await Client.NewOwner(f, "quotekeep", ThisYear);
         var id = await New(c, await c.Customer());
         await Finalize(c, id);
         await Do(c, id, "accept", 2);
